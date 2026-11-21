@@ -39,16 +39,22 @@ public static class ActionEndpoints
     static async Task<IResult> Update(long id, ActionBody req, ProjectContext project, ActionRepository actions, CancellationToken ct)
     {
         var (name, description, events) = Validate(req);
-        return await actions.UpdateAsync(project.ProjectId, id, name, description, events, ct) switch
-        {
-            { Found: false } => ApiResults.NotFound("Action not found"),
-            { Row: { } row } => ApiResults.Ok(row, AppJsonContext.Default.ActionRow),
-            _ => ApiResults.Conflict($"An action named '{name}' already exists"),
-        };
+        var change = await actions.UpdateUnlessRenamingUsedAsync(project.ProjectId, id, name, description, events, ct);
+        if (!change.Found) return ApiResults.NotFound("Action not found");
+        if (change.NameTaken) return ApiResults.Conflict($"An action named '{name}' already exists");
+        if (change.BlockingCohorts is { Count: > 0 } users)
+            return ApiResults.Conflict($"The action is used by the cohort{(users.Count > 1 ? "s" : "")} {string.Join(", ", users.Select(n => $"'{n}'"))}; it cannot be renamed while a cohort uses it");
+        return ApiResults.Ok(change.Row!, AppJsonContext.Default.ActionRow);
     }
 
-    static async Task<IResult> Delete(long id, ProjectContext project, ActionRepository actions, CancellationToken ct) =>
-        await actions.DeleteAsync(project.ProjectId, id, ct) ? Results.NoContent() : ApiResults.NotFound("Action not found");
+    static async Task<IResult> Delete(long id, ProjectContext project, ActionRepository actions, CancellationToken ct)
+    {
+        var change = await actions.DeleteUnlessUsedAsync(project.ProjectId, id, ct);
+        if (!change.Found) return ApiResults.NotFound("Action not found");
+        if (change.BlockingCohorts is { Count: > 0 } names)
+            return ApiResults.Conflict($"The action is used by the cohort{(names.Count > 1 ? "s" : "")} {string.Join(", ", names.Select(n => $"'{n}'"))}; remove it from the cohort first");
+        return Results.NoContent();
+    }
 
     static (string Name, string Description, string[] Events) Validate(ActionBody req)
     {
@@ -70,7 +76,7 @@ public sealed class ActionRepository(NpgsqlDataSource db)
 
     internal sealed record ResolvedRecord(string Name, string Events);
 
-    public readonly record struct UpdateResult(bool Found, ActionRow? Row);
+    public readonly record struct GuardedChange(bool Found, List<string> BlockingCohorts, ActionRow? Row, bool NameTaken);
 
     const string Select = """
         SELECT a.id, a.name, a.description, to_jsonb(a.events)::text AS events, u.email AS created_by, a.updated_at
@@ -101,25 +107,121 @@ public sealed class ActionRepository(NpgsqlDataSource db)
         return id is null ? null : await GetAsync(conn, id.Value);
     }
 
-    public async Task<UpdateResult> UpdateAsync(long projectId, long id, string name, string description, string[] events, CancellationToken ct)
+    public async Task<GuardedChange> DeleteUnlessUsedAsync(long projectId, long id, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
-        if (await conn.ExecuteScalarAsync<long?>("SELECT id FROM actions WHERE project_id = @ProjectId AND id = @Id", new { ProjectId = projectId, Id = id }) is null)
-            return new UpdateResult(false, null);
-        if (await conn.ExecuteScalarAsync<long?>("SELECT id FROM actions WHERE project_id = @ProjectId AND name = @Name AND id <> @Id",
-                new { ProjectId = projectId, Name = name, Id = id }) is not null)
-            return new UpdateResult(true, null);
-        await conn.ExecuteAsync("""
-            UPDATE actions SET name = @Name, description = @Description, events = @Events, updated_at = now()
-            WHERE project_id = @ProjectId AND id = @Id
-            """, new { ProjectId = projectId, Id = id, Name = name, Description = description, Events = events });
-        return new UpdateResult(true, await GetAsync(conn, id));
+        await using var tx = await conn.BeginTransactionAsync(ct);
+
+        var name = await LockNameAsync(conn, tx, projectId, id, ct);
+        if (name is null)
+        {
+            await tx.RollbackAsync(ct);
+            return new GuardedChange(false, [], null, false);
+        }
+
+        var users = await UsingCohortsAsync(conn, tx, projectId, name, ct);
+        if (users.Count > 0)
+        {
+            await tx.RollbackAsync(ct);
+            return new GuardedChange(true, users, null, false);
+        }
+
+        await using (var cmd = new NpgsqlCommand("DELETE FROM actions WHERE project_id = $1 AND id = $2", conn, tx))
+        {
+            cmd.Parameters.Add(new NpgsqlParameter<long> { TypedValue = projectId });
+            cmd.Parameters.Add(new NpgsqlParameter<long> { TypedValue = id });
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+        return new GuardedChange(true, [], null, false);
     }
 
-    public async Task<bool> DeleteAsync(long projectId, long id, CancellationToken ct)
+    public async Task<GuardedChange> UpdateUnlessRenamingUsedAsync(long projectId, long id, string name, string description, string[] events,
+        CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
-        return await conn.ExecuteAsync("DELETE FROM actions WHERE project_id = @ProjectId AND id = @Id", new { ProjectId = projectId, Id = id }) > 0;
+        await using var tx = await conn.BeginTransactionAsync(ct);
+
+        var current = await LockNameAsync(conn, tx, projectId, id, ct);
+        if (current is null)
+        {
+            await tx.RollbackAsync(ct);
+            return new GuardedChange(false, [], null, false);
+        }
+
+        if (!string.Equals(current, name, StringComparison.Ordinal))
+        {
+            var users = await UsingCohortsAsync(conn, tx, projectId, current, ct);
+            if (users.Count > 0)
+            {
+                await tx.RollbackAsync(ct);
+                return new GuardedChange(true, users, null, false);
+            }
+        }
+
+        await using (var takenCmd = new NpgsqlCommand("SELECT id FROM actions WHERE project_id = $1 AND name = $2 AND id <> $3", conn, tx))
+        {
+            takenCmd.Parameters.Add(new NpgsqlParameter<long> { TypedValue = projectId });
+            takenCmd.Parameters.Add(new NpgsqlParameter<string> { TypedValue = name });
+            takenCmd.Parameters.Add(new NpgsqlParameter<long> { TypedValue = id });
+            if (await takenCmd.ExecuteScalarAsync(ct) is not null)
+            {
+                await tx.RollbackAsync(ct);
+                return new GuardedChange(true, [], null, true);
+            }
+        }
+
+        await using (var updateCmd = new NpgsqlCommand("""
+            UPDATE actions SET name = $3, description = $4, events = $5, updated_at = now()
+            WHERE project_id = $1 AND id = $2
+            """, conn, tx))
+        {
+            updateCmd.Parameters.Add(new NpgsqlParameter<long> { TypedValue = projectId });
+            updateCmd.Parameters.Add(new NpgsqlParameter<long> { TypedValue = id });
+            updateCmd.Parameters.Add(new NpgsqlParameter<string> { TypedValue = name });
+            updateCmd.Parameters.Add(new NpgsqlParameter<string> { TypedValue = description });
+            updateCmd.Parameters.Add(new NpgsqlParameter<string[]> { TypedValue = events });
+            await updateCmd.ExecuteNonQueryAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+        return new GuardedChange(true, [], await GetAsync(conn, id), false);
+    }
+
+    public async Task<string?> NameAsync(long projectId, long id, CancellationToken ct)
+    {
+        await using var conn = await db.OpenConnectionAsync(ct);
+        await using var cmd = new NpgsqlCommand("SELECT name FROM actions WHERE project_id = $1 AND id = $2", conn);
+        cmd.Parameters.Add(new NpgsqlParameter<long> { TypedValue = projectId });
+        cmd.Parameters.Add(new NpgsqlParameter<long> { TypedValue = id });
+        return await cmd.ExecuteScalarAsync(ct) as string;
+    }
+
+    static async Task<string?> LockNameAsync(NpgsqlConnection conn, NpgsqlTransaction tx, long projectId, long id, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("SELECT name FROM actions WHERE project_id = $1 AND id = $2 FOR UPDATE", conn, tx);
+        cmd.Parameters.Add(new NpgsqlParameter<long> { TypedValue = projectId });
+        cmd.Parameters.Add(new NpgsqlParameter<long> { TypedValue = id });
+        return await cmd.ExecuteScalarAsync(ct) as string;
+    }
+
+    static async Task<List<string>> UsingCohortsAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, long projectId, string actionName,
+        CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("""
+            SELECT c.name FROM cohorts c
+            WHERE c.project_id = $1 AND c.deleted_at IS NULL AND c.kind = 'dynamic'
+              AND EXISTS (
+                SELECT 1 FROM jsonb_array_elements(COALESCE(c.definition->'groups', '[]'::jsonb)) g,
+                              jsonb_array_elements(COALESCE(g->'conditions', '[]'::jsonb)) cond
+                WHERE cond->>'action' = $2)
+            ORDER BY c.name
+            """, conn, tx);
+        cmd.Parameters.Add(new NpgsqlParameter<long> { TypedValue = projectId });
+        cmd.Parameters.Add(new NpgsqlParameter<string> { TypedValue = actionName });
+        var names = new List<string>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct)) names.Add(reader.GetString(0));
+        return names;
     }
 
     public async Task<List<Series>> ApplyAsync(long projectId, List<Series> series, CancellationToken ct)
