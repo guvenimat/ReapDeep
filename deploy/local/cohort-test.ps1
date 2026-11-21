@@ -126,6 +126,9 @@ S DELETE "/cohorts/$($actCohort.id)" | Out-Null
 Start-Sleep -Seconds 1
 $freeDelete = S DELETE "/actions/$($action.id)"
 Check "once the cohort is deleted the action can be deleted -> 204" ($freeDelete.Status -eq 204)
+$afterDelete = S POST "/cohorts" @{ name = "Deleted action $tag"; kind = "dynamic"; definition = (Definition @(, @($actionCond))) }
+Check "saving a cohort with a deleted action is rejected -> 400" ($afterDelete.Status -eq 400)
+if ($afterDelete.Status -eq 201) { S DELETE "/cohorts/$($afterDelete.Json.id)" | Out-Null }
 
 Write-Host "`n3) Dynamic, property and static cohorts"
 $dyn = (S POST "/cohorts" @{ name = "Window shoppers $tag"; kind = "dynamic"; definition = $windowShoppers }).Json
