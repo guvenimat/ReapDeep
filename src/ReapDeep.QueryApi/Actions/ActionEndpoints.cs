@@ -195,15 +195,6 @@ public sealed class ActionRepository(NpgsqlDataSource db)
         return new GuardedChange(true, [], await GetAsync(conn, id), false);
     }
 
-    public async Task<string?> NameAsync(long projectId, long id, CancellationToken ct)
-    {
-        await using var conn = await db.OpenConnectionAsync(ct);
-        await using var cmd = new NpgsqlCommand("SELECT name FROM actions WHERE project_id = $1 AND id = $2", conn);
-        cmd.Parameters.Add(new NpgsqlParameter<long> { TypedValue = projectId });
-        cmd.Parameters.Add(new NpgsqlParameter<long> { TypedValue = id });
-        return await cmd.ExecuteScalarAsync(ct) as string;
-    }
-
     static async Task<string?> LockNameAsync(NpgsqlConnection conn, NpgsqlTransaction tx, long projectId, long id, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand("SELECT name FROM actions WHERE project_id = $1 AND id = $2 FOR UPDATE", conn, tx);
