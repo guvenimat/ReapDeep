@@ -181,7 +181,15 @@ public sealed class ActionRepository(NpgsqlDataSource db)
             updateCmd.Parameters.Add(new NpgsqlParameter<string> { TypedValue = name });
             updateCmd.Parameters.Add(new NpgsqlParameter<string> { TypedValue = description });
             updateCmd.Parameters.Add(new NpgsqlParameter<string[]> { TypedValue = events });
-            await updateCmd.ExecuteNonQueryAsync(ct);
+            try
+            {
+                await updateCmd.ExecuteNonQueryAsync(ct);
+            }
+            catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation)
+            {
+                await tx.RollbackAsync(ct);
+                return new GuardedChange(true, [], null, true);
+            }
         }
         await tx.CommitAsync(ct);
         return new GuardedChange(true, [], await GetAsync(conn, id), false);
