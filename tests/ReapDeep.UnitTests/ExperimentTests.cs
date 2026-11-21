@@ -371,6 +371,18 @@ public class ExperimentResultTests
     }
 
     [Fact]
+    public async Task Secondary_metric_success_returns_the_measured_results()
+    {
+        var results = ExperimentService.Analyse(Experiment("conversion"), [], DateTime.UtcNow.AddDays(-1), DateTime.UtcNow);
+        var metric = new ExperimentMetric("conversion", "purchase");
+        var r = await ExperimentService.SecondaryAsync(metric, () => Task.FromResult(results), NullLogger.Instance, CancellationToken.None);
+        Assert.Null(r.Error);
+        Assert.Same(metric, r.Metric);
+        Assert.Equal(results.Variants, r.Variants);
+        Assert.Equal(results.Test, r.Test);
+    }
+
+    [Fact]
     public async Task Secondary_metric_failure_after_cancellation_is_rethrown()
     {
         var metric = new ExperimentMetric("conversion", "purchase");
