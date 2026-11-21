@@ -1,6 +1,7 @@
 using System.Data;
 using Dapper;
 using Npgsql;
+using ReapDeep.Analytics;
 using ReapDeep.Analytics.Sql;
 using ReapDeep.QueryApi.Infrastructure;
 
@@ -45,10 +46,11 @@ public sealed class CohortRepository(NpgsqlDataSource db)
     }
 
     public async Task<CohortRow> CreateAsync(long projectId, string name, string description, string kind, string definition,
-        IReadOnlyList<string> members, long createdBy, CancellationToken ct)
+        string[] actionNames, IReadOnlyList<string> members, long createdBy, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
+        await LockActionsAsync(conn, tx, projectId, actionNames, ct);
         var id = await conn.ExecuteScalarAsync<long>("""
             INSERT INTO cohorts (project_id, name, description, kind, definition, created_by)
             VALUES (@ProjectId, @Name, @Description, @Kind, @Definition::jsonb, @CreatedBy) RETURNING id
@@ -58,16 +60,25 @@ public sealed class CohortRepository(NpgsqlDataSource db)
         return (await GetAsync(conn, projectId, id))!.Value.Row;
     }
 
-    public async Task<CohortRow?> UpdateAsync(long projectId, long id, string? name, string? description, string? definition, CancellationToken ct)
+    public async Task<CohortRow?> UpdateAsync(long projectId, long id, string? name, string? description, string? definition, string[] actionNames,
+        CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        await LockActionsAsync(conn, tx, projectId, actionNames, ct);
         var updated = await conn.ExecuteAsync("""
             UPDATE cohorts SET name = COALESCE(@Name::text, name), description = COALESCE(@Description::text, description),
                 definition = COALESCE(@Definition::jsonb, definition), updated_at = now(),
                 calculated_at = CASE WHEN @Definition::text IS NULL THEN calculated_at END
             WHERE id = @Id AND project_id = @ProjectId AND deleted_at IS NULL
-            """, new { Name = name, Description = description, Definition = definition, Id = id, ProjectId = projectId });
-        return updated == 0 ? null : (await GetAsync(conn, projectId, id))?.Row;
+            """, new { Name = name, Description = description, Definition = definition, Id = id, ProjectId = projectId }, tx);
+        if (updated == 0)
+        {
+            await tx.RollbackAsync(ct);
+            return null;
+        }
+        await tx.CommitAsync(ct);
+        return (await GetAsync(conn, projectId, id))?.Row;
     }
 
     public async Task<bool> ReplaceMembersAsync(long projectId, long id, IReadOnlyList<string> members, CancellationToken ct)
@@ -204,6 +215,23 @@ public sealed class CohortRepository(NpgsqlDataSource db)
             WHERE NOT EXISTS (SELECT 1 FROM persons p WHERE p.project_id = @ProjectId AND p.id::text = x.id)
             """, new { ProjectId = projectId, Ids = ids });
         return rows.AsList();
+    }
+
+    static async Task LockActionsAsync(NpgsqlConnection conn, NpgsqlTransaction tx, long projectId, string[] actionNames, CancellationToken ct)
+    {
+        if (actionNames.Length == 0) return;
+        var found = new HashSet<string>(StringComparer.Ordinal);
+        await using (var cmd = new NpgsqlCommand("SELECT name FROM actions WHERE project_id = $1 AND name = ANY($2) FOR SHARE", conn, tx))
+        {
+            cmd.Parameters.Add(new NpgsqlParameter<long> { TypedValue = projectId });
+            cmd.Parameters.Add(new NpgsqlParameter<string[]> { TypedValue = actionNames });
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct)) found.Add(reader.GetString(0));
+        }
+        var missing = actionNames.Distinct(StringComparer.Ordinal).Where(n => !found.Contains(n)).ToList();
+        if (missing.Count == 0) return;
+        await tx.RollbackAsync(ct);
+        throw new ValidationException($"Unknown action: '{missing[0]}'");
     }
 
     static Task InsertMembersAsync(IDbConnection conn, IDbTransaction tx, long projectId, long id, IReadOnlyList<string> members) =>

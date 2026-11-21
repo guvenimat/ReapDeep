@@ -59,10 +59,11 @@ public static class CohortEndpoints
         Ensure.That(description.Length <= 1000, "description can be at most 1000 characters");
         var kind = Ensure.OneOf(req.Kind ?? CohortKinds.Dynamic, "kind", CohortKinds.All);
 
-        var (definition, members) = kind == CohortKinds.Dynamic
-            ? (await DefinitionJsonAsync(project, req.Definition, service, ct), (IReadOnlyList<string>)[])
-            : ("{}", await service.StaticMembersAsync(project, req.Members, ct));
-        var row = await cohorts.CreateAsync(project.ProjectId, name, description, kind, definition, members, project.UserId!.Value, ct);
+        var (definition, actionNames) = kind == CohortKinds.Dynamic
+            ? await DefinitionJsonAsync(project, req.Definition, service, ct)
+            : ("{}", (string[])[]);
+        var members = kind == CohortKinds.Dynamic ? (IReadOnlyList<string>)[] : await service.StaticMembersAsync(project, req.Members, ct);
+        var row = await cohorts.CreateAsync(project.ProjectId, name, description, kind, definition, actionNames, members, project.UserId!.Value, ct);
         return ApiResults.Created(row, AppJsonContext.Default.CohortRow);
     }
 
@@ -75,8 +76,10 @@ public static class CohortEndpoints
         var name = req.Name is null ? null : Ensure.NotBlank(req.Name, "name");
         var description = req.Description?.Trim();
         Ensure.That(description is null || description.Length <= 1000, "description can be at most 1000 characters");
-        var definition = req.Definition is null ? null : await DefinitionJsonAsync(project, req.Definition, service, ct);
-        return await cohorts.UpdateAsync(project.ProjectId, id, name, description, definition, ct) is { } row
+        string? definition = null;
+        string[] actionNames = [];
+        if (req.Definition is not null) (definition, actionNames) = await DefinitionJsonAsync(project, req.Definition, service, ct);
+        return await cohorts.UpdateAsync(project.ProjectId, id, name, description, definition, actionNames, ct) is { } row
             ? ApiResults.Ok(row, AppJsonContext.Default.CohortRow)
             : ApiResults.NotFound("Cohort not found");
     }
@@ -104,6 +107,13 @@ public static class CohortEndpoints
         return Results.NoContent();
     }
 
-    static async Task<string> DefinitionJsonAsync(ProjectContext project, CohortDefinition? definition, CohortService service, CancellationToken ct) =>
-        JsonSerializer.Serialize(await service.NormalizeAsync(project, definition, ct), CohortJsonContext.Default.CohortDefinition);
+    static async Task<(string Json, string[] Actions)> DefinitionJsonAsync(ProjectContext project, CohortDefinition? definition, CohortService service,
+        CancellationToken ct)
+    {
+        var normalized = await service.NormalizeAsync(project, definition, ct);
+        var actions = normalized.Groups!.SelectMany(g => g.Conditions!)
+            .Where(c => c.Action is { Length: > 0 }).Select(c => c.Action!)
+            .Distinct(StringComparer.Ordinal).ToArray();
+        return (JsonSerializer.Serialize(normalized, CohortJsonContext.Default.CohortDefinition), actions);
+    }
 }
