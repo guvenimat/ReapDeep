@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.AspNetCore.Http.Features;
 using System.Text;
 using System.Text.Json;
+using ReapDeep.Analytics;
 using ReapDeep.Ingestion.Definitions;
 using ReapDeep.Ingestion.Infrastructure;
 using ReapDeep.Ingestion.Kafka;
@@ -22,7 +23,7 @@ public static class CaptureEndpoint
     {
         app.MapGet("/healthz", (ProjectCache projects) => projects.IsLoaded
             ? Results.Text("ok")
-            : Results.Text("project keys are not loaded", statusCode: StatusCodes.Status503ServiceUnavailable));
+            : Error(StatusCodes.Status503ServiceUnavailable, IngestionErrors.NotLoaded));
         app.MapPost("/capture", Capture);
         app.MapPost("/batch", Batch);
     }
@@ -30,9 +31,9 @@ public static class CaptureEndpoint
     static async Task<IResult> Capture(HttpContext ctx, ProjectCache projects, DefinitionTracker definitions, EventProducer producer, EventDeduplicator dedup,
         IngestionQuota quota, ILoggerFactory loggers)
     {
-        if (await ReadAsync(ctx) is not { } req) return Results.BadRequest("Invalid JSON");
-        if (req.Batch is not { Count: > 0 } batch || string.IsNullOrEmpty(req.ApiKey)) return Results.BadRequest("api_key and batch are required");
-        if (batch.Count > MaxBatchSize) return Results.BadRequest($"batch can contain at most {MaxBatchSize} events");
+        if (await ReadAsync(ctx) is not { } req) return Error(StatusCodes.Status400BadRequest, IngestionErrors.InvalidJson);
+        if (req.Batch is not { Count: > 0 } batch || string.IsNullOrEmpty(req.ApiKey)) return Error(StatusCodes.Status400BadRequest, IngestionErrors.ApiKeyAndBatchRequired);
+        if (batch.Count > MaxBatchSize) return Error(StatusCodes.Status400BadRequest, IngestionErrors.BatchTooLarge(MaxBatchSize));
 
         if (!projects.IsLoaded) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         if (!projects.TryGetProject(req.ApiKey, out var project)) return Results.Unauthorized();
@@ -48,21 +49,23 @@ public static class CaptureEndpoint
             if (!IsValid(e) || timestamps.Resolve(e.Timestamp) is not { } ts) continue;
             valid.Add(new Accepted(e, ts, ClientEventId(e.EventId), ip));
         }
-        return await IngestAsync(ctx, project, valid, batch.Count, now, ua, definitions, producer, dedup, quota, loggers);
+        return (await IngestAsync(ctx, project, valid, batch.Count, now, ua, definitions, producer, dedup, quota, loggers)).Result;
     }
 
     static async Task<IResult> Batch(HttpContext ctx, ProjectCache projects, DefinitionTracker definitions, EventProducer producer, EventDeduplicator dedup,
-        IngestionQuota quota, ILoggerFactory loggers)
+        IngestionQuota quota, IdempotencyRepository requests, IngestionOptions options, ILoggerFactory loggers)
     {
         if (!projects.IsLoaded) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         if (ctx.Request.Headers.Origin.Count > 0)
-            return Results.Text("Server keys must stay on the server; this request came from a browser", statusCode: StatusCodes.Status403Forbidden);
+            return Error(StatusCodes.Status403Forbidden, IngestionErrors.ServerKeyFromBrowser);
         if (ServerKey(ctx.Request) is not { } key || !projects.TryGetProjectBySecret(key, out var project))
-            return Results.Text("A server key is required: Authorization: Bearer sk_...", statusCode: StatusCodes.Status401Unauthorized);
+            return Error(StatusCodes.Status401Unauthorized, IngestionErrors.ServerKeyRequired);
+        if (!IdempotencyKey.TryParse(ctx.Request.Headers[IdempotencyKey.Header].FirstOrDefault(), out var idempotencyKey))
+            return Error(StatusCodes.Status400BadRequest, IngestionErrors.InvalidIdempotencyKey);
         if (ctx.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = MaxServerBodyBytes;
-        if (await ReadAsync(ctx) is not { } req) return Results.BadRequest("Invalid JSON");
-        if (req.Batch is not { Count: > 0 } batch) return Results.BadRequest("batch is required");
-        if (batch.Count > MaxServerBatchSize) return Results.BadRequest($"batch can contain at most {MaxServerBatchSize} events");
+        if (await ReadAsync(ctx) is not { } req) return Error(StatusCodes.Status400BadRequest, IngestionErrors.InvalidJson);
+        if (req.Batch is not { Count: > 0 } batch) return Error(StatusCodes.Status400BadRequest, IngestionErrors.BatchRequired);
+        if (batch.Count > MaxServerBatchSize) return Error(StatusCodes.Status400BadRequest, IngestionErrors.BatchTooLarge(MaxServerBatchSize));
 
         var now = DateTime.UtcNow;
         var valid = new List<Accepted>(batch.Count);
@@ -71,12 +74,39 @@ public static class CaptureEndpoint
             if (!IsValid(e) || ServerTimestamp(e.Timestamp, now) is not { } ts) continue;
             valid.Add(new Accepted(e, ts, ClientEventId(e.EventId), EventIp(e.Properties, project.AnonymizeIp)));
         }
-        return await IngestAsync(ctx, project, valid, batch.Count, now, default, definitions, producer, dedup, quota, loggers);
+        if (idempotencyKey is null) return (await IngestAsync(ctx, project, valid, batch.Count, now, default, definitions, producer, dedup, quota, loggers)).Result;
+
+        var claim = await requests.ClaimAsync(project.Id, idempotencyKey, options.IdempotencyPendingTimeout, ctx.RequestAborted);
+        if (claim.State == ClaimState.Done)
+        {
+            ctx.Response.Headers[IdempotencyKey.ReplayHeader] = "true";
+            return Results.Json(claim.Response!, AppJsonContext.Default.CaptureResponse, statusCode: StatusCodes.Status202Accepted);
+        }
+        if (claim.State == ClaimState.InProgress)
+        {
+            ctx.Response.Headers.RetryAfter = "1";
+            return Error(StatusCodes.Status409Conflict, IngestionErrors.RequestInProgress);
+        }
+        (IResult Result, CaptureResponse? Response) outcome;
+        try
+        {
+            outcome = await IngestAsync(ctx, project, valid, batch.Count, now, default, definitions, producer, dedup, quota, loggers);
+        }
+        catch
+        {
+            await requests.ReleaseAsync(project.Id, idempotencyKey, CancellationToken.None);
+            throw;
+        }
+        if (outcome.Response is { } response) await requests.CompleteAsync(project.Id, idempotencyKey, response, CancellationToken.None);
+        else await requests.ReleaseAsync(project.Id, idempotencyKey, CancellationToken.None);
+        return outcome.Result;
     }
 
     readonly record struct Accepted(CaptureEvent Event, DateTime Timestamp, string? ClientId, string? Ip);
 
-    static async Task<IResult> IngestAsync(HttpContext ctx, ProjectSettings project, List<Accepted> valid, int received, DateTime now,
+    static IResult Error(int status, ApiError error) => Results.Json(ErrorResponse.From(error), AppJsonContext.Default.ErrorResponse, statusCode: status);
+
+    static async Task<(IResult Result, CaptureResponse? Response)> IngestAsync(HttpContext ctx, ProjectSettings project, List<Accepted> valid, int received, DateTime now,
         UserAgentParser.Result ua, DefinitionTracker definitions, EventProducer producer, EventDeduplicator dedup, IngestionQuota quota, ILoggerFactory loggers)
     {
         var projectId = project.Id;
@@ -84,7 +114,7 @@ public static class CaptureEndpoint
         {
             IngestionMetrics.Throttled.Add(valid.Count, new KeyValuePair<string, object?>("project_id", projectId));
             ctx.Response.Headers.RetryAfter = "1";
-            return Results.Text("This project is over its ingestion quota for this second", statusCode: StatusCodes.Status429TooManyRequests);
+            return (Error(StatusCodes.Status429TooManyRequests, IngestionErrors.QuotaExceeded), null);
         }
 
         var fresh = await dedup.ClaimAsync(projectId, valid.Select(v => v.ClientId).ToList());
@@ -114,7 +144,7 @@ public static class CaptureEndpoint
             await dedup.ReleaseAsync(projectId, FailedClaims(deliveries));
             IngestionMetrics.KafkaFailures.Add(1);
             loggers.CreateLogger(typeof(CaptureEndpoint).FullName!).LogError(ex, "Failed to write to Kafka");
-            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            return (Results.StatusCode(StatusCodes.Status503ServiceUnavailable), null);
         }
 
         foreach (var e in accepted) definitions.Observe(projectId, e.Event!, e.Properties);
@@ -122,8 +152,8 @@ public static class CaptureEndpoint
         IngestionMetrics.Accepted.Add(accepted.Count, tag);
         if (duplicates > 0) IngestionMetrics.Duplicates.Add(duplicates, tag);
         if (received > valid.Count) IngestionMetrics.Rejected.Add(received - valid.Count, tag);
-        return Results.Json(new CaptureResponse(accepted.Count + duplicates, received - valid.Count, duplicates), AppJsonContext.Default.CaptureResponse,
-            statusCode: StatusCodes.Status202Accepted);
+        var result = new CaptureResponse(accepted.Count + duplicates, received - valid.Count, duplicates);
+        return (Results.Json(result, AppJsonContext.Default.CaptureResponse, statusCode: StatusCodes.Status202Accepted), result);
     }
 
     public static string? ServerKey(HttpRequest req)

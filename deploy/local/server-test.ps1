@@ -29,11 +29,14 @@ function Send($client, [string]$method, [string]$url, $body = $null, [hashtable]
     }
     $r = $client.SendAsync($req).Result
     $t = $r.Content.ReadAsStringAsync().Result
-    [pscustomobject]@{ Status = [int]$r.StatusCode; CacheControl = "$($r.Headers.CacheControl)"; Text = $t; Json = $(if ($t) { try { $t | ConvertFrom-Json } catch { $null } } else { $null }) }
+    [pscustomobject]@{ Status = [int]$r.StatusCode; CacheControl = "$($r.Headers.CacheControl)"; Replay = $r.Headers.Contains("Idempotent-Replay"); Text = $t; Json = $(if ($t) { try { $t | ConvertFrom-Json } catch { $null } } else { $null }) }
 }
 function S([string]$method, [string]$path, $body = $null) { Send $session $method "$api$path" $body @{ "X-Project-Id" = "1" } }
 function Bearer([string]$key) { if ($key) { @{ Authorization = "Bearer $key" } } else { @{} } }
 function Batch([string]$key, $events) { Send $plain POST "$ingestion/batch" (ConvertTo-Json @{ batch = @($events) } -Depth 10 -Compress) (Bearer $key) }
+function KeyedBatch([string]$key, [string]$idempotencyKey, $events) {
+    Send $plain POST "$ingestion/batch" (ConvertTo-Json @{ batch = @($events) } -Depth 10 -Compress) @{ Authorization = "Bearer $key"; "Idempotency-Key" = $idempotencyKey }
+}
 function Definitions([string]$key) { Send $plain GET "$reco/flags/definitions" $null (Bearer $key) }
 function Day([DateTime]$d) { $d.ToString("yyyy-MM-dd") }
 function Total([string]$event, [string]$property, [string]$value, [DateTime]$from, [DateTime]$to) {
@@ -79,10 +82,24 @@ Check "60-day-old events are accepted; older than a year, 2 h ahead or without d
 $again = Batch $sk @($events[0..2])
 Check "sending the same event_ids again counts them as duplicates -> $($again.Text)" ($again.Status -eq 202 -and $again.Json.duplicates -eq 3)
 $big = Batch $sk @(1..5001 | ForEach-Object { @{ event = "x"; distinct_id = "d" } })
-Check "more than 5000 events -> 400" ($big.Status -eq 400)
+Check "more than 5000 events -> 400 ingestion.batch_too_large" ($big.Status -eq 400 -and $big.Json.code -eq "ingestion.batch_too_large")
 $fromBrowser = Send $plain POST "$ingestion/batch" (ConvertTo-Json @{ batch = @(@{ event = "x"; distinct_id = "d" }) } -Compress) @{ Authorization = "Bearer $sk"; Origin = "https://shop.example" }
 Check "a server key sent from a browser (Origin header) -> 403" ($fromBrowser.Status -eq 403)
 Check "the events land on their own date, 60 days ago" (WaitFor { (Total "server_order" "tag" $tag $past.AddDays(-1) $past.AddDays(1)) -eq 3 } 90)
+
+Write-Host "`n2b) Re-running an import"
+$rerunDay = $now.AddDays(-45)
+$rerun = @(1..4 | ForEach-Object { @{ event = "server_order"; distinct_id = "r$_-$tag"; timestamp = $rerunDay.AddMinutes($_).ToString("o"); properties = @{ tag = "rerun-$tag"; amount = 10 } } })
+$first = KeyedBatch $sk "import-$tag-1" $rerun
+Check "an import batch with an Idempotency-Key is written -> $($first.Text)" ($first.Status -eq 202 -and $first.Json.accepted -eq 4 -and -not $first.Replay)
+$second = KeyedBatch $sk "import-$tag-1" $rerun
+Check "the same key again returns the first answer without writing (Idempotent-Replay) -> $($second.Text)" ($second.Status -eq 202 -and $second.Json.accepted -eq 4 -and $second.Replay)
+$badKey = KeyedBatch $sk "bad key" $rerun
+Check "a key with spaces -> 400 ingestion.invalid_idempotency_key" ($badKey.Status -eq 400 -and $badKey.Json.code -eq "ingestion.invalid_idempotency_key")
+$landed = WaitFor { (Total "server_order" "tag" "rerun-$tag" $rerunDay.AddDays(-1) $rerunDay.AddDays(1)) -ge 4 } 90
+Start-Sleep -Seconds 15
+$stored = Total "server_order" "tag" "rerun-$tag" $rerunDay.AddDays(-2) $rerunDay.AddDays(2)
+Check "the events of the re-run import are stored once -> $stored (4, not 8)" ($landed -and $stored -eq 4)
 
 Write-Host "`n3) Flag definitions"
 $flagKey = "srv-$tag"

@@ -51,7 +51,7 @@ var result = await reapdeep.ImportAsync(orders.Select(o => new ServerEvent(
 Console.WriteLine($"{result.Accepted} stored, {result.Rejected} rejected, {result.Duplicates} already sent");
 ```
 
-`ImportAsync` sends batches of 5,000 directly and waits for each one. Timestamps are stored as given; events older than 364 days or more than an hour in the future are rejected. Stable `EventId`s make an interrupted import safe to restart within the server's deduplication window (10 minutes by default); after that, an event sent again is stored again.
+`ImportAsync` sends batches of 5,000 directly and waits for each one. Timestamps are stored as given; events older than 364 days or more than an hour in the future are rejected. Each batch carries an `Idempotency-Key` made from its content (events without an `EventId` are hashed before random ids are added), so running the same import again, even months later, writes nothing twice: the server answers the repeated batches from its record (`ImportResult.ReplayedBatches` counts them). A changed or reordered import makes different batches and is written again; stable `EventId`s then still drop repeats within the 10-minute window. Live events from the background queue get a key per batch too, so a retried batch is never stored twice.
 
 ## Feature flags
 
