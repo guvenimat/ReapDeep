@@ -1,3 +1,5 @@
+using System.Security.Authentication;
+using Npgsql;
 using ReapDeep.Migrations;
 
 namespace ReapDeep.UnitTests;
@@ -156,6 +158,17 @@ public class MigrationTests
         var badSettings = new Dictionary<string, string> { ["StarRocks:ManageSettings"] = "nope" };
         Assert.Contains("StarRocks__ManageSettings",
             Assert.Throws<InvalidOperationException>(() => StarRocksSchemaSettings.From(badSettings.GetValueOrDefault)).Message);
+    }
+
+    [Fact]
+    public void Permanent_authentication_errors_are_not_retried()
+    {
+        Assert.True(ConnectErrors.IsPermanent(new AuthenticationException("TLS certificate")));
+        Assert.True(ConnectErrors.IsPermanent(new NpgsqlException("open failed", new AuthenticationException("TLS"))));
+        Assert.True(ConnectErrors.IsPermanent(new PostgresException("no pg_hba.conf entry", "FATAL", "FATAL", "28000")));
+        Assert.True(ConnectErrors.IsPermanent(new PostgresException("password authentication failed", "FATAL", "FATAL", "28P01")));
+        Assert.False(ConnectErrors.IsPermanent(new NpgsqlException("connection refused")));
+        Assert.False(ConnectErrors.IsPermanent(new PostgresException("relation does not exist", "ERROR", "ERROR", "42P01")));
     }
 
     [Fact]

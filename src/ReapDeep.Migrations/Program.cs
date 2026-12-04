@@ -100,7 +100,7 @@ static async Task<T> Retry<T>(string what, Func<Task<T>> open)
         {
             return await open();
         }
-        catch (Exception ex) when (ex is NpgsqlException or MySqlException or Confluent.Kafka.KafkaException && attempt < 60)
+        catch (Exception ex) when (!ConnectErrors.IsPermanent(ex) && attempt < 60 && ex is NpgsqlException or MySqlException or Confluent.Kafka.KafkaException)
         {
             Console.WriteLine($"{what} is not ready ({ex.Message}), retrying");
             await Task.Delay(TimeSpan.FromSeconds(2));
