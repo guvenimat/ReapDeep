@@ -96,11 +96,11 @@ try {
     Capture ("[" + (Events "p7-$tag" "product_viewed" @($F)) + "," + (Events "p8-$tag" "product_viewed" @($F)) + "]")
 
     $ready = WaitFor {
-        $itemDetail = (S GET "/items/$A").Json
-        $script:detail = $itemDetail
-        $coViewed = @($itemDetail.co_viewed | ForEach-Object { $_.item_id })
-        $coViewed -contains $B -and $coViewed -contains $C -and $coViewed -contains $D -and
-            @($itemDetail.bought_together | Where-Object { $_.item_id -eq $E }).Count -ge 1 -and
+        $item = (S GET "/items/$A").Json
+        $script:detail = $item
+        $co = @($item.co_viewed | ForEach-Object { $_.item_id })
+        $co -contains $B -and $co -contains $C -and $co -contains $D -and
+            @($item.bought_together | Where-Object { $_.item_id -eq $E }).Count -ge 1 -and
             (Ids (Reco "model=popular&category=accessories-$tag")) -contains $F
     } 180
     Check "worker calculated co_viewed and bought_together for the new items" $ready
