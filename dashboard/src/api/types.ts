@@ -205,7 +205,7 @@ export interface FlagInput {
 
 export type ExperimentStatus = 'draft' | 'running' | 'stopped'
 export type MetricKind = 'conversion' | 'funnel' | 'revenue'
-export interface ExperimentMetric { kind: MetricKind; event?: string | null; steps?: string[] | null; window_seconds?: number | null; property?: string | null }
+export interface ExperimentMetric { kind: MetricKind; event?: string | null; steps?: string[] | null; window_seconds?: number | null; property?: string | null; filters?: Filter[] | null }
 export interface Experiment {
   id: number; name: string; description: string; flag_id: number; flag_key: string; flag_enabled: boolean; variants: FlagVariant[]; control_variant: string
   status: ExperimentStatus; metric: ExperimentMetric; secondary_metrics: ExperimentMetric[]; start_date: string | null; end_date: string | null
