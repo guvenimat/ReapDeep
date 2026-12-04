@@ -85,7 +85,7 @@ public class MigrationTests
     [Fact]
     public void StarRocks_tables_take_replication_and_buckets_from_the_settings()
     {
-        var settings = new StarRocksSchemaSettings(3, 16);
+        var settings = new StarRocksSchemaSettings(3, 16, true, true);
         var creates = All.Where(m => m.Target == MigrationCatalog.StarRocks).SelectMany(m => MigrationCatalog.Statements(m.Sql))
             .Where(s => s.StartsWith("CREATE TABLE", StringComparison.OrdinalIgnoreCase)).ToList();
         Assert.Equal(5, creates.Count);
@@ -104,8 +104,8 @@ public class MigrationTests
     {
         var schema = All.Single(m => m.Target == MigrationCatalog.StarRocks && m.Version == "0001").Sql;
         var routine = MigrationCatalog.Statements(schema).First(s => s.StartsWith("CREATE ROUTINE LOAD", StringComparison.Ordinal));
-        Assert.Equal(routine, StarRocksSchema.Configure(routine, new StarRocksSchemaSettings(3, 16)));
-        Assert.Equal("USE analytics", StarRocksSchema.Configure("USE analytics", new StarRocksSchemaSettings(3, 16)));
+        Assert.Equal(routine, StarRocksSchema.Configure(routine, new StarRocksSchemaSettings(3, 16, true, true)));
+        Assert.Equal("USE analytics", StarRocksSchema.Configure("USE analytics", new StarRocksSchemaSettings(3, 16, true, true)));
     }
 
     [Fact]
@@ -131,6 +131,31 @@ public class MigrationTests
         var settings = StarRocksSchemaSettings.From(env.GetValueOrDefault);
         Assert.Equal(StarRocksSchemaSettings.DefaultReplicationNum, settings.ReplicationNum);
         Assert.Equal(StarRocksSchemaSettings.DefaultBuckets, settings.Buckets);
+    }
+
+    [Fact]
+    public void StarRocks_admin_switches_default_to_true_and_accept_false()
+    {
+        var defaults = StarRocksSchemaSettings.From(_ => null);
+        Assert.True(defaults.ManageUsers);
+        Assert.True(defaults.ManageSettings);
+
+        var empty = new Dictionary<string, string> { ["StarRocks:ManageUsers"] = "", ["StarRocks:ManageSettings"] = " " };
+        var emptySettings = StarRocksSchemaSettings.From(empty.GetValueOrDefault);
+        Assert.True(emptySettings.ManageUsers);
+        Assert.True(emptySettings.ManageSettings);
+
+        var off = new Dictionary<string, string> { ["StarRocks:ManageUsers"] = "false", ["StarRocks:ManageSettings"] = "false" };
+        var offSettings = StarRocksSchemaSettings.From(off.GetValueOrDefault);
+        Assert.False(offSettings.ManageUsers);
+        Assert.False(offSettings.ManageSettings);
+
+        var badUsers = new Dictionary<string, string> { ["StarRocks:ManageUsers"] = "nope" };
+        Assert.Contains("StarRocks__ManageUsers",
+            Assert.Throws<InvalidOperationException>(() => StarRocksSchemaSettings.From(badUsers.GetValueOrDefault)).Message);
+        var badSettings = new Dictionary<string, string> { ["StarRocks:ManageSettings"] = "nope" };
+        Assert.Contains("StarRocks__ManageSettings",
+            Assert.Throws<InvalidOperationException>(() => StarRocksSchemaSettings.From(badSettings.GetValueOrDefault)).Message);
     }
 
     [Fact]

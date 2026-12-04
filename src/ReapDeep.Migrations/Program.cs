@@ -75,9 +75,17 @@ if (settings.StarRocksAdmin is { } starRocks)
         Console.WriteLine($"starrocks: applied {m.Version}_{m.Name}");
     }
     if (kafka is not null) await RoutineLoads.SyncAsync(sr, conn, kafka, migrations, kafkaOptions.RecreateRoutineLoads);
-    foreach (var statement in StarRocksUsers.Statements(Environment.GetEnvironmentVariable)) await analytics.ExecuteAsync(statement);
-    foreach (var statement in StarRocksSettings.Statements) await analytics.ExecuteAsync(statement);
-    Console.WriteLine("starrocks: users, grants and query queue settings are up to date");
+    if (schema.ManageUsers)
+        foreach (var statement in StarRocksUsers.Statements(Environment.GetEnvironmentVariable))
+            await analytics.ExecuteAsync(statement);
+    else
+        Console.WriteLine("starrocks: users and grants are managed outside ReapDeep (StarRocks__ManageUsers=false)");
+    if (schema.ManageSettings)
+        foreach (var statement in StarRocksSettings.Statements) await analytics.ExecuteAsync(statement);
+    else
+        Console.WriteLine("starrocks: global query queue settings are managed outside ReapDeep (StarRocks__ManageSettings=false)");
+    if (schema.ManageUsers && schema.ManageSettings)
+        Console.WriteLine("starrocks: users, grants and query queue settings are up to date");
 }
 
 await history.UnlockAsync();
