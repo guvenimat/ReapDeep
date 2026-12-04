@@ -8,7 +8,7 @@ A tiny JavaScript SDK captures events, a Native AOT .NET ingestion API writes th
 StarRocks makes them queryable within seconds, and a React dashboard answers trend, funnel,
 retention, path and person questions over hundreds of millions of events.
 
-![A tour of the dashboard: overview, web analytics, trend formula, funnel, lifecycle, RFM, cohort, feature flags, experiment results and alerts](docs/images/tour.gif)
+![A tour of the dashboard: overview, web analytics, trend formula with a chart note, a trend of an action, funnel, lifecycle, RFM, cohort, a feature flag targeting a cohort, experiment results, alerts and AI insights](docs/images/tour.gif)
 
 - **Analyses:** trends (totals, unique users, sum/average/median/p90 of a property, formulas such as `A / B`, comparison with the previous period, breakdowns), funnels with conversion windows, time to convert and the list of persons who dropped off at each step (savable as a cohort), weekly or daily retention cohorts, user paths, lifecycle (new, returning, resurrecting, dormant), RFM customer segments, a live event stream and person profiles; any of them can be saved and arranged on dashboards.
 - **Web analytics:** a ready-made traffic page with visitors, pageviews, sessions, bounce rate and session duration against the previous period, visitors and pageviews over time, top and entry pages, referrers and UTM source, medium and campaign, and device type, browser and OS.
@@ -240,6 +240,8 @@ The Recommender serves `GET /flags?api_key=pk_...&identity=<id>&properties=<JSON
 ```json
 { "flags": { "new-checkout": "test", "free-shipping-banner": true, "pro-dashboard": false } }
 ```
+
+![Editing a flag that reaches half of the 'Customers at risk' cohort, except persons on the pro plan; the one-page checkout flag below is locked by its running experiment](docs/images/flags.png)
 
 - **Assignment:** a visitor is in the rollout when `SHA-256("{key}.{salt}.r.{identity}")` mod 10,000 is below the rollout x 100, and gets the variant whose cumulative range holds `SHA-256("{key}.{salt}.v.{identity}")` mod 10,000. Nothing is stored: the same identity always gets the same answer, raising the rollout keeps everyone who was already in, and each flag has its own random salt so assignments of different flags are independent.
 - **Identity:** the SDK sends the first anonymous id it stored in the browser. It does not change on `identify()` or `reset()`, so a visitor keeps the variant after signing in; a different browser or device is a different identity.

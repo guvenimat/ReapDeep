@@ -54,5 +54,14 @@ if (-not @((Invoke-DemoApi Get "/actions").actions | Where-Object { $_.name -eq 
     Invoke-DemoApi Post "/actions" @{ name = "Shopping"; description = "Viewed a product, added to cart or bought"; events = @("product_viewed", "add_to_cart", "purchase") } | Out-Null
     Write-Host "Demo action 'Shopping' added."
 }
+$atRisk = @((Invoke-DemoApi Get "/cohorts").cohorts | Where-Object { $_.name -eq "Customers at risk" }) | Select-Object -First 1
+if ($atRisk -and -not @((Invoke-DemoApi Get "/flags").flags | Where-Object { $_.key -eq "win-back-offer" })) {
+    Invoke-DemoApi Post "/flags" @{
+        key = "win-back-offer"; name = "Win-back offer"; description = "A 10% coupon banner for customers who have not bought for a while"
+        enabled = $true; rollout_percentage = 50
+        conditions = @(@{ property = '$cohort'; op = "in_cohort"; value = $atRisk.id }, @{ property = "plan"; op = "neq"; value = "pro" })
+    } | Out-Null
+    Write-Host "Demo flag 'win-back-offer' added (Customers at risk, half of them)."
+}
 
 Write-Host "`nOpen http://localhost:3000, pick the 'Demo Shop' project and 'Last 30 days', then Dashboards." -ForegroundColor Green
