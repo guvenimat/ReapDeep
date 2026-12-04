@@ -1,11 +1,12 @@
 using System.Text;
 using Confluent.Kafka;
 using Npgsql;
+using ReapDeep.Kafka;
 using ReapDeep.ServiceDefaults;
 
 namespace ReapDeep.PersonWorker.Identity;
 
-public sealed class EventConsumer(IConfiguration cfg, IdentityResolver resolver, DeadLetterProducer deadLetters, ILogger<EventConsumer> log) : BackgroundService
+public sealed class EventConsumer(IConfiguration cfg, KafkaSettings kafka, IdentityResolver resolver, DeadLetterProducer deadLetters, ILogger<EventConsumer> log) : BackgroundService
 {
     const int MaxRetryDelaySeconds = 30;
     const long LagIntervalMs = 10_000;
@@ -17,16 +18,15 @@ public sealed class EventConsumer(IConfiguration cfg, IdentityResolver resolver,
     {
         using var consumer = new ConsumerBuilder<Ignore, byte[]>(new ConsumerConfig
         {
-            BootstrapServers = cfg["Kafka:BootstrapServers"],
-            GroupId = cfg["Kafka:GroupId"] ?? "person-worker",
+            GroupId = cfg["Kafka:GroupId"] ?? kafka.ConsumerGroup("person-worker"),
             AutoOffsetReset = AutoOffsetReset.Earliest,
             EnableAutoCommit = true,
             EnableAutoOffsetStore = false,
-        })
+        }.Connect(kafka))
         .SetErrorHandler((_, e) => log.LogWarning("Kafka: {Reason}", e.Reason))
         .Build();
 
-        consumer.Subscribe(cfg["Kafka:EventsTopic"] ?? "events");
+        consumer.Subscribe(cfg["Kafka:EventsTopic"] ?? kafka.Topic(KafkaSettings.EventsTopic));
         var lagDueAt = 0L;
         try
         {

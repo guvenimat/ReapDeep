@@ -1,6 +1,16 @@
 name: reapdeep
 
 x-otel-endpoint: &otel-endpoint http://lgtm:4317
+x-kafka-environment: &kafka-environment
+  Kafka__BootstrapServers: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:29092}
+  Kafka__SecurityProtocol: ${KAFKA_SECURITY_PROTOCOL:-plaintext}
+  Kafka__SaslMechanism: ${KAFKA_SASL_MECHANISM:-}
+  Kafka__SaslUsername: ${KAFKA_SASL_USERNAME:-}
+  Kafka__SaslPassword: ${KAFKA_SASL_PASSWORD:-}
+  Kafka__SslCaLocation: ${KAFKA_SSL_CA_LOCATION:-}
+  Kafka__TopicPrefix: ${KAFKA_TOPIC_PREFIX:-}
+  Kafka__StarRocksBrokerList: ${KAFKA_STARROCKS_BROKER_LIST:-}
+  Kafka__StarRocksSslCaFile: ${KAFKA_STARROCKS_SSL_CA_FILE:-}
 x-postgres-connection: &postgres-connection Host=postgres;Database=reapdeep;Username=reapdeep;Password=${POSTGRES_PASSWORD:?Missing .env - run run-local.ps1 or copy .env.example to .env}
 x-query-api-environment: &query-api-environment
   ConnectionStrings__Postgres: *postgres-connection
@@ -83,6 +93,37 @@ services:
         $$T --bootstrap-server kafka:29092 --list
     restart: "no"
 
+  kafka-sasl:
+    image: apache/kafka:4.1.0
+    container_name: reapdeep-kafka-sasl
+    profiles: ["kafka-sasl"]
+    mem_limit: 640m
+    environment:
+      KAFKA_HEAP_OPTS: -Xms192m -Xmx256m
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: SASL://:29094,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: SASL://kafka-sasl:29094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,SASL:SASL_PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-sasl:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: SASL
+      KAFKA_SASL_ENABLED_MECHANISMS: PLAIN
+      KAFKA_SASL_MECHANISM_INTER_BROKER_PROTOCOL: PLAIN
+      KAFKA_LISTENER_NAME_SASL_PLAIN_SASL_JAAS_CONFIG: org.apache.kafka.common.security.plain.PlainLoginModule required username="broker" password="${KAFKA_SASL_TEST_PASSWORD:-}" user_broker="${KAFKA_SASL_TEST_PASSWORD:-}" user_reapdeep="${KAFKA_SASL_TEST_PASSWORD:-}";
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/29094'"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+    restart: "no"
+
   starrocks:
     image: starrocks/allin1-ubuntu:4.0.8
     container_name: reapdeep-starrocks
@@ -118,6 +159,11 @@ services:
       kafka-init:
         condition: service_completed_successfully
     environment:
+      <<: *kafka-environment
+      Kafka__CreateTopics: ${KAFKA_CREATE_TOPICS:-true}
+      Kafka__Partitions: ${KAFKA_PARTITIONS:-6}
+      Kafka__ReplicationFactor: ${KAFKA_REPLICATION_FACTOR:--1}
+      Kafka__RecreateRoutineLoads: ${KAFKA_RECREATE_ROUTINE_LOADS:-false}
       ConnectionStrings__Postgres: *postgres-connection
       ConnectionStrings__StarRocksAdmin: Server=starrocks;Port=9030;User ID=root;ConnectionReset=false
       READ_API_KEY: ${READ_API_KEY:?Missing .env - run run-local.ps1 or copy .env.example to .env}
@@ -170,7 +216,7 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     environment:
-      Kafka__BootstrapServers: kafka:29092
+      <<: *kafka-environment
       ConnectionStrings__Postgres: *postgres-connection
       ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD:?Missing REDIS_PASSWORD in .env - run run-local.ps1},abortConnect=false
       OTEL_EXPORTER_OTLP_ENDPOINT: *otel-endpoint
@@ -197,7 +243,7 @@ services:
     container_name: reapdeep-person-worker
     profiles: ["app"]
     environment:
-      Kafka__BootstrapServers: kafka:29092
+      <<: *kafka-environment
       ConnectionStrings__Postgres: *postgres-connection
       ConnectionStrings__StarRocks: Server=starrocks;Port=9030;User ID=reapdeep_jobs;Password=${STARROCKS_JOBS_PASSWORD:?Missing STARROCKS_JOBS_PASSWORD in .env};Database=analytics;ConnectionReset=false
       Deletion__IntervalSeconds: "30"

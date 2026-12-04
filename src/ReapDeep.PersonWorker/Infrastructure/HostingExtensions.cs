@@ -1,5 +1,6 @@
 using MySqlConnector;
 using Npgsql;
+using ReapDeep.Kafka;
 using ReapDeep.PersonWorker.Cohorts;
 using ReapDeep.PersonWorker.Deletion;
 using ReapDeep.PersonWorker.Identity;
@@ -22,6 +23,7 @@ public static class HostingExtensions
         pg.EnableArrays();
         services.AddSingleton(pg.Build());
 
+        services.AddSingleton(KafkaSettings.From(k => cfg[k]));
         services.AddSingleton<IdentityResolver>();
         services.AddSingleton<DeadLetterProducer>();
         services.AddHostedService<EventConsumer>();

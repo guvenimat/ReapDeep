@@ -3,10 +3,12 @@ WORKDIR /src
 COPY Directory.Build.props Directory.Packages.props ./
 COPY ReapDeep.Analytics/ReapDeep.Analytics.csproj ReapDeep.Analytics/
 COPY ReapDeep.ServiceDefaults/ReapDeep.ServiceDefaults.csproj ReapDeep.ServiceDefaults/
+COPY ReapDeep.Kafka/ReapDeep.Kafka.csproj ReapDeep.Kafka/
 COPY ReapDeep.PersonWorker/ReapDeep.PersonWorker.csproj ReapDeep.PersonWorker/
 RUN dotnet restore ReapDeep.PersonWorker/ReapDeep.PersonWorker.csproj -r linux-x64
 COPY ReapDeep.Analytics/ ReapDeep.Analytics/
 COPY ReapDeep.ServiceDefaults/ ReapDeep.ServiceDefaults/
+COPY ReapDeep.Kafka/ ReapDeep.Kafka/
 COPY ReapDeep.PersonWorker/ ReapDeep.PersonWorker/
 RUN dotnet publish ReapDeep.PersonWorker/ReapDeep.PersonWorker.csproj -c Release -r linux-x64 --no-restore -o /app
 

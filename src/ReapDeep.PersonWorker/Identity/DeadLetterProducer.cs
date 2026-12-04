@@ -1,6 +1,7 @@
 using System.Diagnostics.Metrics;
 using System.Text;
 using Confluent.Kafka;
+using ReapDeep.Kafka;
 
 namespace ReapDeep.PersonWorker.Identity;
 
@@ -18,17 +19,16 @@ public sealed class DeadLetterProducer : IDisposable
     readonly string _topic;
     readonly ILogger<DeadLetterProducer> _log;
 
-    public DeadLetterProducer(IConfiguration cfg, ILogger<DeadLetterProducer> log)
+    public DeadLetterProducer(IConfiguration cfg, KafkaSettings kafka, ILogger<DeadLetterProducer> log)
     {
         _log = log;
-        _topic = cfg["Kafka:DeadLetterTopic"] ?? "events_dead_letter";
+        _topic = cfg["Kafka:DeadLetterTopic"] ?? kafka.Topic(KafkaSettings.DeadLetterTopic);
         _producer = new ProducerBuilder<Null, byte[]>(new ProducerConfig
         {
-            BootstrapServers = cfg["Kafka:BootstrapServers"],
             Acks = Acks.All,
             EnableIdempotence = true,
             MessageTimeoutMs = 10_000,
-        })
+        }.Connect(kafka))
         .SetErrorHandler((_, e) => log.LogWarning("Kafka: {Reason}", e.Reason))
         .Build();
     }

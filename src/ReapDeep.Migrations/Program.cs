@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using MySqlConnector;
 using Npgsql;
+using ReapDeep.Kafka;
 using ReapDeep.Migrations;
 
 AppDomain.CurrentDomain.UnhandledException += (_, e) =>
@@ -10,8 +11,14 @@ AppDomain.CurrentDomain.UnhandledException += (_, e) =>
     Environment.Exit(1);
 };
 
-var postgres = Environment.GetEnvironmentVariable("ConnectionStrings__Postgres") ?? throw new InvalidOperationException("ConnectionStrings__Postgres is not set");
+static string? Setting(string key) => Environment.GetEnvironmentVariable(key.Replace(":", "__"));
+var kafka = KafkaSettings.TryFrom(Setting);
+var kafkaOptions = KafkaSetupOptions.From(Setting);
 var starRocks = Environment.GetEnvironmentVariable("ConnectionStrings__StarRocksAdmin");
+if (args is ["kafka-check"])
+    return await KafkaCheck.RunAsync(kafka ?? throw new InvalidOperationException("Kafka__BootstrapServers is not set"), kafkaOptions, starRocks);
+
+var postgres = Environment.GetEnvironmentVariable("ConnectionStrings__Postgres") ?? throw new InvalidOperationException("ConnectionStrings__Postgres is not set");
 var migrations = MigrationCatalog.Load(typeof(MigrationCatalog).Assembly);
 
 await using var pg = new NpgsqlSlimDataSourceBuilder(postgres).Build();
@@ -38,6 +45,13 @@ foreach (var m in MigrationCatalog.Pending(migrations, await Applied(conn, Migra
 }
 await SeedReadKey(conn, Environment.GetEnvironmentVariable("READ_API_KEY"));
 
+if (kafka is not null)
+{
+    var created = await Retry("Kafka", () => KafkaTopics.EnsureAsync(kafka, KafkaTopics.Required(kafka, kafkaOptions.Partitions),
+        kafkaOptions.CreateTopics, kafkaOptions.ReplicationFactor, TimeSpan.FromSeconds(10)));
+    Console.WriteLine(created.Count == 0 ? $"kafka: topics are present ({kafka})" : $"kafka: created {string.Join(", ", created)} ({kafka})");
+}
+
 if (!string.IsNullOrWhiteSpace(starRocks))
 {
     await using var sr = await Retry("StarRocks", async () =>
@@ -54,6 +68,9 @@ if (!string.IsNullOrWhiteSpace(starRocks))
     {
         foreach (var statement in MigrationCatalog.Statements(m.Sql))
         {
+            if (kafka is not null && MigrationCatalog.RoutineLoadJob(statement, RoutineLoads.Database) is { } managed &&
+                managed.Database == RoutineLoads.Database && RoutineLoads.Topics.ContainsKey(managed.Name))
+                continue;
             if (MigrationCatalog.RoutineLoadJob(statement, "analytics") is { } job && await RoutineLoadExists(sr, job.Database, job.Name))
             {
                 Console.WriteLine($"starrocks: routine load {job.Database}.{job.Name} already exists, skipped");
@@ -65,6 +82,7 @@ if (!string.IsNullOrWhiteSpace(starRocks))
         await Record(conn, null, m);
         Console.WriteLine($"starrocks: applied {m.Version}_{m.Name}");
     }
+    if (kafka is not null) await RoutineLoads.SyncAsync(sr, conn, kafka, migrations, kafkaOptions.RecreateRoutineLoads);
     foreach (var statement in StarRocksUsers.Statements(Environment.GetEnvironmentVariable))
         await using (var cmd = new MySqlCommand(statement, sr)) await cmd.ExecuteNonQueryAsync();
     foreach (var statement in StarRocksSettings.Statements)
@@ -145,7 +163,7 @@ static async Task<T> Retry<T>(string what, Func<Task<T>> open)
         {
             return await open();
         }
-        catch (Exception ex) when (ex is NpgsqlException or MySqlException && attempt < 60)
+        catch (Exception ex) when (ex is NpgsqlException or MySqlException or Confluent.Kafka.KafkaException && attempt < 60)
         {
             Console.WriteLine($"{what} is not ready ({ex.Message}), retrying");
             await Task.Delay(TimeSpan.FromSeconds(2));
