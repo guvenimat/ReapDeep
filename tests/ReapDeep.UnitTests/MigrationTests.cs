@@ -83,6 +83,57 @@ public class MigrationTests
     }
 
     [Fact]
+    public void StarRocks_tables_take_replication_and_buckets_from_the_settings()
+    {
+        var settings = new StarRocksSchemaSettings(3, 16);
+        var creates = All.Where(m => m.Target == MigrationCatalog.StarRocks).SelectMany(m => MigrationCatalog.Statements(m.Sql))
+            .Where(s => s.StartsWith("CREATE TABLE", StringComparison.OrdinalIgnoreCase)).ToList();
+        Assert.Equal(5, creates.Count);
+        Assert.All(creates, s =>
+        {
+            var configured = StarRocksSchema.Configure(s, settings);
+            Assert.Contains("\"replication_num\" = \"3\"", configured);
+            Assert.Contains("BUCKETS 16", configured);
+            Assert.DoesNotContain("\"replication_num\" = \"1\"", configured);
+            Assert.DoesNotContain("BUCKETS 8", configured);
+        });
+    }
+
+    [Fact]
+    public void Non_table_statements_are_left_unchanged()
+    {
+        var schema = All.Single(m => m.Target == MigrationCatalog.StarRocks && m.Version == "0001").Sql;
+        var routine = MigrationCatalog.Statements(schema).First(s => s.StartsWith("CREATE ROUTINE LOAD", StringComparison.Ordinal));
+        Assert.Equal(routine, StarRocksSchema.Configure(routine, new StarRocksSchemaSettings(3, 16)));
+        Assert.Equal("USE analytics", StarRocksSchema.Configure("USE analytics", new StarRocksSchemaSettings(3, 16)));
+    }
+
+    [Fact]
+    public void Settings_outside_the_range_are_refused()
+    {
+        static void Refused(string key, string value, string named)
+        {
+            var env = new Dictionary<string, string> { [key] = value };
+            var ex = Assert.Throws<InvalidOperationException>(() => StarRocksSchemaSettings.From(env.GetValueOrDefault));
+            Assert.Contains(named, ex.Message);
+        }
+
+        Refused("StarRocks:ReplicationNum", "0", "StarRocks__ReplicationNum");
+        Refused("StarRocks:ReplicationNum", "6", "StarRocks__ReplicationNum");
+        Refused("StarRocks:Buckets", "0", "StarRocks__Buckets");
+        Refused("StarRocks:Buckets", "1025", "StarRocks__Buckets");
+    }
+
+    [Fact]
+    public void Empty_starrocks_table_settings_mean_the_defaults()
+    {
+        var env = new Dictionary<string, string> { ["StarRocks:ReplicationNum"] = "", ["StarRocks:Buckets"] = " " };
+        var settings = StarRocksSchemaSettings.From(env.GetValueOrDefault);
+        Assert.Equal(StarRocksSchemaSettings.DefaultReplicationNum, settings.ReplicationNum);
+        Assert.Equal(StarRocksSchemaSettings.DefaultBuckets, settings.Buckets);
+    }
+
+    [Fact]
     public void Users_are_created_only_when_their_password_is_set_and_passwords_are_escaped()
     {
         var env = new Dictionary<string, string> { ["STARROCKS_QUERY_PASSWORD"] = "it's" };

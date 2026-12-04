@@ -11,9 +11,10 @@ AppDomain.CurrentDomain.UnhandledException += (_, e) =>
 
 var kafka = KafkaSettings.TryFrom(MigrationSettings.Get);
 var kafkaOptions = KafkaSetupOptions.From(MigrationSettings.Get);
+var schema = StarRocksSchemaSettings.FromEnvironment();
 if (args is ["kafka-check"])
     return await KafkaCheck.RunAsync(kafka ?? throw new InvalidOperationException("Kafka__BootstrapServers is not set"), kafkaOptions,
-        MigrationSettings.Get("ConnectionStrings:StarRocksAdmin"));
+        MigrationSettings.Get("ConnectionStrings:StarRocksAdmin"), schema);
 
 var settings = MigrationSettings.FromEnvironment();
 var migrations = MigrationCatalog.Load(typeof(MigrationCatalog).Assembly);
@@ -50,7 +51,10 @@ if (settings.StarRocksAdmin is { } starRocks)
         return c;
     });
     var analytics = new StarRocksMigrationRepository(sr);
-    if (await analytics.SchemaExistsAsync() && (await history.AppliedAsync(MigrationCatalog.StarRocks)).Count == 0)
+    var existingSchema = await analytics.SchemaExistsAsync();
+    if (existingSchema && (schema.ReplicationNum != StarRocksSchemaSettings.DefaultReplicationNum || schema.Buckets != StarRocksSchemaSettings.DefaultBuckets))
+        Console.WriteLine("starrocks: StarRocks__ReplicationNum/Buckets apply to new tables only; existing tables keep their settings");
+    if (existingSchema && (await history.AppliedAsync(MigrationCatalog.StarRocks)).Count == 0)
         foreach (var m in migrations.Where(m => m.Target == MigrationCatalog.StarRocks && m.Version is "0001" or "0002"))
             await history.RecordAsync(m, note: "starrocks: existing schema, marked");
     foreach (var m in MigrationCatalog.Pending(migrations, await history.AppliedAsync(MigrationCatalog.StarRocks), MigrationCatalog.StarRocks))
@@ -65,7 +69,7 @@ if (settings.StarRocksAdmin is { } starRocks)
                 Console.WriteLine($"starrocks: routine load {job.Database}.{job.Name} already exists, skipped");
                 continue;
             }
-            await analytics.ExecuteAsync(statement);
+            await analytics.ExecuteAsync(StarRocksSchema.Configure(statement, schema));
         }
         await history.RecordAsync(m);
         Console.WriteLine($"starrocks: applied {m.Version}_{m.Name}");
