@@ -20,6 +20,7 @@ public static class HostingExtensions
         builder.AddReapDeepTelemetry("reapdeep-person-worker", "ReapDeep.PersonWorker");
 
         var pg = new NpgsqlSlimDataSourceBuilder(cfg.GetConnectionString("Postgres"));
+        pg.EnableTransportSecurity();
         pg.EnableArrays();
         services.AddSingleton(pg.Build());
 

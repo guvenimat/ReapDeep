@@ -34,6 +34,7 @@ public static class HostingExtensions
         services.AddOptions<IngestionOptions>().BindConfiguration(IngestionOptions.Section).Validated<IngestionOptions, IngestionOptionsValidator>();
 
         var pg = new NpgsqlSlimDataSourceBuilder(cfg.GetConnectionString("Postgres"));
+        pg.EnableTransportSecurity();
         pg.EnableArrays();
         services.AddSingleton(pg.Build());
         services.AddSingleton(KafkaSettings.From(k => cfg[k]));

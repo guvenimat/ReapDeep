@@ -55,6 +55,7 @@ public static class HostingExtensions
         });
 
         var pg = new NpgsqlSlimDataSourceBuilder(cfg.GetConnectionString("Postgres"));
+        pg.EnableTransportSecurity();
         pg.EnableArrays();
         services.AddSingleton(pg.Build());
         services.AddSingleton<ProjectKeyRepository>();

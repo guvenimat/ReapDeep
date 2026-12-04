@@ -18,7 +18,9 @@ if (args is ["kafka-check"])
 var settings = MigrationSettings.FromEnvironment();
 var migrations = MigrationCatalog.Load(typeof(MigrationCatalog).Assembly);
 
-await using var pg = new NpgsqlSlimDataSourceBuilder(settings.Postgres).Build();
+var pgBuilder = new NpgsqlSlimDataSourceBuilder(settings.Postgres);
+pgBuilder.EnableTransportSecurity();
+await using var pg = pgBuilder.Build();
 await using var conn = await Retry("PostgreSQL", () => pg.OpenConnectionAsync().AsTask());
 var history = new MigrationRepository(conn);
 await history.LockAsync();
