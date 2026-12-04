@@ -83,8 +83,8 @@ public class RecommendationSqlTests
     [Fact]
     public void Global_models_keep_enough_candidates_for_category_and_stock_filters()
     {
-        Assert.EndsWith($"LIMIT {RecommendationSql.GlobalCandidates}", RecommendationSql.Build(RecommendationSql.Popular, Project, Now).Sql);
-        Assert.EndsWith($"LIMIT {RecommendationSql.GlobalCandidates}", RecommendationSql.Build(RecommendationSql.Trending, Project, Now).Sql);
+        Assert.EndsWith($"LIMIT {RecommendationSql.GlobalOverfetch}", RecommendationSql.Build(RecommendationSql.Popular, Project, Now).Sql);
+        Assert.EndsWith($"LIMIT {RecommendationSql.GlobalOverfetch}", RecommendationSql.Build(RecommendationSql.Trending, Project, Now).Sql);
         Assert.True(RecommendationSql.GlobalCandidates >= 100);
     }
 
