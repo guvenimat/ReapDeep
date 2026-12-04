@@ -95,6 +95,9 @@ public class AiTests
         Assert.Equal("deepseek-flash", Of().Model);
         Assert.Null(Of().Effort);
         Assert.Equal("low", Of(("Ai:Effort", " LOW ")).Effort);
+        Assert.Equal(8000, Of().MaxOutputTokens);
+        Assert.Equal(3000, Of(("Ai:MaxOutputTokens", "3000")).MaxOutputTokens);
+        Assert.Equal(8000, Of(("Ai:MaxOutputTokens", "0")).MaxOutputTokens);
     }
 
     [Fact]
