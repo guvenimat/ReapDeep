@@ -17,7 +17,7 @@ public sealed record RecommendationOptions(TimeSpan PollInterval, TimeSpan Refre
 public sealed class RecommendationRefreshJob(RecommendationRepository repository, StarRocksStore? store, RecommendationOptions options,
     ILogger<RecommendationRefreshJob> log) : BackgroundService
 {
-    readonly record struct Row(string Source, string ItemId, double Score);
+    public readonly record struct CandidateRow(string Source, string ItemId, double Score);
     public const int HistoryBatchSize = 1_000;
 
     public readonly record struct HistoryRow(string Person, string ItemId, int Weight, DateTime At);
@@ -56,16 +56,19 @@ public sealed class RecommendationRefreshJob(RecommendationRepository repository
         if (lockConn is null) return;
         try
         {
+            var catalog = await repository.CatalogItemIdsAsync(projectId, ct);
             foreach (var model in RecommendationSql.Models)
             {
                 var sw = Stopwatch.StartNew();
                 var rows = await store.QueryAsync(RecommendationSql.Build(model, projectId, DateTime.UtcNow),
-                    r => new Row(r.GetString(0), r.GetString(1), Convert.ToDouble(r.GetValue(2))), ct);
-                var groups = rows.GroupBy(r => r.Source).ToList();
+                    r => new CandidateRow(r.GetString(0), r.GetString(1), Convert.ToDouble(r.GetValue(2))), ct);
+                int? limit = RecommendationSql.ItemModels.Contains(model) ? null : RecommendationSql.GlobalCandidates;
+                var live = LiveCandidates(rows, catalog, limit);
+                var groups = live.GroupBy(r => r.Source).ToList();
                 await repository.ReplaceAsync(projectId, model, groups.Select(g => g.Key).ToArray(), groups.Select(Json).ToArray(),
                     (int)sw.ElapsedMilliseconds, ct);
-                log.LogInformation("Recommendations {Model} (project {Project}): {Sources} source items, {Rows} candidates in {Ms} ms",
-                    model, projectId, groups.Count, rows.Count, sw.ElapsedMilliseconds);
+                log.LogInformation("Recommendations {Model} (project {Project}): {Sources} source items, {Candidates} candidates in {Ms} ms",
+                    model, projectId, groups.Count, live.Count, sw.ElapsedMilliseconds);
             }
             await RefreshHistoryAsync(store, projectId, ct);
         }
@@ -147,7 +150,19 @@ public sealed class RecommendationRefreshJob(RecommendationRepository repository
         return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 
-    static string Json(IEnumerable<Row> candidates)
+    public static List<CandidateRow> LiveCandidates(IReadOnlyList<CandidateRow> rows, IReadOnlySet<string> catalog, int? limit)
+    {
+        var live = new List<CandidateRow>(limit is { } max ? Math.Min(max, rows.Count) : rows.Count);
+        foreach (var row in rows)
+        {
+            if (!catalog.Contains(row.ItemId)) continue;
+            live.Add(row);
+            if (limit is { } cap && live.Count >= cap) break;
+        }
+        return live;
+    }
+
+    static string Json(IEnumerable<CandidateRow> candidates)
     {
         var buffer = new ArrayBufferWriter<byte>(4096);
         using (var w = new Utf8JsonWriter(buffer))

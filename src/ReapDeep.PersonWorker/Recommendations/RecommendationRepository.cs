@@ -33,6 +33,17 @@ public sealed class RecommendationRepository(NpgsqlDataSource db)
     public static Task UnlockAsync(NpgsqlConnection conn, long projectId) =>
         conn.ExecuteAsync("SELECT pg_advisory_unlock(@Class, @Project)", new { Class = LockClass, Project = (int)projectId });
 
+    public async Task<HashSet<string>> CatalogItemIdsAsync(long projectId, CancellationToken ct)
+    {
+        await using var conn = await db.OpenConnectionAsync(ct);
+        await using var cmd = new NpgsqlCommand("SELECT item_id FROM items WHERE project_id = $1", conn);
+        cmd.Parameters.Add(new NpgsqlParameter<long> { TypedValue = projectId });
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        while (await reader.ReadAsync(ct)) ids.Add(reader.GetString(0));
+        return ids;
+    }
+
     public async Task ReplaceAsync(long projectId, string model, string[] sources, string[] recommendations, int calculationMs, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
