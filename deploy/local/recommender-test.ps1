@@ -98,7 +98,9 @@ try {
     $ready = WaitFor {
         $d = (S GET "/items/$A").Json
         $script:detail = $d
-        @($d.co_viewed).Count -ge 3 -and @($d.bought_together).Count -ge 1 -and
+        $co = @($d.co_viewed | ForEach-Object { $_.item_id })
+        $co -contains $B -and $co -contains $C -and $co -contains $D -and
+            @($d.bought_together | Where-Object { $_.item_id -eq $E }).Count -ge 1 -and
             (Ids (Reco "model=popular&category=accessories-$tag")) -contains $F
     } 180
     Check "worker calculated co_viewed and bought_together for the new items" $ready
