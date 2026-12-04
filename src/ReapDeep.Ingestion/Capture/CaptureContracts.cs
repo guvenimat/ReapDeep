@@ -19,3 +19,11 @@ public sealed record CaptureResponse(
     [property: JsonPropertyName("accepted")] int Accepted,
     [property: JsonPropertyName("rejected")] int Rejected,
     [property: JsonPropertyName("duplicates")] int Duplicates);
+
+public sealed record ErrorResponse(
+    [property: JsonPropertyName("error")] string Error,
+    [property: JsonPropertyName("code")] string Code,
+    [property: JsonPropertyName("field")] string? Field)
+{
+    public static ErrorResponse From(ReapDeep.Analytics.ApiError error) => new(error.Message, error.Code, error.Field);
+}

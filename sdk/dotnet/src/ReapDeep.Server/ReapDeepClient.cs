@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace ReapDeep.Server;
@@ -11,6 +12,8 @@ public sealed class ReapDeepClient : IAsyncDisposable
     public const int MaxImportBatch = 5000;
     const int MaxExposures = 50_000;
     static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(30);
+    public const string IdempotencyHeader = "Idempotency-Key";
+    public const string ReplayHeader = "Idempotent-Replay";
 
     readonly ReapDeepOptions _options;
     readonly HttpClient _http;
@@ -135,12 +138,12 @@ public sealed class ReapDeepClient : IAsyncDisposable
         var chunk = new List<ServerEvent>(MaxImportBatch);
         foreach (var e in events)
         {
-            chunk.Add(e.EventId is null ? e with { EventId = NewEventId() } : e);
+            chunk.Add(e);
             if (chunk.Count < MaxImportBatch) continue;
-            total = total.Add(await SendAsync(chunk, ct));
+            total = total.Add(await SendImportAsync(chunk, ct));
             chunk.Clear();
         }
-        if (chunk.Count > 0) total = total.Add(await SendAsync(chunk, ct));
+        if (chunk.Count > 0) total = total.Add(await SendImportAsync(chunk, ct));
         return total;
     }
 
@@ -194,9 +197,15 @@ public sealed class ReapDeepClient : IAsyncDisposable
         }
     }
 
-    internal async Task<ImportResult> SendAsync(IReadOnlyList<ServerEvent> events, CancellationToken ct)
+    Task<ImportResult> SendImportAsync(IReadOnlyList<ServerEvent> events, CancellationToken ct) =>
+        SendAsync([.. events.Select(e => e.EventId is null ? e with { EventId = NewEventId() } : e)], ct, ImportKey(events));
+
+    public static string ImportKey(IReadOnlyList<ServerEvent> events) => "import-" + Convert.ToHexString(SHA256.HashData(EventJson.Batch(events))).ToLowerInvariant();
+
+    internal async Task<ImportResult> SendAsync(IReadOnlyList<ServerEvent> events, CancellationToken ct, string? idempotencyKey = null)
     {
         var body = EventJson.Batch(events);
+        var key = idempotencyKey ?? "batch-" + Convert.ToHexString(SHA256.HashData(body)).ToLowerInvariant();
         for (var attempt = 1; ; attempt++)
         {
             HttpResponseMessage? res = null;
@@ -206,6 +215,7 @@ public sealed class ReapDeepClient : IAsyncDisposable
                 using var req = new HttpRequestMessage(HttpMethod.Post, _batchUrl) { Content = new ByteArrayContent(body) };
                 req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.ServerKey);
+                req.Headers.Add(IdempotencyHeader, key);
                 res = await _http.SendAsync(req, ct);
             }
             catch (HttpRequestException ex)
@@ -219,7 +229,8 @@ public sealed class ReapDeepClient : IAsyncDisposable
 
             using (res)
             {
-                if (res is { IsSuccessStatusCode: true }) return ParseResult(await res.Content.ReadAsStringAsync(ct));
+                if (res is { IsSuccessStatusCode: true })
+                    return ParseResult(await res.Content.ReadAsStringAsync(ct)) with { ReplayedBatches = res.Headers.Contains(ReplayHeader) ? 1 : 0 };
                 if (res is not null && !IsTransient(res.StatusCode))
                     throw new ReapDeepException($"Ingestion rejected the batch: {(int)res.StatusCode} {Short(await res.Content.ReadAsStringAsync(ct))}", (int)res.StatusCode);
                 if (attempt >= _options.MaxAttempts)
@@ -237,7 +248,8 @@ public sealed class ReapDeepClient : IAsyncDisposable
         return wait < TimeSpan.Zero ? TimeSpan.Zero : wait > MaxRetryDelay ? MaxRetryDelay : wait;
     }
 
-    static bool IsTransient(HttpStatusCode status) => status is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests || (int)status >= 500;
+    static bool IsTransient(HttpStatusCode status) =>
+        status is HttpStatusCode.RequestTimeout or HttpStatusCode.Conflict or HttpStatusCode.TooManyRequests || (int)status >= 500;
 
     static ImportResult ParseResult(string json)
     {

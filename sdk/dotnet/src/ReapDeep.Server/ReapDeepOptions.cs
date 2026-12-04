@@ -21,11 +21,12 @@ public sealed record ServerEvent(
     DateTimeOffset? Timestamp = null,
     string? EventId = null);
 
-public sealed record ImportResult(int Accepted, int Rejected, int Duplicates)
+public sealed record ImportResult(int Accepted, int Rejected, int Duplicates, int ReplayedBatches = 0)
 {
     public static readonly ImportResult None = new(0, 0, 0);
 
-    public ImportResult Add(ImportResult other) => new(Accepted + other.Accepted, Rejected + other.Rejected, Duplicates + other.Duplicates);
+    public ImportResult Add(ImportResult other) =>
+        new(Accepted + other.Accepted, Rejected + other.Rejected, Duplicates + other.Duplicates, ReplayedBatches + other.ReplayedBatches);
 }
 
 public readonly record struct FlagValue(bool Enabled, string? Variant)

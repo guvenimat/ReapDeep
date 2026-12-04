@@ -11,6 +11,7 @@ public partial class ErrorCatalogTests
         typeof(ApiError).Assembly,
         typeof(ReapDeep.QueryApi.Infrastructure.ApiErrors).Assembly,
         typeof(ReapDeep.Recommender.Infrastructure.RecommenderErrors).Assembly,
+        typeof(ReapDeep.Ingestion.Capture.IngestionErrors).Assembly,
     ];
 
     static IEnumerable<Type> Catalogs() =>

@@ -173,6 +173,61 @@ public class ServerSdkTests
     }
 
     [Fact]
+    public async Task Rerunning_an_import_sends_the_same_idempotency_keys_and_counts_replays()
+    {
+        var seen = new HashSet<string>();
+        var handler = new FakeHandler((req, _) =>
+        {
+            var replay = !seen.Add(req.Headers.GetValues(ReapDeepClient.IdempotencyHeader).Single());
+            var res = Accepted(req.Content!.ReadAsStringAsync().Result);
+            if (replay) res.Headers.Add(ReapDeepClient.ReplayHeader, "true");
+            return res;
+        });
+        await using var client = Client(handler);
+        var at = new DateTimeOffset(2026, 10, 1, 12, 0, 0, TimeSpan.Zero);
+        ServerEvent[] Orders() => [.. Enumerable.Range(0, 7000).Select(i => new ServerEvent("order", $"c{i}", new Dictionary<string, object?> { ["amount"] = i }, at.AddMinutes(i)))];
+
+        var first = await client.ImportAsync(Orders());
+        var second = await client.ImportAsync(Orders());
+
+        var keys = handler.Requests.Select(r => r.Request.Headers.GetValues(ReapDeepClient.IdempotencyHeader).Single()).ToList();
+        Assert.Equal(keys[..2], keys[2..]);
+        Assert.NotEqual(keys[0], keys[1]);
+        Assert.All(keys, k => Assert.Matches("^import-[0-9a-f]{64}$", k));
+        Assert.NotEqual(JsonDocument.Parse(handler.Requests[0].Body).RootElement.GetProperty("batch")[0].GetProperty("event_id").GetString(),
+            JsonDocument.Parse(handler.Requests[2].Body).RootElement.GetProperty("batch")[0].GetProperty("event_id").GetString());
+        Assert.Equal((7000, 0), (first.Accepted, first.ReplayedBatches));
+        Assert.Equal((7000, 2), (second.Accepted, second.ReplayedBatches));
+    }
+
+    [Fact]
+    public void Import_keys_follow_the_content_and_the_given_event_ids()
+    {
+        var at = new DateTimeOffset(2026, 10, 1, 12, 0, 0, TimeSpan.Zero);
+        ServerEvent[] Batch(string id, int amount) => [new("order", "c1", new Dictionary<string, object?> { ["amount"] = amount }, at, id)];
+        Assert.Equal(ReapDeepClient.ImportKey(Batch("e1", 5)), ReapDeepClient.ImportKey(Batch("e1", 5)));
+        Assert.NotEqual(ReapDeepClient.ImportKey(Batch("e1", 5)), ReapDeepClient.ImportKey(Batch("e1", 6)));
+        Assert.NotEqual(ReapDeepClient.ImportKey(Batch("e1", 5)), ReapDeepClient.ImportKey(Batch("e2", 5)));
+    }
+
+    [Fact]
+    public async Task Background_batches_carry_a_key_and_an_in_progress_answer_is_retried()
+    {
+        var calls = 0;
+        var handler = new FakeHandler((req, _) => Interlocked.Increment(ref calls) == 1
+            ? Json(HttpStatusCode.Conflict, """{"error":"in progress","code":"ingestion.request_in_progress"}""")
+            : Accepted(req.Content!.ReadAsStringAsync().Result));
+        var client = Client(handler, background: false);
+        client.Capture("view", "u1");
+        await client.DisposeAsync();
+
+        Assert.Equal(2, handler.Requests.Count);
+        var keys = handler.Requests.Select(r => r.Request.Headers.GetValues(ReapDeepClient.IdempotencyHeader).Single()).ToList();
+        Assert.Equal(keys[0], keys[1]);
+        Assert.Matches("^batch-[0-9a-f]{64}$", keys[0]);
+    }
+
+    [Fact]
     public async Task A_full_queue_drops_new_events_and_dispose_flushes_the_rest()
     {
         var handler = new FakeHandler((req, _) => Accepted(req.Content!.ReadAsStringAsync().Result));

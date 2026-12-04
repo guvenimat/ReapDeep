@@ -40,6 +40,8 @@ public static class HostingExtensions
         services.AddSingleton<EventProducer>();
         services.AddSingleton<RedisConnection>();
         services.AddSingleton<EventDeduplicator>();
+        services.AddSingleton<IdempotencyRepository>();
+        services.AddHostedService<IdempotencyCleanup>();
         services.AddSingleton<IngestionQuota>();
         services.AddSingleton<ProjectKeyRepository>();
         services.AddSingleton<ProjectCache>();
