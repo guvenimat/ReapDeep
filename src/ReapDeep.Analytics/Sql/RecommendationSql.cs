@@ -26,6 +26,7 @@ public static class RecommendationSql
     public const int ViewWeight = 1;
 
     public const int GlobalCandidates = 200;
+    public const int GlobalOverfetch = 1_000;
     public const int ItemCandidates = 50;
     public const int MaxItemsPerPerson = 50;
     public const int MinCoOccurrence = 2;
@@ -42,7 +43,7 @@ public static class RecommendationSql
 
     public static SqlQuery Build(string model, long projectId, DateTime nowUtc) => model switch
     {
-        Popular => PopularItems(projectId, nowUtc - PopularWindow, nowUtc, GlobalCandidates),
+        Popular => PopularItems(projectId, nowUtc - PopularWindow, nowUtc, GlobalOverfetch),
         Trending => TrendingItems(projectId, nowUtc),
         CoViewed => Similar(projectId, nowUtc - CoViewedWindow, nowUtc, Similarity.Views),
         BoughtTogether => Similar(projectId, nowUtc - BoughtTogetherWindow, nowUtc, Similarity.Purchases),
@@ -68,7 +69,7 @@ public static class RecommendationSql
             $"WITH {PersonItems(b, projectId, from, nowUtc)}, " +
             $"t AS (SELECT item_id, SUM(IF(ts >= {recentFrom}, w, 0)) AS recent, SUM(IF(ts < {recentFrom}, w, 0)) * {ratio.ToString(System.Globalization.CultureInfo.InvariantCulture)} AS expected FROM pi GROUP BY item_id) " +
             $"SELECT '' AS source, item_id, (recent - expected) / sqrt(expected + 1) AS score FROM t WHERE recent >= 3 AND recent > expected " +
-            $"ORDER BY score DESC, item_id LIMIT {GlobalCandidates}");
+            $"ORDER BY score DESC, item_id LIMIT {GlobalOverfetch}");
     }
 
     public enum Similarity { Views, Purchases, Weighted, Session }

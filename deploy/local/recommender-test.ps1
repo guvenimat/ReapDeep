@@ -119,6 +119,17 @@ try {
     Check "items carry catalog fields (title, price, category)" ($r.Json.items[0].title -eq "Tee" -and $r.Json.items[0].price -eq 19)
     Check "bought_together: boots" (WaitFor { (Ids (Reco "model=bought_together&item_id=$A&limit=1")) -contains $E } 30)
     Check "category filter on popular" (@((Reco "model=popular&category=shoes-$tag").Json.items | Where-Object { $_.category -ne "shoes-$tag" }).Count -eq 0)
+    $Z = "rc-z-$tag"
+    $null = K $ck.key PUT "/items" @{ items = @(@{ item_id = $Z; title = "Scarf"; category = "accessories-$tag"; price = 25 }) }
+    Capture ("[" + ((1..3 | ForEach-Object { Events "z$_-$tag" "product_viewed" @($Z) }) -join ",") + "]")
+    $zPopular = WaitFor { (Ids (Reco "model=popular&category=accessories-$tag")) -contains $Z } 180
+    $deletedAt = [DateTime]::UtcNow
+    $null = S DELETE "/items/$Z"
+    $zGone = WaitFor {
+        $run = @((S GET "/recommendations/models").Json.models | Where-Object { $_.model -eq "popular" })[0]
+        $run -and ([DateTime]$run.calculated_at).ToUniversalTime() -gt $deletedAt -and (Ids (Reco "model=popular&limit=50")) -notcontains $Z
+    } 180
+    Check "a deleted catalog item leaves the popular candidates" ($zPopular -and $zGone)
     $null = K $ck.key PUT "/items" @{ items = @(@{ item_id = $B; title = "Tee"; category = "apparel-$tag"; price = 19; in_stock = $false }) }
     $dropped = WaitFor { (Ids (Reco "model=co_viewed&item_id=$A&limit=3")) -notcontains $B } 30
     Check "an item going out of stock disappears without recalculation" $dropped
@@ -238,7 +249,7 @@ try {
     $null = S POST "/deletion-requests" @{ target_type = "distinct_id"; target_id = "user-$tag" }
     Check "after a deletion request the person's history is no longer used" (WaitFor { $r = ForYou "user-$tag"; $r.Status -eq 200 -and (Personal $r).Count -eq 0 } 120)
 
-    foreach ($i in @($A, $B, $C, $D, $E, $F, $G, $H, $I, $J, $K)) { $null = S DELETE "/items/$i" }
+    foreach ($i in @($A, $B, $C, $D, $E, $F, $G, $H, $I, $J, $K, $Z)) { $null = S DELETE "/items/$i" }
     $null = S DELETE "/api-keys/$($ck.api_key.id)"
     $left = (S GET "/items?search=$tag").Json
     Check "test items deleted -> $(@($left.items).Count) left" (@($left.items).Count -eq 0)
