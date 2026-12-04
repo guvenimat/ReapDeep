@@ -9,6 +9,7 @@ $api = "http://localhost:8001/api/v1"
 $tag = "co" + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 $anonA = "anonA_$tag"; $userA = "userA_$tag"; $buyerB = "buyerB_$tag"; $casualC = "casualC_$tag"
 $view = "view_$tag"; $buy = "buy_$tag"; $plan = "plan_$tag"
+$funnelStep = "funnelStep_$tag"; $funnelBuy = "funnelBuy_$tag"; $funnelE = "funnelE_$tag"; $funnelF = "funnelF_$tag"
 $script:failed = 0
 
 function Check($desc, $cond) {
@@ -94,6 +95,16 @@ Check "preview: funnel view > buy, dropped after view -> 2 (A across both ids, C
 Check "preview: funnel view > buy, reached buy -> 1 (B)" ((S POST "/cohorts/preview" @{ definition = (Definition @(, @(FunnelCond "converted" 2))) }).Json.persons -eq 1)
 Check "preview: dropped after view and viewed 3+ times -> 1 (A)" ((S POST "/cohorts/preview" @{ definition = (Definition @(, @((FunnelCond "dropped" 1), (Performed $view 3)))) }).Json.persons -eq 1)
 Check "funnel condition with step outside the funnel -> 400" ((S POST "/cohorts/preview" @{ definition = (Definition @(, @(FunnelCond "dropped" 2))) }).Status -eq 400)
+Capture "[{`"event`":`"$funnelStep`",`"distinct_id`":`"$funnelE`"},{`"event`":`"$funnelStep`",`"distinct_id`":`"$funnelF`"}]"
+Start-Sleep -Milliseconds 300
+Capture "[{`"event`":`"$funnelBuy`",`"distinct_id`":`"$funnelE`",`"properties`":{`"plan`":`"pro`"}},{`"event`":`"$funnelBuy`",`"distinct_id`":`"$funnelF`",`"properties`":{`"plan`":`"free`"}}]"
+$unfilteredStepFunnel = @{ type = "funnel"; steps = @($funnelStep, $funnelBuy); outcome = "converted"; step = 2; window_seconds = 3600; within_days = 1 }
+$funnelFilter = @{ type = "funnel"; steps = @($funnelStep, $funnelBuy); step_filters = @(@(), @(@{ scope = "event"; property = "plan"; op = "eq"; value = "pro" })); outcome = "converted"; step = 2; window_seconds = 3600; within_days = 1 }
+$allBuyers = WaitFor { (S POST "/cohorts/preview" @{ definition = (Definition @(, @($unfilteredStepFunnel))) }).Json.persons -eq 2 } 90
+$filtered = S POST "/cohorts/preview" @{ definition = (Definition @(, @($funnelFilter))) }
+Check "preview: funnel step filter on buy changes who converted -> $($filtered.Json.persons)" ($allBuyers -and $filtered.Status -eq 200 -and $filtered.Json.persons -eq 1)
+$badStepFilters = @{ type = "funnel"; steps = @($funnelStep, $funnelBuy); step_filters = @(@()); outcome = "dropped"; step = 1; window_seconds = 3600; within_days = 1 }
+Check "funnel step_filters with the wrong length -> 400" ((S POST "/cohorts/preview" @{ definition = (Definition @(, @($badStepFilters))) }).Status -eq 400)
 Check "read API key cannot create cohorts -> 403" ((K POST "/cohorts" @{ name = "x"; definition = $windowShoppers }).Status -eq 403)
 
 Write-Host "`n2b) Actions in cohort rules"

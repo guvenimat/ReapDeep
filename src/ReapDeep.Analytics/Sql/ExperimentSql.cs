@@ -18,7 +18,11 @@ public static class ExperimentSql
         var response = ColumnMapper.Expression(b, "event", ResponseProperty);
         var exposure = $"e.event = {b.P(ExposureEvent)} AND {ColumnMapper.Expression(b, "event", FlagProperty)} = {b.P(flagKey)} " +
                        $"AND {response} IN ({string.Join(", ", keys.Select(k => b.P(k)))})";
-        b.Where($"(({exposure}) OR e.event IN ({string.Join(", ", events.Select(e => b.P(e)))}))");
+        var goal = $"e.event IN ({string.Join(", ", events.Select(e => b.P(e)))})";
+        var filters = (metric.Filters ?? []).Select(b.Condition).ToList();
+        b.Where(filters.Count == 0
+            ? $"(({exposure}) OR {goal})"
+            : $"(({exposure}) OR ({string.Join(" AND ", filters.Prepend(goal))}))");
         var amount = metric.Kind == MetricKinds.Revenue ? $"CAST({ColumnMapper.Expression(b, "event", metric.Property!)} AS DOUBLE)" : "NULL";
         var rows = b.Select($"{b.Person()} AS person, e.timestamp AS ts, e.event AS event, IF({exposure}, {response}, NULL) AS variant, {amount} AS amount");
 

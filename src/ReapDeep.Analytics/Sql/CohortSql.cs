@@ -178,7 +178,14 @@ public static class CohortSql
     static string FunnelMembers(SqlBuilder b, string project, string now, DateTime nowUtc, CohortCondition c)
     {
         var steps = c.Steps!;
-        var conds = steps.Select(s => $"e.event = {b.P(s)}");
+        var conds = steps.Select((s, i) =>
+        {
+            var eventCondition = $"e.event = {b.P(s)}";
+            var filters = (c.StepFilters is { } all && i < all.Count ? all[i] : null) ?? [];
+            return filters.Count == 0
+                ? eventCondition
+                : $"({string.Join(" AND ", filters.Select(b.Condition).Prepend(eventCondition))})";
+        });
         var events = string.Join(", ", steps.Distinct().Select(s => b.P(s)));
         var match = c.Outcome == CohortRules.Dropped ? $"f.lvl = {c.Step!.Value}" : $"f.lvl >= {c.Step!.Value}";
         return $"SELECT f.person FROM (SELECT COALESCE(pdi.person_id, e.distinct_id) AS person, " +

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using ReapDeep.Analytics;
 using ReapDeep.Analytics.Experiments;
@@ -175,6 +176,7 @@ public class ExperimentStatsTests
 public class ExperimentRuleTests
 {
     static readonly List<FlagVariant> Variants = [new("control", 50), new("test", 50)];
+    static JsonElement Json(string raw) => JsonDocument.Parse(raw).RootElement.Clone();
 
     [Fact]
     public void Metric_kinds_are_validated_and_normalized()
@@ -234,6 +236,32 @@ public class ExperimentRuleTests
         var parsed = ExperimentRules.ParseMetric(json);
         Assert.Equal(metric.Steps, parsed.Steps);
         Assert.Equal(3600, parsed.WindowSeconds);
+        Assert.Null(parsed.Filters);
+    }
+
+    [Fact]
+    public void Metric_filters_must_be_event_scope_and_at_most_five()
+    {
+        var filter = new Filter("event", "source", "eq", Json("\"banner\""));
+        Assert.Equal([filter], ExperimentRules.Metric(new("conversion", "purchase", Filters: [filter])).Filters);
+        Assert.Null(ExperimentRules.Metric(new("conversion", "purchase", Filters: [])).Filters);
+        Assert.Throws<ValidationException>(() =>
+            ExperimentRules.Metric(new("conversion", "purchase", Filters: [new Filter("person", "plan", "eq", Json("\"pro\""))])));
+        Assert.Throws<ValidationException>(() =>
+            ExperimentRules.Metric(new("conversion", "purchase", Filters: Enumerable.Range(0, 6).Select(_ => filter).ToList())));
+        Assert.Throws<ValidationException>(() =>
+            ExperimentRules.Metric(new("funnel", Steps: ["a", "b"], Filters: [new Filter("cohort", "7", "in", null)])));
+    }
+
+    [Fact]
+    public void Metric_json_round_trips_with_filters()
+    {
+        var metric = new ExperimentMetric("conversion", "purchase", Filters: [new Filter("event", "source", "eq", Json("\"banner\""))]);
+        var json = ExperimentRules.MetricJson(metric);
+        Assert.Equal("""{"kind":"conversion","event":"purchase","filters":[{"scope":"event","property":"source","op":"eq","value":"banner"}]}""", json);
+        var parsed = ExperimentRules.ParseMetric(json);
+        Assert.Equal("source", parsed.Filters![0].Property);
+        Assert.Equal("banner", parsed.Filters[0].Value!.Value.GetString());
     }
 }
 
@@ -254,6 +282,8 @@ public class ExperimentSqlTests
         "revenue" => new("revenue", "purchase", Property: "amount"),
         _ => new("conversion", "purchase", WindowSeconds: 86400),
     };
+
+    static JsonElement Json(string raw) => JsonDocument.Parse(raw).RootElement.Clone();
 
     [Theory]
     [MemberData(nameof(Kinds))]
@@ -317,6 +347,49 @@ public class ExperimentSqlTests
         Assert.Contains("CAST(get_json_string(e.properties, @p", revenue.Sql);
         Assert.Contains(revenue.Parameters, p => p.Value as string == "$.\"amount\"");
         Assert.Contains("VAR_SAMP(COALESCE(o.value, 0))", revenue.Sql);
+    }
+
+    [Theory]
+    [MemberData(nameof(Kinds))]
+    public void Metric_filters_apply_to_goal_events_not_to_exposure(string kind)
+    {
+        var filter = new Filter("event", "source", "eq", Json("\"banner\""));
+        var q = Build(Metric(kind) with { Filters = [filter] });
+
+        var or = q.Sql.IndexOf(" OR ", StringComparison.Ordinal);
+        var filterParam = q.Parameters.Single(p => (p.Value as string) == "banner").Name;
+        Assert.True(or > 0);
+        Assert.True(q.Sql.IndexOf(filterParam, or, StringComparison.Ordinal) > or);
+        Assert.Contains(") OR (e.event IN (@p", q.Sql);
+        Assert.Contains("AND get_json_string(e.properties, @p", q.Sql);
+        Assert.DoesNotContain("banner", q.Sql);
+        Assert.Contains(q.Parameters, p => (p.Value as string) == "$.\"source\"");
+
+        var funnel = Build(Metric("funnel") with { Filters = [filter] });
+        Assert.Contains("AND get_json_string(e.properties, @p", funnel.Sql);
+    }
+
+    [Fact]
+    public void Metric_without_filters_keeps_the_same_sql()
+    {
+        var plain = Build(Metric("conversion"));
+        var empty = Build(Metric("conversion") with { Filters = [] });
+
+        Assert.Equal(plain.Sql, empty.Sql);
+        Assert.Equal(plain.Parameters, empty.Parameters);
+        Assert.Contains(") OR e.event IN (@p", plain.Sql);
+        Assert.DoesNotContain(plain.Parameters, p => p.Value as string == "$.\"source\"");
+    }
+
+    [Fact]
+    public void Metric_filter_values_are_parameters_and_never_part_of_the_sql_text()
+    {
+        var q = Build(Metric("conversion") with { Filters = [new Filter("event", "source", "eq", Json("\"x' OR 1=1 --\""))] });
+
+        Assert.DoesNotContain("x' OR 1=1", q.Sql);
+        Assert.DoesNotContain("source", q.Sql);
+        Assert.Contains(q.Parameters, p => p.Value as string == "x' OR 1=1 --");
+        Assert.Contains(q.Parameters, p => p.Value as string == "$.\"source\"");
     }
 }
 

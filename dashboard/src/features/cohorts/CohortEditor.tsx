@@ -239,9 +239,17 @@ function RfmConditionEditor({ condition: c, onChange }: {
 function FunnelConditionEditor({ condition: c, onChange }: {
   condition: Extract<CohortCondition, { type: 'funnel' }>; onChange: (c: CohortCondition) => void
 }) {
-  const setSteps = (steps: string[]) => {
+  const setSteps = (steps: string[], removed?: number) => {
     const max = c.outcome === 'dropped' ? steps.length - 1 : steps.length
-    onChange({ ...c, steps, step: Math.min(Math.max(c.step, c.outcome === 'dropped' ? 1 : 2), Math.max(1, max)) })
+    const stepFilters = c.step_filters
+      ? steps.map((_, i) => c.step_filters![removed === undefined || i < removed ? i : i + 1] ?? [])
+      : undefined
+    onChange({ ...c, steps, step_filters: stepFilters, step: Math.min(Math.max(c.step, c.outcome === 'dropped' ? 1 : 2), Math.max(1, max)) })
+  }
+  const setStepFilters = (index: number, filters: Filter[]) => {
+    const all = c.steps.map((_, i) => (c.step_filters ?? [])[i] ?? [])
+    all[index] = filters
+    onChange({ ...c, step_filters: all })
   }
   const choices = c.outcome === 'dropped' ? c.steps.slice(0, -1) : c.steps.slice(1)
   const offset = c.outcome === 'dropped' ? 1 : 2
@@ -249,11 +257,14 @@ function FunnelConditionEditor({ condition: c, onChange }: {
     <>
       <div className="condition-filters">
         {c.steps.map((s, i) => (
-          <div className="row" key={i}>
-            <span className="where">{i + 1}.</span>
-            <SuggestInput list="events" placeholder="event" value={s} aria-label={`Funnel step ${i + 1}`}
-              onChange={(v) => setSteps(c.steps.map((x, k) => (k === i ? v : x)))} />
-            {c.steps.length > 2 && <IconButton icon="close" label="Remove step" onClick={() => setSteps(c.steps.filter((_, k) => k !== i))} />}
+          <div key={i}>
+            <div className="row">
+              <span className="where">{i + 1}.</span>
+              <SuggestInput list="events" placeholder="event" value={s} aria-label={`Funnel step ${i + 1}`}
+                onChange={(v) => setSteps(c.steps.map((x, k) => (k === i ? v : x)))} />
+              {c.steps.length > 2 && <IconButton icon="close" label="Remove step" onClick={() => setSteps(c.steps.filter((_, k) => k !== i), i)} />}
+            </div>
+            <EventFilters filters={(c.step_filters ?? [])[i] ?? []} onChange={(filters) => setStepFilters(i, filters)} />
           </div>
         ))}
         {c.steps.length < 8 && <button type="button" className="link small" onClick={() => setSteps([...c.steps, ''])}>+ step</button>}

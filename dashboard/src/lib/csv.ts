@@ -108,8 +108,11 @@ export function webCsv(data: WebAnalyticsResponse): CsvTable {
 }
 
 export function experimentCsv(data: ExperimentResults): CsvTable {
-  const metricName = (metric: ExperimentResults['secondary'][number]['metric']) =>
-    metric.kind === 'funnel' ? `funnel:${(metric.steps ?? []).join('>')}` : `${metric.kind}:${metric.event ?? ''}${metric.property ? `:${metric.property}` : ''}`
+  const metricName = (metric: ExperimentResults['secondary'][number]['metric']) => {
+    const name = metric.kind === 'funnel' ? `funnel:${(metric.steps ?? []).join('>')}` : `${metric.kind}:${metric.event ?? ''}${metric.property ? `:${metric.property}` : ''}`
+    const filters = (metric.filters ?? []).map((f) => `${f.property} ${f.op}${f.op === 'is_set' || f.op === 'is_not_set' ? '' : ` ${f.value ?? ''}`}`)
+    return filters.length ? `${name} where ${filters.join(' and ')}` : name
+  }
   const variantRow = (metric: string, v: ExperimentResults['variants'][number]) => [
     metric, v.key, v.percentage, v.is_control, v.persons, v.conversions, v.mean, v.standard_deviation,
     v.comparison?.difference ?? null, v.comparison?.difference_low ?? null, v.comparison?.difference_high ?? null,

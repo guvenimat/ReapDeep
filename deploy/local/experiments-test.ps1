@@ -109,19 +109,23 @@ try {
     $x3 = (S POST "/experiments" @{ name = "Checkout within 1h $tag"; flag_id = $idA; metric = @{ kind = "conversion"; event = "exp_buy"; window_seconds = 3600 }; start_date = $start }).Json; $experiments += $x3
     $x4 = (S POST "/experiments" @{ name = "Revenue $tag"; flag_id = $idB; metric = @{ kind = "revenue"; event = "exp_buy"; property = "amount" }; start_date = $start }).Json; $experiments += $x4
     Check "funnel, windowed conversion and revenue experiments created" ($x2.metric.window_seconds -eq 3600 -and $x3.metric.window_seconds -eq 3600 -and $x4.metric.property -eq "amount")
-    $u = S PUT "/experiments/$($x1.id)" @{ description = "Does the new checkout sell more?"; secondary_metrics = @(@{ kind = "conversion"; event = "exp_cart" }) }
+    $secondaryMetrics = @(
+        @{ kind = "conversion"; event = "exp_cart" },
+        @{ kind = "conversion"; event = "exp_cart"; filters = @(@{ scope = "event"; property = "source"; op = "eq"; value = "banner" }) }
+    )
+    $u = S PUT "/experiments/$($x1.id)" @{ description = "Does the new checkout sell more?"; secondary_metrics = $secondaryMetrics }
     Check "update keeps the other fields" ($u.Status -eq 200 -and $u.Json.description -match "new checkout" -and $u.Json.metric.event -eq "exp_buy" -and $u.Json.start_date)
-    Check "a secondary metric is saved" ($u.Json.secondary_metrics.Count -eq 1 -and $u.Json.secondary_metrics[0].event -eq "exp_cart")
+    Check "a secondary metric is saved" ($u.Json.secondary_metrics.Count -eq 2 -and $u.Json.secondary_metrics[0].event -eq "exp_cart" -and @($u.Json.secondary_metrics[1].filters)[0].property -eq "source")
     Check "list returns the 4 experiments" (@((S GET "/experiments").Json.experiments | Where-Object { $_.flag_key -like "*$tag" }).Count -eq 4)
 
     Write-Host "`n3) Known-answer events through the ingestion API"
     $n = 0
     function NextT { $script:n++; $base.AddSeconds($script:n) }
-    for ($i = 0; $i -lt 30; $i++) { $t = NextT; $id = "x-$tag-ca-$i"; Exposure $id $t $flagA "control"; Ev "exp_cart" $id $t.AddSeconds(60); Ev "exp_buy" $id $t.AddSeconds(300) }
+    for ($i = 0; $i -lt 30; $i++) { $t = NextT; $id = "x-$tag-ca-$i"; $src = "email"; if ($i -lt 7) { $src = "banner" }; Exposure $id $t $flagA "control"; Ev "exp_cart" $id $t.AddSeconds(60) @{ source = $src }; Ev "exp_buy" $id $t.AddSeconds(300) }
     for ($i = 0; $i -lt 10; $i++) { $t = NextT; $id = "x-$tag-cb-$i"; Exposure $id $t $flagA "control"; Ev "exp_buy" $id $t.AddSeconds(300) }
     for ($i = 0; $i -lt 20; $i++) { $t = NextT; $id = "x-$tag-cc-$i"; Ev "exp_cart" $id $t.AddSeconds(-1860); Ev "exp_buy" $id $t.AddSeconds(-1800); Exposure $id $t $flagA "control" }
     for ($i = 0; $i -lt 140; $i++) { $t = NextT; $id = "x-$tag-cd-$i"; Exposure $id $t $flagA "control"; if ($i -lt 20) { Exposure $id $t.AddSeconds(900) $flagA "control" } }
-    for ($i = 0; $i -lt 40; $i++) { $t = NextT; $id = "x-$tag-ta-$i"; Exposure $id $t $flagA "test"; Ev "exp_cart" $id $t.AddSeconds(60); Ev "exp_buy" $id $t.AddSeconds(300) }
+    for ($i = 0; $i -lt 40; $i++) { $t = NextT; $id = "x-$tag-ta-$i"; $src = "email"; if ($i -lt 9) { $src = "banner" }; Exposure $id $t $flagA "test"; Ev "exp_cart" $id $t.AddSeconds(60) @{ source = $src }; Ev "exp_buy" $id $t.AddSeconds(300) }
     for ($i = 0; $i -lt 5; $i++) {
         $t = NextT; $anon = "x-$tag-ti-$i"; $user = "x-$tag-user-$i"
         Exposure $anon $t $flagA "test"
@@ -143,7 +147,13 @@ try {
     Write-Host "  sent $sent events"
 
     Write-Host "`n4) Conversion: control 40/200, test 60/200, 10 multi-variant persons excluded"
-    $ready = WaitFor { $r = (Fresh "/experiments/$($x1.id)/results").Json; (Variant $r "control").persons -eq 200 -and (Variant $r "test").persons -eq 200 -and (Variant $r "test").conversions -eq 60 -and $r.excluded_persons -eq 10 } 120
+    $ready = WaitFor {
+        $r = (Fresh "/experiments/$($x1.id)/results").Json
+        (Variant $r "control").persons -eq 200 -and (Variant $r "test").persons -eq 200 -and
+            (Variant $r "test").conversions -eq 60 -and $r.excluded_persons -eq 10 -and
+            @($r.secondary).Count -eq 2 -and (Variant $r.secondary[1] "control").conversions -eq 7 -and
+            (Variant $r.secondary[1] "test").conversions -eq 9
+    } 120
     $r1 = (Fresh "/experiments/$($x1.id)/results").Json
     $c = Variant $r1 "control"; $t1 = Variant $r1 "test"
     Write-Host ("  control {0}/{1}, test {2}/{3}, excluded {4}, z {5}, p {6}" -f $c.conversions, $c.persons, $t1.conversions, $t1.persons, $r1.excluded_persons, $t1.comparison.statistic, $t1.comparison.p_value)
@@ -151,7 +161,9 @@ try {
     Check "control: 200 persons, 40 conversions (20 converted only before exposure, 20 repeated exposures counted once)" ($c.persons -eq 200 -and $c.conversions -eq 40 -and (Near 0.2 $c.mean) -and $c.is_control -and $null -eq $c.comparison)
     Check "test: 200 persons, 60 conversions (5 identified after exposure count once)" ($t1.persons -eq 200 -and $t1.conversions -eq 60 -and (Near 0.3 $t1.mean))
     Check "10 persons who saw both variants excluded; 15 'false' responses ignored" ($r1.excluded_persons -eq 10)
-    Check "secondary metric results are compared too" (@($r1.secondary).Count -eq 1 -and $r1.secondary[0].metric.event -eq "exp_cart")
+    Check "secondary metric results are compared too" (@($r1.secondary).Count -eq 2 -and $r1.secondary[0].metric.event -eq "exp_cart")
+    $filtered = $r1.secondary[1]; $fc = Variant $filtered "control"; $ft = Variant $filtered "test"
+    Check "a filtered secondary metric counts only matching events" (@($filtered.metric.filters).Count -eq 1 -and $fc.conversions -eq 7 -and $ft.conversions -eq 9 -and $fc.persons -eq 200 -and $ft.persons -eq 200)
     Check "z = 2.3094010767585025 and p = 0.020921335337794035 (pooled two-proportion z-test)" ((Near 2.3094010767585025 $t1.comparison.statistic) -and (Near 0.020921335337794035 $t1.comparison.p_value 1e-9) -and $r1.test -eq "two_proportion_z")
     Check "95% CI of the difference [0.015699, 0.184301], lift +50% [-2.32%, +102.32%], significant" ((Near 0.01569876146648773 $t1.comparison.difference_low) -and (Near 0.1843012385335122 $t1.comparison.difference_high) -and (Near 0.5 $t1.comparison.relative_lift) -and (Near -0.02316722085243128 $t1.comparison.relative_low) -and (Near 1.023167220852431 $t1.comparison.relative_high) -and $t1.comparison.significant)
     Check "balanced exposure 200/200 -> no SRM warning (chi2 0, p 1)" ($r1.srm -and -not $r1.srm.warning -and (Near 0 $r1.srm.chi_square) -and (Near 1 $r1.srm.p_value))

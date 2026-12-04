@@ -182,7 +182,7 @@ function CohortSelect({ value, onChange }: { value: string; onChange: (id: strin
   )
 }
 
-export function FilterEditor({ filters, onChange }: { filters: Filter[]; onChange: (f: Filter[]) => void }) {
+export function FilterEditor({ filters, onChange, eventOnly }: { filters: Filter[]; onChange: (f: Filter[]) => void; eventOnly?: boolean }) {
   const update = (i: number, patch: Partial<Filter>) => onChange(filters.map((f, k) => (k === i ? { ...f, ...patch } : f)))
   const changeScope = (i: number, scope: Scope) =>
     update(i, scope === 'cohort'
@@ -193,7 +193,7 @@ export function FilterEditor({ filters, onChange }: { filters: Filter[]; onChang
       {filters.map((f, i) => (
         <div className="editor-item" key={i}>
           <div className="row">
-            <ScopeSelect value={f.scope} onChange={(scope) => changeScope(i, scope)} allowCohort />
+            {eventOnly ? <span className="editor-hint">Event</span> : <ScopeSelect value={f.scope} onChange={(scope) => changeScope(i, scope)} allowCohort />}
             {f.scope === 'cohort'
               ? <CohortSelect value={f.property} onChange={(property) => update(i, { property })} />
               : <SuggestInput list={propList(f.scope)} placeholder="property" value={f.property} onChange={(v) => update(i, { property: v })} aria-label="Filter property" />}

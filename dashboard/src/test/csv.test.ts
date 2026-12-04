@@ -45,6 +45,25 @@ describe('csv', () => {
     expect(experiment.rows[0]).toEqual(['primary', 'control', 50, true, 10, 2, 0.2, null, null, null, null, null, null, null, null, null, null])
   })
 
+  it('names a filtered secondary metric in the csv', () => {
+    const experiment = experimentCsv({
+      experiment_id: 1, metric_kind: 'conversion', test: 'two_proportion_z', control_variant: 'control',
+      date_from: '2026-11-01', date_to: '2026-11-02', excluded_persons: 0, srm: null, took_ms: 1,
+      variants: [{
+        key: 'control', percentage: 50, is_control: true, persons: 10, conversions: 2, mean: 0.2, standard_deviation: null, comparison: null,
+      }],
+      secondary: [{
+        metric_kind: 'conversion', test: 'two_proportion_z', excluded_persons: 0, srm: null,
+        metric: { kind: 'conversion', event: 'exp_cart', filters: [{ scope: 'event', property: 'source', op: 'eq', value: 'banner' }] },
+        variants: [{
+          key: 'test', percentage: 50, is_control: false, persons: 10, conversions: 3, mean: 0.3, standard_deviation: null, comparison: null,
+        }],
+      }],
+    })
+
+    expect(experiment.rows.map((row) => row[0])).toEqual(['primary', 'conversion:exp_cart where source eq banner'])
+  })
+
   it('writes one funnel row per breakdown and step, and the retention average last', () => {
     const f = funnelsCsv({
       window_seconds: 60, sampling: 1, took_ms: 1, times: null,

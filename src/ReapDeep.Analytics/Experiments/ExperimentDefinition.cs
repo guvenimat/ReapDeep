@@ -1,11 +1,13 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ReapDeep.Analytics.Cohorts;
 using ReapDeep.Analytics.Flags;
 using ReapDeep.Analytics.Sql;
 
 namespace ReapDeep.Analytics.Experiments;
 
-public sealed record ExperimentMetric(string? Kind, string? Event = null, List<string>? Steps = null, long? WindowSeconds = null, string? Property = null);
+public sealed record ExperimentMetric(string? Kind, string? Event = null, List<string>? Steps = null, long? WindowSeconds = null,
+    string? Property = null, List<Filter>? Filters = null);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(ExperimentMetric))]
@@ -54,17 +56,18 @@ public static class ExperimentRules
         var kind = Ensure.OneOf(metric.Kind, $"{field}.kind", MetricKinds.All);
         var window = metric.WindowSeconds;
         if (window is not null) Ensure.That(window is >= 1 and <= MaxWindowSeconds, $"{field}.window_seconds must be between 1 second and 90 days");
+        var filters = CohortRules.NormalizeEventFilters(metric.Filters, $"{field}.filters must use event properties");
         switch (kind)
         {
             case MetricKinds.Funnel:
                 var steps = (metric.Steps ?? []).Select(s => Event(s, $"{field}.steps")).ToList();
                 Ensure.That(steps.Count is >= MinSteps and <= MaxSteps, $"{field}.steps must contain {MinSteps}-{MaxSteps} events");
-                return new ExperimentMetric(kind, Steps: steps, WindowSeconds: window ?? DefaultFunnelWindowSeconds);
+                return new ExperimentMetric(kind, Steps: steps, WindowSeconds: window ?? DefaultFunnelWindowSeconds, Filters: filters);
             case MetricKinds.Revenue:
                 var property = ColumnMapper.Validate(metric.Property?.Trim() ?? "");
-                return new ExperimentMetric(kind, Event(metric.Event, $"{field}.event"), WindowSeconds: window, Property: property);
+                return new ExperimentMetric(kind, Event(metric.Event, $"{field}.event"), WindowSeconds: window, Property: property, Filters: filters);
             default:
-                return new ExperimentMetric(kind, Event(metric.Event, $"{field}.event"), WindowSeconds: window);
+                return new ExperimentMetric(kind, Event(metric.Event, $"{field}.event"), WindowSeconds: window, Filters: filters);
         }
     }
 

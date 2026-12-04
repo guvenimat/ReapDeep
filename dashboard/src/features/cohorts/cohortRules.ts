@@ -1,4 +1,4 @@
-import type { CohortCondition, CohortDefinition, CountOp, Op } from '../../api/types'
+import type { CohortCondition, CohortDefinition, CountOp, Filter, Op } from '../../api/types'
 import { eventOrAction } from '../../components/editors'
 import { RFM_SEGMENT_NAMES, RFM_WINDOWS } from '../rfm/segments'
 
@@ -39,6 +39,12 @@ const conditionComplete = (c: CohortCondition) => {
 
 const hasPositive = (conditions: CohortCondition[]) => conditions.some((c) => c.type !== 'not_performed_event')
 
+const completeFilter = (f: Filter) => f.property.trim() !== '' && (f.op === 'is_set' || (f.value ?? '').trim() !== '')
+const cleanFilters = (filters?: Filter[]) => {
+  const kept = (filters ?? []).filter(completeFilter)
+  return kept.length ? kept : undefined
+}
+
 export function definitionProblem(def: CohortDefinition): string | undefined {
   if (def.groups.length === 0) return 'Add at least one group'
   if (def.groups.reduce((n, g) => n + g.conditions.length, 0) > MAX_CONDITIONS) return `At most ${MAX_CONDITIONS} conditions`
@@ -54,15 +60,18 @@ export function cleanDefinition(def: CohortDefinition): CohortDefinition {
       conditions: g.conditions.map((c) => {
         if (c.type === 'person_property') return { ...c, property: c.property.trim(), value: c.op === 'is_set' ? undefined : c.value?.trim() }
         if (c.type === 'rfm_segment') return { ...c, event: c.event?.trim() || undefined }
-        if (c.type === 'funnel') return { ...c, steps: c.steps.map((s) => s.trim()) }
+        if (c.type === 'funnel') {
+          const steps = c.steps.map((s) => s.trim())
+          const stepFilters = steps.map((_, i) => cleanFilters(c.step_filters?.[i]) ?? [])
+          return { ...c, steps, step_filters: stepFilters.some((f) => f.length > 0) ? stepFilters : undefined }
+        }
         if (c.type === 'not_performed_event') {
           const parsed = eventOrAction(c.event.trim())
           return 'action' in parsed ? { ...c, event: '', action: parsed.action } : { ...c, event: parsed.event, action: undefined }
         }
         const parsed = eventOrAction(c.event.trim())
         const named = 'action' in parsed ? { ...c, event: '', action: parsed.action } : { ...c, event: parsed.event, action: undefined }
-        const filters = (c.filters ?? []).filter((f) => f.property.trim() && (f.op === 'is_set' || (f.value ?? '').trim() !== ''))
-        return { ...named, filters: filters.length ? filters : undefined }
+        return { ...named, filters: cleanFilters(c.filters) }
       }),
     })),
   }

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { api, errorMessage } from '../../api/client'
-import type { Experiment, ExperimentComparison, ExperimentInput, ExperimentMetric, ExperimentStatus, ExperimentVariantResult, MetricKind, SampleSize } from '../../api/types'
-import { SuggestInput } from '../../components/editors'
+import type { Experiment, ExperimentComparison, ExperimentInput, ExperimentMetric, ExperimentStatus, ExperimentVariantResult, Filter, MetricKind, SampleSize } from '../../api/types'
+import { FilterEditor, SuggestInput } from '../../components/editors'
 import { Icon } from '../../components/icons'
 import { Badge, Card, FormMessage, IconButton, Segmented, StatTile, Status } from '../../components/ui'
 import { downloadCsv, experimentCsv } from '../../lib/csv'
@@ -336,12 +336,18 @@ function Verdict({ c }: { c: ExperimentComparison }) {
 const hours = (seconds?: number | null) => (seconds ? String(Math.round((seconds / 3600) * 100) / 100) : '')
 const toDay = (iso: string | null) => (iso ? iso.slice(0, 10) : '')
 
+const metricFilters = (filters?: Filter[] | null) => {
+  const kept = (filters ?? []).filter((f) => f.scope === 'event' && f.property.trim() !== '' && (f.op === 'is_set' || (f.value ?? '').trim() !== ''))
+  return kept.length ? kept : null
+}
+
 function normalizeMetric(metric: ExperimentMetric): ExperimentMetric {
+  const filters = metricFilters(metric.filters)
   if (metric.kind === 'funnel')
-    return { kind: 'funnel', steps: (metric.steps ?? []).map((s) => s.trim()).filter(Boolean), window_seconds: metric.window_seconds ?? null }
+    return { kind: 'funnel', steps: (metric.steps ?? []).map((s) => s.trim()).filter(Boolean), window_seconds: metric.window_seconds ?? null, filters }
   return {
     kind: metric.kind, event: (metric.event ?? '').trim(), window_seconds: metric.window_seconds ?? null,
-    property: metric.kind === 'revenue' ? (metric.property ?? '').trim() : null,
+    property: metric.kind === 'revenue' ? (metric.property ?? '').trim() : null, filters,
   }
 }
 
@@ -349,29 +355,32 @@ function SecondaryMetricRow({ metric, index, onChange, onRemove }: {
   metric: ExperimentMetric; index: number; onChange: (m: ExperimentMetric) => void; onRemove: () => void
 }) {
   return (
-    <div className="row" data-testid="secondary-metric">
-      <select value={metric.kind} onChange={(e) => onChange({ ...metric, kind: e.target.value as MetricKind })}
-        aria-label={`Secondary ${index + 1} kind`}>
-        {KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
-      </select>
-      {metric.kind === 'funnel' ? (
-        <input value={(metric.steps ?? []).join(', ')} placeholder="step, step, ..."
-          onChange={(e) => onChange({ ...metric, kind: 'funnel', steps: e.target.value.split(',') })} aria-label={`Secondary ${index + 1} steps`} />
-      ) : (
-        <>
-          <SuggestInput list="events" placeholder="event" value={metric.event ?? ''} onChange={(event) => onChange({ ...metric, event })}
-            aria-label={`Secondary ${index + 1} event`} />
-          {metric.kind === 'revenue' && (
-            <SuggestInput list="event-props" placeholder="amount property" value={metric.property ?? ''}
-              onChange={(property) => onChange({ ...metric, property })} aria-label={`Secondary ${index + 1} property`} />
-          )}
-        </>
-      )}
-      <input type="number" min={0} step="any" className="narrow" value={hours(metric.window_seconds)} placeholder="window"
-        onChange={(e) => onChange({ ...metric, window_seconds: e.target.value.trim() === '' ? null : Math.round(Number(e.target.value) * 3600) })}
-        aria-label={`Secondary ${index + 1} window`} />
-      <span className="muted small">hours</span>
-      <IconButton icon="close" label={`Remove secondary metric ${index + 1}`} onClick={onRemove} />
+    <div data-testid="secondary-metric">
+      <div className="row">
+        <select value={metric.kind} onChange={(e) => onChange({ ...metric, kind: e.target.value as MetricKind })}
+          aria-label={`Secondary ${index + 1} kind`}>
+          {KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+        </select>
+        {metric.kind === 'funnel' ? (
+          <input value={(metric.steps ?? []).join(', ')} placeholder="step, step, ..."
+            onChange={(e) => onChange({ ...metric, kind: 'funnel', steps: e.target.value.split(',') })} aria-label={`Secondary ${index + 1} steps`} />
+        ) : (
+          <>
+            <SuggestInput list="events" placeholder="event" value={metric.event ?? ''} onChange={(event) => onChange({ ...metric, event })}
+              aria-label={`Secondary ${index + 1} event`} />
+            {metric.kind === 'revenue' && (
+              <SuggestInput list="event-props" placeholder="amount property" value={metric.property ?? ''}
+                onChange={(property) => onChange({ ...metric, property })} aria-label={`Secondary ${index + 1} property`} />
+            )}
+          </>
+        )}
+        <input type="number" min={0} step="any" className="narrow" value={hours(metric.window_seconds)} placeholder="window"
+          onChange={(e) => onChange({ ...metric, window_seconds: e.target.value.trim() === '' ? null : Math.round(Number(e.target.value) * 3600) })}
+          aria-label={`Secondary ${index + 1} window`} />
+        <span className="muted small">hours</span>
+        <IconButton icon="close" label={`Remove secondary metric ${index + 1}`} onClick={onRemove} />
+      </div>
+      <FilterEditor filters={metric.filters ?? []} onChange={(filters) => onChange({ ...metric, filters })} eventOnly />
     </div>
   )
 }
@@ -387,6 +396,7 @@ function ExperimentEditor({ experiment, onSaved, onCancel }: { experiment?: Expe
   const [event, setEvent] = useState(experiment?.metric.event ?? '')
   const [steps, setSteps] = useState<string[]>(experiment?.metric.steps ?? ['', ''])
   const [property, setProperty] = useState(experiment?.metric.property ?? '')
+  const [filters, setFilters] = useState<Filter[]>(experiment?.metric.filters ?? [])
   const [windowHours, setWindowHours] = useState(hours(experiment?.metric.window_seconds))
   const [secondary, setSecondary] = useState<ExperimentMetric[]>(experiment?.secondary_metrics ?? [])
   const [startDate, setStartDate] = useState(toDay(experiment?.start_date ?? null))
@@ -409,9 +419,9 @@ function ExperimentEditor({ experiment, onSaved, onCancel }: { experiment?: Expe
     setError(undefined)
     try {
       const windowSeconds = windowHours.trim() === '' ? null : Math.round(Number(windowHours) * 3600)
-      const metric: ExperimentMetric = kind === 'funnel'
-        ? { kind, steps: steps.map((s) => s.trim()).filter(Boolean), window_seconds: windowSeconds }
-        : { kind, event: event.trim(), window_seconds: windowSeconds, property: kind === 'revenue' ? property.trim() : null }
+      const metric = normalizeMetric(kind === 'funnel'
+        ? { kind, steps: steps.map((s) => s.trim()).filter(Boolean), window_seconds: windowSeconds, filters }
+        : { kind, event: event.trim(), window_seconds: windowSeconds, property: kind === 'revenue' ? property.trim() : null, filters })
       const body: ExperimentInput = {
         name: name.trim(), description: description.trim(), flag_id: selectedFlag!, control_variant: variants.some((v) => v.key === control) ? control : '',
         metric,
@@ -485,6 +495,7 @@ function ExperimentEditor({ experiment, onSaved, onCancel }: { experiment?: Expe
                 placeholder={kind === 'funnel' ? '168' : 'any'} />
               <span>hours {kind === 'funnel' ? '(default 7 days)' : 'of the first exposure (empty: until the end)'}</span>
             </div>
+            <FilterEditor filters={filters} onChange={setFilters} eventOnly />
           </div>
 
           <div className="editor-block">
