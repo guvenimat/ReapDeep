@@ -290,7 +290,8 @@ query rather than the default. Unique users and funnels are unaffected by duplic
 ### Cohorts
 
 A cohort is either a rule set (OR'ed groups of AND'ed conditions: performed an event N times in the
-last D days, did not perform an event, person property) or a static list of IDs. The design choices:
+last D days, did not perform an event, person property) or a static list of IDs. A funnel condition can
+also filter the events of each step by event properties only. The design choices:
 
 | Decision | Alternative | Why |
 |---|---|---|
@@ -350,6 +351,8 @@ Personalized recommendations (`for_you`) are the exception, and they are built a
 | Exposure as an ordinary event with `$feature_flag` and `$feature_flag_response` in `properties` | dedicated columns | no schema or Routine Load change; experiment queries can move them to columns later if JSON extraction turns out to be slow |
 
 ### Experiments
+
+Every metric can filter its goal events by event properties only; exposure events are never filtered.
 
 | Decision | Alternative | Why |
 |---|---|---|
