@@ -35,17 +35,17 @@ public static class InsightEndpoints
         var query = req.Query is null ? null : QueryJson(req.Query);
         return await insights.UpdateAsync(project.ProjectId, id, name, query, ct) is { } row
             ? ApiResults.Ok(row, AppJsonContext.Default.InsightRow)
-            : ApiResults.NotFound("Insight not found");
+            : ApiResults.NotFound(InsightErrors.InsightNotFound);
     }
 
     static async Task<IResult> Delete(long id, ProjectContext project, InsightRepository insights, CancellationToken ct) =>
-        await insights.DeleteAsync(project.ProjectId, id, ct) ? Results.NoContent() : ApiResults.NotFound("Insight not found");
+        await insights.DeleteAsync(project.ProjectId, id, ct) ? Results.NoContent() : ApiResults.NotFound(InsightErrors.InsightNotFound);
 
     static string QueryJson(JsonElement? query)
     {
-        Ensure.That(query is { ValueKind: JsonValueKind.Object }, "query must be a JSON object");
+        Ensure.That(query is { ValueKind: JsonValueKind.Object }, InsightErrors.QueryMustJsonObject);
         var raw = query.Value.GetRawText();
-        Ensure.That(raw.Length <= MaxQueryLength, "query is too large");
+        Ensure.That(raw.Length <= MaxQueryLength, InsightErrors.QueryTooLarge);
         return raw;
     }
 }

@@ -24,7 +24,7 @@ public static class DashboardEndpoints
     static async Task<IResult> Get(long id, ProjectContext project, DashboardRepository dashboards, CancellationToken ct) =>
         await dashboards.GetAsync(project.ProjectId, id, ct) is { } detail
             ? ApiResults.Ok(detail, AppJsonContext.Default.DashboardDetail)
-            : ApiResults.NotFound("Dashboard not found");
+            : ApiResults.NotFound(InsightErrors.DashboardNotFound);
 
     static async Task<IResult> Create(DashboardBody req, ProjectContext project, DashboardRepository dashboards, CancellationToken ct)
     {
@@ -37,23 +37,23 @@ public static class DashboardEndpoints
     static async Task<IResult> Update(long id, DashboardBody req, ProjectContext project, DashboardRepository dashboards, CancellationToken ct)
     {
         var name = req.Name is null ? null : Ensure.NotBlank(req.Name, "name");
-        if (!await dashboards.UpdateAsync(project.ProjectId, id, name, Description(req.Description), ct)) return ApiResults.NotFound("Dashboard not found");
+        if (!await dashboards.UpdateAsync(project.ProjectId, id, name, Description(req.Description), ct)) return ApiResults.NotFound(InsightErrors.DashboardNotFound);
         if (req.InsightIds is { } items && await SetItems(dashboards, project, id, items, ct) is { } error) return error;
         return ApiResults.Ok((await dashboards.GetAsync(project.ProjectId, id, ct))!, AppJsonContext.Default.DashboardDetail);
     }
 
     static async Task<IResult> Delete(long id, ProjectContext project, DashboardRepository dashboards, CancellationToken ct) =>
-        await dashboards.DeleteAsync(project.ProjectId, id, ct) ? Results.NoContent() : ApiResults.NotFound("Dashboard not found");
+        await dashboards.DeleteAsync(project.ProjectId, id, ct) ? Results.NoContent() : ApiResults.NotFound(InsightErrors.DashboardNotFound);
 
     static async Task<IResult?> SetItems(DashboardRepository dashboards, ProjectContext project, long id, List<long> items, CancellationToken ct)
     {
         var ids = items.Distinct().ToArray();
-        Ensure.That(ids.Length <= MaxItems, $"A dashboard can hold at most {MaxItems} insights");
+        Ensure.That(ids.Length <= MaxItems, InsightErrors.TooManyDashboardItems(MaxItems));
         return await dashboards.SetItemsAsync(project.ProjectId, id, ids, ct) switch
         {
             SetItemsResult.Updated => null,
-            SetItemsResult.NotFound => ApiResults.NotFound("Dashboard not found"),
-            _ => ApiResults.BadRequest("insight_ids contains an unknown insight"),
+            SetItemsResult.NotFound => ApiResults.NotFound(InsightErrors.DashboardNotFound),
+            _ => ApiResults.BadRequest(InsightErrors.InsightIdsContainsUnknownInsight),
         };
     }
 
@@ -61,7 +61,7 @@ public static class DashboardEndpoints
     {
         if (description is null) return null;
         var trimmed = description.Trim();
-        Ensure.That(trimmed.Length <= MaxDescriptionLength, $"description can be at most {MaxDescriptionLength} characters");
+        Ensure.That(trimmed.Length <= MaxDescriptionLength, InsightErrors.DescriptionCharacters(MaxDescriptionLength));
         return trimmed;
     }
 }

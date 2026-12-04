@@ -21,13 +21,13 @@ public static class AlertEndpoints
     {
         var (row, error) = await service.RetryAsync(project, id, eventId, ct);
         if (row is not null) return ApiResults.Ok(row, AppJsonContext.Default.AlertEventRow);
-        return error == AlertRules.EventNotFound ? ApiResults.NotFound(error) : ApiResults.Conflict(error!);
+        return error == AlertErrors.EventNotFound ? ApiResults.NotFound(error) : ApiResults.Conflict(error!);
     }
 
     static async Task<IResult> Test(AlertTestRequest req, ProjectContext project, AlertService service, CancellationToken ct) =>
         await service.SendTestAsync(project, req, ct) is { } result
             ? ApiResults.Ok(result, AppJsonContext.Default.AlertTestResponse)
-            : ApiResults.NotFound("Alert not found");
+            : ApiResults.NotFound(AlertErrors.AlertNotFound);
 
     static async Task<IResult> List(ProjectContext project, AlertRepository alerts, CancellationToken ct) =>
         ApiResults.Ok(new AlertsResponse((await alerts.ListAsync(project.ProjectId, ct)).Select(a => a.ToContract(project.CanManage)).ToList()),
@@ -39,15 +39,15 @@ public static class AlertEndpoints
     static async Task<IResult> Update(long id, AlertBody req, ProjectContext project, AlertService service, CancellationToken ct) =>
         await service.UpdateAsync(project, id, req, ct) is { } row
             ? ApiResults.Ok(row, AppJsonContext.Default.AlertRow)
-            : ApiResults.NotFound("Alert not found");
+            : ApiResults.NotFound(AlertErrors.AlertNotFound);
 
     static async Task<IResult> Delete(long id, ProjectContext project, AlertRepository alerts, CancellationToken ct) =>
-        await alerts.DeleteAsync(project.ProjectId, id, ct) ? Results.NoContent() : ApiResults.NotFound("Alert not found");
+        await alerts.DeleteAsync(project.ProjectId, id, ct) ? Results.NoContent() : ApiResults.NotFound(AlertErrors.AlertNotFound);
 
     static async Task<IResult> Check(long id, ProjectContext project, AlertService service, CancellationToken ct) =>
         await service.CheckNowAsync(project, id, ct) is { } result
             ? ApiResults.Ok(result, AppJsonContext.Default.AlertCheckResponse)
-            : ApiResults.NotFound("Alert not found");
+            : ApiResults.NotFound(AlertErrors.AlertNotFound);
 
     static async Task<IResult> Events(long id, ProjectContext project, AlertRepository alerts, CancellationToken ct) =>
         ApiResults.Ok(new AlertEventsResponse(await alerts.EventsAsync(project.ProjectId, id, ct)), AppJsonContext.Default.AlertEventsResponse);

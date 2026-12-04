@@ -54,13 +54,13 @@ public sealed class TrendService(StarRocksClient starRocks, CohortService cohort
     async Task<Plan> BuildPlanAsync(ProjectContext project, TrendRequest req, CancellationToken ct)
     {
         var requested = await actions.ApplyAsync(project.ProjectId, req.Series ?? [], ct);
-        Ensure.That(requested.Count is > 0 and <= 10, "series must contain 1-10 items");
+        Ensure.That(requested.Count is > 0 and <= 10, AnalysisErrors.SeriesMustContainItems);
         foreach (var s in requested)
         {
-            Ensure.That(!string.IsNullOrEmpty(s.Event), "Each series requires an event");
-            Ensure.That(s.Metric is null || TrendSql.Metrics.Contains(s.Metric), $"Invalid metric: '{s.Metric}' ({string.Join(" | ", TrendSql.Metrics)})");
+            Ensure.That(!string.IsNullOrEmpty(s.Event), AnalysisErrors.SeriesRequiresEvent);
+            Ensure.That(s.Metric is null || TrendSql.Metrics.Contains(s.Metric), AnalysisErrors.InvalidMetric(s.Metric, string.Join(" | ", TrendSql.Metrics)));
             if (TrendSql.PropertyMetrics.Contains(s.Metric))
-                Ensure.That(!string.IsNullOrWhiteSpace(s.Property), $"Metric '{s.Metric}' needs a numeric event property");
+                Ensure.That(!string.IsNullOrWhiteSpace(s.Property), AnalysisErrors.MetricNeedsNumericEventProperty(s.Metric));
         }
         var formula = string.IsNullOrWhiteSpace(req.Formula) ? null : TrendFormula.Parse(req.Formula, requested.Count);
         var interval = Ensure.OneOf(req.Interval ?? "day", "interval", TimeRange.Intervals);
@@ -88,7 +88,7 @@ public sealed class TrendService(StarRocksClient starRocks, CohortService cohort
             return new Plan(interval, range, previous, requested.SelectMany((s, i) => Build(s, i, null, req.Breakdown)).ToList(), formula);
 
         var breakdownCohorts = req.Breakdown.CohortIds!.Distinct().Select(id => refs[id]).ToList();
-        Ensure.That(requested.Count * breakdownCohorts.Count <= 10, "series x cohorts can be at most 10");
+        Ensure.That(requested.Count * breakdownCohorts.Count <= 10, AnalysisErrors.TooManySeriesCohorts);
         return new Plan(interval, range, previous, requested
             .SelectMany((s, i) => breakdownCohorts.SelectMany(c => Build(s, i, c, null)))
             .ToList(), formula);

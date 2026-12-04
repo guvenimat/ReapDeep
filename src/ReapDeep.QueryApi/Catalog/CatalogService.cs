@@ -21,25 +21,25 @@ public sealed class CatalogService(StarRocksClient starRocks)
     public static List<ValidItem> Validate(List<ItemBody>? items)
     {
         var list = items ?? [];
-        Ensure.That(list.Count is > 0 and <= MaxItemsPerRequest, $"items must contain 1-{MaxItemsPerRequest} entries");
+        Ensure.That(list.Count is > 0 and <= MaxItemsPerRequest, CatalogErrors.ItemsMustContainEntries(MaxItemsPerRequest));
         var seen = new HashSet<string>(StringComparer.Ordinal);
         return list.Select((i, n) =>
         {
             var id = Ensure.NotBlank(i.ItemId, $"items[{n}].item_id");
-            Ensure.That(seen.Add(id), $"Duplicate item_id: '{id}'");
+            Ensure.That(seen.Add(id), CatalogErrors.DuplicateItemId(id));
             var title = Ensure.NotBlank(i.Title, $"items[{n}].title", 500);
             var category = i.Category?.Trim() ?? "";
-            Ensure.That(category.Length <= 100, $"items[{n}].category can be at most 100 characters");
-            Ensure.That(i.Price is null || (i.Price >= 0 && i.Price < 10_000_000_000m), $"items[{n}].price must be between 0 and 9,999,999,999.99");
+            Ensure.That(category.Length <= 100, CatalogErrors.CategoryTooLong(n));
+            Ensure.That(i.Price is null || (i.Price >= 0 && i.Price < 10_000_000_000m), CatalogErrors.ItemsPriceMustBetween(n));
             var currency = (i.Currency?.Trim() is { Length: > 0 } c ? c : "TRY").ToUpperInvariant();
-            Ensure.That(currency.Length <= 10, $"items[{n}].currency can be at most 10 characters");
+            Ensure.That(currency.Length <= 10, CatalogErrors.CurrencyTooLong(n));
             var url = i.Url?.Trim() ?? "";
             var image = i.ImageUrl?.Trim() ?? "";
-            Ensure.That(url.Length <= MaxUrlLength && image.Length <= MaxUrlLength, $"items[{n}] urls can be at most {MaxUrlLength} characters");
-            Ensure.That(IsSafeUrl(url) && IsSafeUrl(image), $"items[{n}] urls must be http(s) addresses or paths starting with '/'");
+            Ensure.That(url.Length <= MaxUrlLength && image.Length <= MaxUrlLength, CatalogErrors.UrlTooLong(n, MaxUrlLength));
+            Ensure.That(IsSafeUrl(url) && IsSafeUrl(image), CatalogErrors.ItemsUrlsMustHttpAddressesPaths(n));
             var attributes = i.Attributes is { ValueKind: JsonValueKind.Object } a ? a.GetRawText() : "{}";
-            Ensure.That(i.Attributes is null or { ValueKind: JsonValueKind.Object or JsonValueKind.Null }, $"items[{n}].attributes must be an object");
-            Ensure.That(attributes.Length <= MaxAttributesLength, $"items[{n}].attributes is too large");
+            Ensure.That(i.Attributes is null or { ValueKind: JsonValueKind.Object or JsonValueKind.Null }, CatalogErrors.ItemsAttributesMustObject(n));
+            Ensure.That(attributes.Length <= MaxAttributesLength, CatalogErrors.ItemsAttributesTooLarge(n));
             return new ValidItem(id, title, category, i.Price is { } p ? Math.Round(p, 2) : null, currency, i.InStock ?? true, url, image, attributes);
         }).ToList();
     }
@@ -47,7 +47,7 @@ public sealed class CatalogService(StarRocksClient starRocks)
     public async Task<RecommendationPerformanceResponse> PerformanceAsync(ProjectContext project, int? days, CancellationToken ct)
     {
         var window = days ?? 30;
-        Ensure.That(RecommendationSql.PerformanceDays.Contains(window), $"days: {string.Join(" | ", RecommendationSql.PerformanceDays)}");
+        Ensure.That(RecommendationSql.PerformanceDays.Contains(window), CatalogErrors.PerformanceDaysNotAllowed(string.Join(" | ", RecommendationSql.PerformanceDays)));
         var sw = Stopwatch.StartNew();
         var rows = await starRocks.QueryAsync(RecommendationSql.Performance(project.ProjectId, DateTime.UtcNow, window), r =>
         {

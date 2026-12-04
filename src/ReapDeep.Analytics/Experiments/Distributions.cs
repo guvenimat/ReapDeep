@@ -114,7 +114,7 @@ public static class Distributions
 
     public static double NormalQuantile(double p)
     {
-        Ensure.That(p is > 0 and < 1, "p must be between 0 and 1");
+        Ensure.That(p is > 0 and < 1, ExperimentRuleErrors.ProbabilityOutOfRange);
         var low = -10.0;
         var high = 10.0;
         for (var i = 0; i < 100; i++)

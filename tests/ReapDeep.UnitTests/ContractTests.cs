@@ -90,8 +90,8 @@ public partial class ContractTests
         var (columns, paths) = RoutineLoad(job);
         Assert.Equal(columns, paths);
         Assert.Subset(TableColumns(table).ToHashSet(), columns.ToHashSet());
-        foreach (var file in new[] { Source("src", "ReapDeep.PersonWorker", "Identity", "PersonTransaction.cs"), Source("src", "ReapDeep.PersonWorker", "Deletion", "DeletionBatch.cs"),
-            Source("src", "ReapDeep.PersonWorker", "Identity", "PersonResync.cs") })
+        foreach (var file in new[] { Source("src", "ReapDeep.PersonWorker", "Identity", "PersonTransaction.cs"), Source("src", "ReapDeep.PersonWorker", "Deletion", "DeletionTransaction.cs"),
+            Source("src", "ReapDeep.PersonWorker", "Identity", "PersonResyncRepository.cs") })
         {
             var keys = OutboxKeys(file, topic);
             Assert.NotEmpty(keys);

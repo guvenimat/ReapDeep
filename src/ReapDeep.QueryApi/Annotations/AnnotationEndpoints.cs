@@ -1,6 +1,5 @@
 using System.Globalization;
 using Dapper;
-using Npgsql;
 using ReapDeep.Analytics;
 using ReapDeep.QueryApi.Auth;
 using ReapDeep.QueryApi.Infrastructure;
@@ -28,8 +27,8 @@ public static class AnnotationEndpoints
     {
         var end = to is null ? DateOnly.FromDateTime(DateTime.UtcNow).AddDays(1) : Day(to, "to");
         var start = from is null ? end.AddDays(-DefaultRangeDays) : Day(from, "from");
-        Ensure.That(start <= end, "from must not be after to");
-        Ensure.That(end.DayNumber - start.DayNumber <= MaxRangeDays, $"The range can be at most {MaxRangeDays} days");
+        Ensure.That(start <= end, AnnotationErrors.FromAfterTo);
+        Ensure.That(end.DayNumber - start.DayNumber <= MaxRangeDays, AnnotationErrors.RangeTooLong(MaxRangeDays));
         return ApiResults.Ok(new AnnotationsResponse(await annotations.ListAsync(project.ProjectId, Text(start), Text(end), ct)),
             AppJsonContext.Default.AnnotationsResponse);
     }
@@ -43,52 +42,15 @@ public static class AnnotationEndpoints
     }
 
     static async Task<IResult> Delete(long id, ProjectContext project, AnnotationRepository annotations, CancellationToken ct) =>
-        await annotations.DeleteAsync(project.ProjectId, id, ct) ? Results.NoContent() : ApiResults.NotFound("Annotation not found");
+        await annotations.DeleteAsync(project.ProjectId, id, ct) ? Results.NoContent() : ApiResults.NotFound(AnnotationErrors.AnnotationNotFound);
 
     public static DateOnly Day(string? value, string name)
     {
         Ensure.That(DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day),
-            $"{name} must be a date (YYYY-MM-DD)");
-        Ensure.That(day.Year is >= 2000 and <= 2100, $"{name} must be between 2000 and 2100");
+            AnnotationErrors.MustDateYyyyMmDd(name));
+        Ensure.That(day.Year is >= 2000 and <= 2100, AnnotationErrors.YearOutOfRange(name));
         return day;
     }
 
     static string Text(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-}
-
-public sealed class AnnotationRepository(NpgsqlDataSource db)
-{
-    internal sealed record AnnotationRecord(long Id, string Day, string Content, string? CreatedBy, DateTime CreatedAt)
-    {
-        public AnnotationRow ToContract() => new(Id, Day, Content, CreatedBy, CreatedAt);
-    }
-
-    const string Select = """
-        SELECT a.id, a.day::text AS day, a.content, u.email AS created_by, a.created_at
-        FROM annotations a LEFT JOIN users u ON u.id = a.created_by
-        """;
-
-    public async Task<List<AnnotationRow>> ListAsync(long projectId, string from, string to, CancellationToken ct)
-    {
-        await using var conn = await db.OpenConnectionAsync(ct);
-        var rows = await conn.QueryAsync<AnnotationRecord>(Select + """
-             WHERE a.project_id = @ProjectId AND a.day >= @From::date AND a.day <= @To::date ORDER BY a.day, a.id LIMIT 500
-            """, new { ProjectId = projectId, From = from, To = to });
-        return rows.Select(r => r.ToContract()).ToList();
-    }
-
-    public async Task<AnnotationRow> CreateAsync(long projectId, string day, string content, long createdBy, CancellationToken ct)
-    {
-        await using var conn = await db.OpenConnectionAsync(ct);
-        var id = await conn.ExecuteScalarAsync<long>("""
-            INSERT INTO annotations (project_id, day, content, created_by) VALUES (@ProjectId, @Day::date, @Content, @CreatedBy) RETURNING id
-            """, new { ProjectId = projectId, Day = day, Content = content, CreatedBy = createdBy });
-        return (await conn.QuerySingleAsync<AnnotationRecord>(Select + " WHERE a.id = @Id", new { Id = id })).ToContract();
-    }
-
-    public async Task<bool> DeleteAsync(long projectId, long id, CancellationToken ct)
-    {
-        await using var conn = await db.OpenConnectionAsync(ct);
-        return await conn.ExecuteAsync("DELETE FROM annotations WHERE project_id = @ProjectId AND id = @Id", new { ProjectId = projectId, Id = id }) > 0;
-    }
 }

@@ -22,7 +22,7 @@ public static class PersonEndpoints
         Guid? before = null;
         if (cursor is not null)
         {
-            Ensure.That(Guid.TryParse(cursor, out var c), "Invalid cursor");
+            Ensure.That(Guid.TryParse(cursor, out var c), PersonErrors.InvalidCursor);
             before = c;
         }
         var rows = await persons.ListAsync(project.ProjectId, search, before, identified, n, ct);
@@ -32,5 +32,5 @@ public static class PersonEndpoints
     static async Task<IResult> Get(ProjectContext project, PersonRepository persons, string personId, CancellationToken ct) =>
         Guid.TryParse(personId, out var id) && await persons.GetAsync(project.ProjectId, id, ct) is { } person
             ? ApiResults.Ok(person, AppJsonContext.Default.PersonRow)
-            : ApiResults.NotFound("Person not found");
+            : ApiResults.NotFound(PersonErrors.PersonNotFound);
 }

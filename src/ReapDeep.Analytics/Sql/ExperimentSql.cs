@@ -12,7 +12,7 @@ public static class ExperimentSql
     public static SqlQuery Build(SqlBuilder b, string flagKey, IReadOnlyList<string> variants, ExperimentMetric metric)
     {
         var keys = variants.Where(v => !NotVariants.Contains(v)).Distinct().ToList();
-        Ensure.That(keys.Count > 0, "The flag has no variants to analyse");
+        Ensure.That(keys.Count > 0, QueryErrors.FlagWithoutVariants);
         var events = metric.Kind == MetricKinds.Funnel ? metric.Steps!.Distinct().ToList() : [metric.Event!];
 
         var response = ColumnMapper.Expression(b, "event", ResponseProperty);

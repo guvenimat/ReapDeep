@@ -1,13 +1,7 @@
-using Dapper;
-using Npgsql;
-using ReapDeep.PersonWorker.Cohorts;
-
 namespace ReapDeep.PersonWorker.Deletion;
 
-public sealed class DeletionJob(NpgsqlDataSource db, StarRocksDeleter? starRocks, DeletionOptions options, ILogger<DeletionJob> log) : BackgroundService
+public sealed class DeletionJob(DeletionRepository deletions, StarRocksDeleter? starRocks, DeletionOptions options, ILogger<DeletionJob> log) : BackgroundService
 {
-    const int BatchSize = 1000;
-
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         if (starRocks is null)
@@ -21,7 +15,7 @@ public sealed class DeletionJob(NpgsqlDataSource db, StarRocksDeleter? starRocks
         {
             try
             {
-                while (await ProcessBatchAsync(starRocks, ct) == BatchSize)
+                while (await ProcessBatchAsync(starRocks, ct) == options.BatchSize)
                 {
                 }
                 await starRocks.PurgeTombstonesAsync(DateTime.UtcNow - options.TombstoneDelay, ct);
@@ -39,14 +33,8 @@ public sealed class DeletionJob(NpgsqlDataSource db, StarRocksDeleter? starRocks
 
     async Task<int> ProcessBatchAsync(StarRocksDeleter starRocks, CancellationToken ct)
     {
-        await using var conn = await db.OpenConnectionAsync(ct);
-        await using var tx = await conn.BeginTransactionAsync(ct);
-
-        var requests = (await conn.QueryAsync<DeletionRequest>("""
-            SELECT id, project_id, target_type, target_id FROM deletion_requests
-            WHERE processed_at IS NULL AND requested_at < @Cutoff
-            ORDER BY id LIMIT @Limit FOR UPDATE SKIP LOCKED
-            """, new { Cutoff = DateTime.UtcNow - options.MinAge, Limit = BatchSize }, tx)).AsList();
+        await using var scope = await deletions.BeginAsync(ct);
+        var requests = await scope.ClaimAsync(DateTime.UtcNow - options.MinAge, options.BatchSize);
         if (requests.Count == 0) return 0;
 
         var eventDistinctIds = 0;
@@ -55,8 +43,7 @@ public sealed class DeletionJob(NpgsqlDataSource db, StarRocksDeleter? starRocks
         var staticMembers = 0;
         foreach (var project in requests.GroupBy(r => r.ProjectId))
         {
-            await CohortProjectLock.ExcludeRefreshesAsync(conn, tx, project.Key);
-            var batch = new DeletionBatch(conn, tx, project.Key, project.ToList());
+            var batch = await scope.ProjectAsync(project.Key, project.ToList());
             await batch.ResolveAndLockAsync();
             await starRocks.DeleteEventsAsync(project.Key, batch.DistinctIds, ct);
             await starRocks.DeleteCohortMembershipsAsync(project.Key, batch.DistinctIds, ct);
@@ -67,9 +54,8 @@ public sealed class DeletionJob(NpgsqlDataSource db, StarRocksDeleter? starRocks
             staticMembers += result.StaticCohortMembers;
         }
 
-        await conn.ExecuteAsync("UPDATE deletion_requests SET processed_at = now() WHERE id = ANY(@Ids)",
-            new { Ids = requests.Select(r => r.Id).ToArray() }, tx);
-        await tx.CommitAsync(ct);
+        await scope.MarkProcessedAsync([.. requests.Select(r => r.Id)]);
+        await scope.CommitAsync(ct);
 
         log.LogInformation("Processed {Requests} deletion requests: events and cohort memberships of {EventDistinctIds} distinct_ids, {DistinctIds} distinct_id mappings, {Persons} persons and {StaticMembers} static cohort members deleted",
             requests.Count, eventDistinctIds, mappings, persons, staticMembers);

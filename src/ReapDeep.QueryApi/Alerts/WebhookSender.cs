@@ -15,9 +15,9 @@ public sealed class WebhookSender : IDisposable
     readonly bool _allowPrivate;
     readonly HttpClient _http;
 
-    public WebhookSender(IConfiguration cfg)
+    public WebhookSender(AlertOptions options)
     {
-        _allowPrivate = bool.TryParse(cfg["Alerts:AllowPrivateWebhooks"], out var allow) && allow;
+        _allowPrivate = options.AllowPrivateWebhooks;
         var handler = new SocketsHttpHandler
         {
             AllowAutoRedirect = false,
@@ -47,7 +47,7 @@ public sealed class WebhookSender : IDisposable
     {
         var text = Ensure.NotBlank(url, "webhook_url", MaxUrlLength);
         Ensure.That(Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" && string.IsNullOrEmpty(uri.UserInfo),
-            "webhook_url must be an http or https URL without credentials");
+            AlertErrors.WebhookUrlMustHttpHttpsUrl);
         return uri!;
     }
 
@@ -59,11 +59,11 @@ public sealed class WebhookSender : IDisposable
         }
         catch (WebhookBlockedException e)
         {
-            throw new ValidationException(e.Message);
+            throw new ValidationException(e.Error);
         }
         catch (SocketException)
         {
-            throw new ValidationException($"webhook_url: host '{uri.Host}' does not resolve");
+            throw new ValidationException(AlertErrors.WebhookUrlHostDoesResolve(uri.Host));
         }
     }
 
@@ -97,9 +97,9 @@ public sealed class WebhookSender : IDisposable
     async Task<IPAddress> ResolveAllowedAsync(string host, CancellationToken ct)
     {
         var addresses = IPAddress.TryParse(host, out var literal) ? [literal] : await Dns.GetHostAddressesAsync(host, ct);
-        if (addresses.Length == 0) throw new WebhookBlockedException($"webhook_url: host '{host}' does not resolve");
+        if (addresses.Length == 0) throw new WebhookBlockedException(AlertErrors.WebhookUrlHostDoesResolve2(host));
         if (!_allowPrivate && addresses.FirstOrDefault(IsPrivate) is { } blocked)
-            throw new WebhookBlockedException($"webhook_url: {host} resolves to a private or local address ({blocked}); set Alerts__AllowPrivateWebhooks to allow it");
+            throw new WebhookBlockedException(AlertErrors.WebhookUrlResolvesPrivateLocalAddress(host, blocked));
         return addresses[0];
     }
 
@@ -141,4 +141,4 @@ public sealed class WebhookSender : IDisposable
 
 public sealed record WebhookResult(int? Status, string? Error, bool Retryable);
 
-public sealed class WebhookBlockedException(string message) : Exception(message);
+public sealed class WebhookBlockedException(ApiError error) : ApiException(error);

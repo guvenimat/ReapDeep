@@ -46,7 +46,7 @@ public sealed class RfmService(StarRocksClient starRocks, CohortService cohorts)
         var sw = Stopwatch.StartNew();
         var window = Window(req.WindowDays);
         var period = req.PeriodDays ?? 30;
-        Ensure.That(MigrationPeriods.Contains(period), $"period_days: {string.Join(" | ", MigrationPeriods)}");
+        Ensure.That(MigrationPeriods.Contains(period), AnalysisErrors.PeriodNotAllowed(string.Join(" | ", MigrationPeriods)));
         var now = DateTime.UtcNow;
         var past = now.AddDays(-period);
         var rows = await starRocks.QueryAsync(RfmSql.Migration(project.ProjectId, Event(req.PurchaseEvent), window, now, past), r => new RfmMigrationRow(
@@ -74,7 +74,7 @@ public sealed class RfmService(StarRocksClient starRocks, CohortService cohorts)
     static int Window(int? requested)
     {
         var window = requested ?? RfmSql.WindowDays[^1];
-        Ensure.That(RfmSql.WindowDays.Contains(window), $"window_days: {string.Join(" | ", RfmSql.WindowDays)}");
+        Ensure.That(RfmSql.WindowDays.Contains(window), AnalysisErrors.RfmWindowNotAllowed(string.Join(" | ", RfmSql.WindowDays)));
         return window;
     }
 

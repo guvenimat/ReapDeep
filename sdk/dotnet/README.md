@@ -11,9 +11,9 @@ using ReapDeep.Server;
 
 await using var reapdeep = new ReapDeepClient(new ReapDeepOptions
 {
-    ServerKey = Environment.GetEnvironmentVariable("REAPDEEP_SERVER_KEY")!,
-    IngestionUrl = "http://localhost:8000",
-    RecommenderUrl = "http://localhost:8002",
+    ServerKey = builder.Configuration["ReapDeep:ServerKey"]!,
+    IngestionUrl = builder.Configuration["ReapDeep:IngestionUrl"]!,
+    RecommenderUrl = builder.Configuration["ReapDeep:RecommenderUrl"]!,
     OnError = e => logger.LogWarning(e, "ReapDeep"),
 });
 ```
@@ -72,9 +72,9 @@ Cohort conditions (`in_cohort`, `not_in_cohort`) need the cohort's members, whic
 
 ## Sample
 
-[`samples/ReapDeep.Server.Sample`](samples/ReapDeep.Server.Sample/Program.cs) imports 120 orders dated 60 days back, identifies a customer, evaluates a flag and sends one event. `deploy/local/server-test.ps1` runs it against the local stack.
+[`samples/ReapDeep.Server.Sample`](samples/ReapDeep.Server.Sample/Program.cs) imports 120 orders dated 60 days back, identifies a customer, evaluates a flag and sends one event. It reads `ReapDeep:ServerKey`, `ReapDeep:IngestionUrl` and `ReapDeep:RecommenderUrl` from its `appsettings.json` and from environment variables (`ReapDeep__ServerKey` ...). `deploy/local/server-test.ps1` runs it against the local stack.
 
 ```powershell
-$env:REAPDEEP_SERVER_KEY = "sk_..."
+$env:ReapDeep__ServerKey = "sk_..."
 dotnet run --project sdk/dotnet/samples/ReapDeep.Server.Sample -- my-tag
 ```

@@ -130,7 +130,7 @@ public sealed class FunnelService(StarRocksClient starRocks, CohortService cohor
         var steps = Steps(await actions.ApplyAsync(project.ProjectId, req.Steps ?? [], ct));
         var window = Window(req.WindowSeconds);
         var sampling = req.Sampling ?? 1;
-        Ensure.That(sampling is >= 0.01 and <= 1, "sampling must be between 0.01 and 1");
+        Ensure.That(sampling is >= 0.01 and <= 1, AnalysisErrors.SamplingMustBetween);
 
         var range = TimeRange.Parse(req.DateFrom, req.DateTo, project.TimeZone, TimeSpan.FromDays(30));
         var refs = await cohorts.ResolveAsync(project, req.Filters, req.Breakdown, ct);
@@ -152,16 +152,16 @@ public sealed class FunnelService(StarRocksClient starRocks, CohortService cohor
     static List<FunnelStep> Steps(List<FunnelStep>? requested)
     {
         var steps = requested ?? [];
-        Ensure.That(steps.Count is >= 2 and <= 8, "steps must contain 2-8 items");
-        Ensure.That(steps.All(s => !string.IsNullOrEmpty(s.Event)), "Each step requires an event");
-        Ensure.That(steps.Sum(s => s.Filters?.Count ?? 0) <= SqlBuilder.MaxFilters, $"At most {SqlBuilder.MaxFilters} step filters per funnel");
+        Ensure.That(steps.Count is >= 2 and <= 8, AnalysisErrors.StepsMustContainItems);
+        Ensure.That(steps.All(s => !string.IsNullOrEmpty(s.Event)), AnalysisErrors.StepRequiresEvent);
+        Ensure.That(steps.Sum(s => s.Filters?.Count ?? 0) <= SqlBuilder.MaxFilters, AnalysisErrors.TooManyStepFilters(SqlBuilder.MaxFilters));
         return steps;
     }
 
     static long Window(long? requested)
     {
         var window = requested ?? DefaultWindowSeconds;
-        Ensure.That(window is >= 1 and <= MaxWindowSeconds, "window_seconds must be between 1 second and 90 days");
+        Ensure.That(window is >= 1 and <= MaxWindowSeconds, AnalysisErrors.WindowOutOfRange);
         return window;
     }
 

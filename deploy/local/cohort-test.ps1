@@ -104,7 +104,10 @@ $allBuyers = WaitFor { (S POST "/cohorts/preview" @{ definition = (Definition @(
 $filtered = S POST "/cohorts/preview" @{ definition = (Definition @(, @($funnelFilter))) }
 Check "preview: funnel step filter on buy changes who converted -> $($filtered.Json.persons)" ($allBuyers -and $filtered.Status -eq 200 -and $filtered.Json.persons -eq 1)
 $badStepFilters = @{ type = "funnel"; steps = @($funnelStep, $funnelBuy); step_filters = @(@()); outcome = "dropped"; step = 1; window_seconds = 3600; within_days = 1 }
-Check "funnel step_filters with the wrong length -> 400" ((S POST "/cohorts/preview" @{ definition = (Definition @(, @($badStepFilters))) }).Status -eq 400)
+$badLength = S POST "/cohorts/preview" @{ definition = (Definition @(, @($badStepFilters))) }
+Check "funnel step_filters with the wrong length -> 400 cohort.step_filters_per_step" ($badLength.Status -eq 400 -and $badLength.Json.code -eq "cohort.step_filters_per_step")
+$noName = S POST "/cohorts" @{ name = " "; definition = $windowShoppers }
+Check "a blank cohort name -> 400 validation.required with the field" ($noName.Status -eq 400 -and $noName.Json.code -eq "validation.required" -and $noName.Json.field -eq "name")
 Check "read API key cannot create cohorts -> 403" ((K POST "/cohorts" @{ name = "x"; definition = $windowShoppers }).Status -eq 403)
 
 Write-Host "`n2b) Actions in cohort rules"

@@ -22,15 +22,13 @@ public static class AlertRules
     public const string Fired = "fired";
     public const string Resolved = "resolved";
 
-    public static string RetryRefusal(string? deliveryStatus) => deliveryStatus switch
+    public static ApiError RetryRefusal(string? deliveryStatus) => deliveryStatus switch
     {
-        null => EventNotFound,
-        DeliveryPending => "This delivery is still being retried automatically",
-        DeliveryDelivered => "This delivery already succeeded",
-        _ => "This event has no notification to resend",
+        null => AlertErrors.EventNotFound,
+        DeliveryPending => AlertErrors.RetryPending,
+        DeliveryDelivered => AlertErrors.AlreadyDelivered,
+        _ => AlertErrors.NothingToResend,
     };
-
-    public const string EventNotFound = "Alert event not found";
 
     public static bool ComparesPeriods(string condition) => condition is Increase or Decrease;
 
@@ -54,8 +52,8 @@ public static class AlertRules
     public static void Validate(string condition, double threshold)
     {
         Ensure.OneOf(condition, "condition", Conditions);
-        Ensure.That(double.IsFinite(threshold), "threshold must be a number");
-        if (ComparesPeriods(condition)) Ensure.That(threshold is > 0 and <= 10_000, "threshold of a change condition is a percentage between 0 and 10000");
+        Ensure.That(double.IsFinite(threshold), AlertErrors.ThresholdMustNumber);
+        if (ComparesPeriods(condition)) Ensure.That(threshold is > 0 and <= 10_000, AlertErrors.ThresholdChangeConditionPercentageBetween);
     }
 
     public static (bool Firing, string Message) Evaluate(string condition, double threshold, double value, double? previous)

@@ -106,7 +106,7 @@ public sealed class FlagRepository(NpgsqlDataSource db)
         var missing = cohortIds.Distinct().Except(found).ToList();
         if (missing.Count == 0) return;
         await tx.RollbackAsync(ct);
-        throw new ValidationException($"Unknown cohort in this project: {string.Join(", ", missing)}");
+        throw new ValidationException(FlagErrors.UnknownCohorts(string.Join(", ", missing)));
     }
 
     public async Task<List<long>> ExistingCohortsAsync(long projectId, long[] ids, CancellationToken ct)

@@ -34,12 +34,12 @@ public static class ExperimentEndpoints
     static async Task<IResult> Get(long id, ProjectContext project, ExperimentRepository experiments, CancellationToken ct) =>
         await experiments.GetAsync(project.ProjectId, id, ct) is { } x
             ? ApiResults.Ok(x, AppJsonContext.Default.Experiment)
-            : ApiResults.NotFound("Experiment not found");
+            : ApiResults.NotFound(ExperimentErrors.ExperimentNotFound);
 
     static async Task<IResult> GetResults(long id, ProjectContext project, ExperimentRepository experiments, ExperimentService service, AnalyticsCache cache,
         HttpContext http, CancellationToken ct)
     {
-        if (await experiments.GetAsync(project.ProjectId, id, ct) is not { } x) return ApiResults.NotFound("Experiment not found");
+        if (await experiments.GetAsync(project.ProjectId, id, ct) is not { } x) return ApiResults.NotFound(ExperimentErrors.ExperimentNotFound);
         var key = ExperimentService.Key(x, DateTime.UtcNow);
         return ApiResults.Ok(await cache.GetOrRunAsync(http, project, "experiments", key, AppJsonContext.Default.ExperimentResultsKey, null, null,
             AppJsonContext.Default.ExperimentResults, () => service.RunAsync(project, x, ct), (r, ms) => r with { TookMs = ms }, ct),
@@ -48,45 +48,45 @@ public static class ExperimentEndpoints
 
     static async Task<IResult> Create(ExperimentBody req, ProjectContext project, ExperimentRepository experiments, FlagRepository flags, CancellationToken ct)
     {
-        Ensure.That(req.FlagId is not null, "flag_id is required");
+        Ensure.That(req.FlagId is not null, ExperimentErrors.FlagIdRequired);
         var values = await ValuesAsync(req, null, project, flags, ct);
-        if (values is null) return ApiResults.BadRequest($"Flag {req.FlagId} not found in this project");
+        if (values is null) return ApiResults.BadRequest(ExperimentErrors.FlagNotInProject(req.FlagId));
         Ensure.That(await experiments.CountAsync(project.ProjectId, ct) < ExperimentRules.MaxExperimentsPerProject,
-            $"A project can have at most {ExperimentRules.MaxExperimentsPerProject} experiments");
+            ExperimentErrors.TooManyExperiments(ExperimentRules.MaxExperimentsPerProject));
         return await experiments.CreateAsync(project.ProjectId, values, project.UserId!.Value, ct) is { } created
             ? ApiResults.Created(created, AppJsonContext.Default.Experiment)
-            : ApiResults.NotFound("Experiment not found");
+            : ApiResults.NotFound(ExperimentErrors.ExperimentNotFound);
     }
 
     static async Task<IResult> Update(long id, ExperimentBody req, ProjectContext project, ExperimentRepository experiments, FlagRepository flags, CancellationToken ct)
     {
-        if (await experiments.GetAsync(project.ProjectId, id, ct) is not { } current) return ApiResults.NotFound("Experiment not found");
+        if (await experiments.GetAsync(project.ProjectId, id, ct) is not { } current) return ApiResults.NotFound(ExperimentErrors.ExperimentNotFound);
         if (req.FlagId is { } flagId && flagId != current.FlagId && current.Status != ExperimentStatus.Draft)
-            return ApiResults.Conflict("The flag of an experiment can only be changed while it is a draft");
+            return ApiResults.Conflict(ExperimentErrors.FlagExperimentChangedWhileDraft);
         var values = await ValuesAsync(req, current, project, flags, ct);
-        if (values is null) return ApiResults.BadRequest($"Flag {req.FlagId} not found in this project");
+        if (values is null) return ApiResults.BadRequest(ExperimentErrors.FlagNotInProject(req.FlagId));
         return await experiments.UpdateAsync(project.ProjectId, id, values, project.UserId!.Value, ct) is { } updated
             ? ApiResults.Ok(updated, AppJsonContext.Default.Experiment)
-            : ApiResults.Conflict("The experiment changed while saving; reload it and try again");
+            : ApiResults.Conflict(ExperimentErrors.ExperimentChangedWhileSavingReloadTry);
     }
 
     static async Task<IResult> Start(long id, ProjectContext project, ExperimentRepository experiments, CancellationToken ct)
     {
-        if (await experiments.GetAsync(project.ProjectId, id, ct) is not { } current) return ApiResults.NotFound("Experiment not found");
-        if (current.Status != ExperimentStatus.Draft) return ApiResults.Conflict($"Only a draft experiment can be started (this one is {current.Status})");
+        if (await experiments.GetAsync(project.ProjectId, id, ct) is not { } current) return ApiResults.NotFound(ExperimentErrors.ExperimentNotFound);
+        if (current.Status != ExperimentStatus.Draft) return ApiResults.Conflict(ExperimentErrors.DraftExperimentStarted(current.Status));
         ExperimentRules.Control(current.ControlVariant, current.Variants);
         return await experiments.StartAsync(project.ProjectId, id, project.UserId!.Value, ct) is { } started
             ? ApiResults.Ok(started, AppJsonContext.Default.Experiment)
-            : ApiResults.Conflict("The experiment could not be started: its end date has passed or it is no longer a draft");
+            : ApiResults.Conflict(ExperimentErrors.ExperimentCouldStartedEndDatePassed);
     }
 
     static async Task<IResult> Stop(long id, ProjectContext project, ExperimentRepository experiments, NotificationRepository notifications,
         CancellationToken ct)
     {
-        if (await experiments.GetAsync(project.ProjectId, id, ct) is not { } current) return ApiResults.NotFound("Experiment not found");
-        if (current.Status != ExperimentStatus.Running) return ApiResults.Conflict($"Only a running experiment can be stopped (this one is {current.Status})");
+        if (await experiments.GetAsync(project.ProjectId, id, ct) is not { } current) return ApiResults.NotFound(ExperimentErrors.ExperimentNotFound);
+        if (current.Status != ExperimentStatus.Running) return ApiResults.Conflict(ExperimentErrors.RunningExperimentStopped(current.Status));
         if (await experiments.StopAsync(project.ProjectId, id, project.UserId!.Value, ct) is not { } stopped)
-            return ApiResults.Conflict("The experiment is no longer running");
+            return ApiResults.Conflict(ExperimentErrors.ExperimentLongerRunning);
         await notifications.AddAsync(project.ProjectId, NotificationKinds.ExperimentResult, $"Experiment \"{stopped.Name}\" stopped",
             "The results are ready: open the experiment to compare the variants.", $"#/experiments/{id}", ct);
         return ApiResults.Ok(stopped, AppJsonContext.Default.Experiment);
@@ -94,9 +94,9 @@ public static class ExperimentEndpoints
 
     static async Task<IResult> Delete(long id, ProjectContext project, ExperimentRepository experiments, CancellationToken ct)
     {
-        if (await experiments.GetAsync(project.ProjectId, id, ct) is not { } current) return ApiResults.NotFound("Experiment not found");
-        if (current.Status == ExperimentStatus.Running) return ApiResults.Conflict("Stop the experiment before deleting it");
-        return await experiments.DeleteAsync(project.ProjectId, id, ct) ? Results.NoContent() : ApiResults.Conflict("Stop the experiment before deleting it");
+        if (await experiments.GetAsync(project.ProjectId, id, ct) is not { } current) return ApiResults.NotFound(ExperimentErrors.ExperimentNotFound);
+        if (current.Status == ExperimentStatus.Running) return ApiResults.Conflict(ExperimentErrors.StopExperimentBeforeDeleting);
+        return await experiments.DeleteAsync(project.ProjectId, id, ct) ? Results.NoContent() : ApiResults.Conflict(ExperimentErrors.StopExperimentBeforeDeleting);
     }
 
     static async Task<ExperimentRepository.ExperimentValues?> ValuesAsync(ExperimentBody req, Experiment? current, ProjectContext project, FlagRepository flags,
@@ -107,17 +107,17 @@ public static class ExperimentEndpoints
 
         var name = Ensure.NotBlank(req.Name ?? current?.Name, "name", ExperimentRules.MaxNameLength);
         var description = (req.Description ?? current?.Description ?? "").Trim();
-        Ensure.That(description.Length <= ExperimentRules.MaxDescriptionLength, $"description can be at most {ExperimentRules.MaxDescriptionLength} characters");
+        Ensure.That(description.Length <= ExperimentRules.MaxDescriptionLength, ExperimentErrors.DescriptionCharacters(ExperimentRules.MaxDescriptionLength));
         var sameFlag = current is not null && flagId == current.FlagId;
         var control = ExperimentRules.Control(req.ControlVariant ?? (sameFlag ? current!.ControlVariant : null), flag.Variants);
         var metric = ExperimentRules.Metric(req.Metric ?? current?.Metric);
         var secondary = ExperimentRules.SecondaryMetrics(req.SecondaryMetrics ?? current?.SecondaryMetrics);
         var start = Date(req.StartDate, current?.StartDate, project.TimeZone, isEnd: false, "start_date");
         var end = Date(req.EndDate, current?.EndDate, project.TimeZone, isEnd: true, "end_date");
-        Ensure.That(start is not null || current is null || current.Status == ExperimentStatus.Draft, "start_date cannot be removed once the experiment has started");
-        Ensure.That(start is null || end is null || end > start, "end_date must be after start_date");
+        Ensure.That(start is not null || current is null || current.Status == ExperimentStatus.Draft, ExperimentErrors.StartDateCannotRemovedOnceExperiment);
+        Ensure.That(start is null || end is null || end > start, ExperimentErrors.EndDateMustAfterStartDate);
         if (start is not null && end is not null)
-            Ensure.That(end.Value - start.Value <= TimeSpan.FromDays(ExperimentRules.MaxRangeDays), $"An experiment can run for at most {ExperimentRules.MaxRangeDays} days");
+            Ensure.That(end.Value - start.Value <= TimeSpan.FromDays(ExperimentRules.MaxRangeDays), ExperimentErrors.ExperimentRunDays(ExperimentRules.MaxRangeDays));
         return new ExperimentRepository.ExperimentValues(name, description, flagId, control, ExperimentRules.MetricJson(metric),
             ExperimentRules.MetricsJson(secondary), start, end);
     }

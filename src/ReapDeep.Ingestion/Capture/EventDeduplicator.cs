@@ -3,9 +3,9 @@ using StackExchange.Redis;
 
 namespace ReapDeep.Ingestion.Capture;
 
-public sealed class EventDeduplicator(RedisConnection redis, IConfiguration cfg)
+public sealed class EventDeduplicator(RedisConnection redis, IngestionOptions options)
 {
-    readonly TimeSpan _window = TimeSpan.FromSeconds(Math.Max(1, cfg.GetValue("Ingestion:DedupSeconds", 600)));
+    readonly TimeSpan _window = options.DedupWindow;
 
     public static string Key(long projectId, string eventId) => $"dedup:{projectId}:{eventId}";
 

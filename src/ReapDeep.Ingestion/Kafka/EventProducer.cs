@@ -10,9 +10,9 @@ public sealed class EventProducer : IDisposable
     readonly IProducer<string, byte[]> _producer;
     readonly string _topic;
 
-    public EventProducer(IConfiguration cfg, KafkaSettings kafka, ILogger<EventProducer> log)
+    public EventProducer(KafkaSettings kafka, ILogger<EventProducer> log)
     {
-        _topic = cfg["Kafka:Topic"] ?? kafka.Topic(KafkaSettings.EventsTopic);
+        _topic = kafka.Topic(KafkaSettings.EventsTopic);
         _producer = new ProducerBuilder<string, byte[]>(new ProducerConfig
         {
             Acks = Acks.All,

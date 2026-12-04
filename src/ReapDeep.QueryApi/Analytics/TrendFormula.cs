@@ -25,7 +25,7 @@ public sealed class TrendFormula
     public static TrendFormula Parse(string formula, int seriesCount)
     {
         var text = formula.Trim();
-        Ensure.That(text.Length is > 0 and <= MaxLength, $"formula must be 1-{MaxLength} characters");
+        Ensure.That(text.Length is > 0 and <= MaxLength, AnalysisErrors.FormulaMustCharacters(MaxLength));
         var parser = new Parser(text.ToUpperInvariant(), seriesCount);
         var root = parser.Expression();
         parser.End();
@@ -80,7 +80,7 @@ public sealed class TrendFormula
             {
                 Next();
                 var inner = Expression();
-                Ensure.That(Peek() == ')', "formula: missing ')'");
+                Ensure.That(Peek() == ')', AnalysisErrors.FormulaMissing);
                 Next();
                 return inner;
             }
@@ -88,7 +88,7 @@ public sealed class TrendFormula
             {
                 Next();
                 var index = c - 'A';
-                Ensure.That(index < seriesCount, $"formula: series {c} does not exist (use A-{(char)('A' + seriesCount - 1)})");
+                Ensure.That(index < seriesCount, AnalysisErrors.FormulaUnknownSeries(c, (char)('A' + seriesCount - 1)));
                 return new SeriesRef(index);
             }
             if (char.IsAsciiDigit(c) || c == '.')
@@ -96,13 +96,13 @@ public sealed class TrendFormula
                 var start = _pos;
                 while (_pos < s.Length && (char.IsAsciiDigit(s[_pos]) || s[_pos] == '.')) _pos++;
                 Ensure.That(double.TryParse(s[start.._pos], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var n),
-                    $"formula: invalid number '{s[start.._pos]}'");
+                    AnalysisErrors.FormulaInvalidNumber(s[start.._pos]));
                 return new Number(n);
             }
-            throw new ValidationException(c == '\0' ? "formula: unexpected end" : $"formula: unexpected '{c}'");
+            throw new ValidationException(c == '\0' ? AnalysisErrors.FormulaUnexpectedEnd : AnalysisErrors.FormulaUnexpected(c));
         }
 
-        public void End() => Ensure.That(Peek() == '\0', $"formula: unexpected '{Peek()}'");
+        public void End() => Ensure.That(Peek() == '\0', AnalysisErrors.FormulaUnexpected(Peek()));
 
         char Peek()
         {

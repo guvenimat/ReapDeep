@@ -27,7 +27,7 @@ public static class CohortSql
 
     public static SqlQuery InsertStatic(long projectId, long cohortId, long version, IReadOnlyList<string> distinctIds)
     {
-        Ensure.That(distinctIds.Count > 0, "No distinct_ids to insert");
+        Ensure.That(distinctIds.Count > 0, QueryErrors.NoDistinctIdsToInsert);
         var b = Builder(projectId, DateTime.UtcNow);
         var (project, cohort, ver) = (b.P(projectId), b.P(cohortId), b.P(version));
         var rows = distinctIds.Select(d => $"({project}, {cohort}, {ver}, {b.P(d)})");
@@ -69,7 +69,7 @@ public static class CohortSql
 
     public static SqlQuery MembershipsOf(long projectId, IReadOnlyList<string> distinctIds)
     {
-        Ensure.That(distinctIds.Count > 0, "No distinct_ids to look up");
+        Ensure.That(distinctIds.Count > 0, QueryErrors.NoDistinctIdsToLookUp);
         var b = Builder(projectId, DateTime.UtcNow);
         var ids = string.Join(", ", distinctIds.Select(d => b.P(d)));
         return b.Build($"SELECT DISTINCT cohort_id, version FROM {Members} WHERE project_id = {b.P(projectId)} AND distinct_id IN ({ids})");

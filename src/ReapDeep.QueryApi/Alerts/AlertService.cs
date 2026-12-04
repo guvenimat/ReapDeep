@@ -10,17 +10,17 @@ using ReapDeep.QueryApi.Insights;
 namespace ReapDeep.QueryApi.Alerts;
 
 public sealed class AlertService(AlertRepository alerts, InsightRepository insights, TrendService trends, FunnelService funnels, RfmService rfm,
-    WebhookSender webhooks, EmailSender email, IConfiguration cfg, ILogger<AlertService> log,
+    WebhookSender webhooks, EmailSender email, AlertOptions options, ILogger<AlertService> log,
     ReapDeep.QueryApi.Notifications.NotificationRepository notifications)
 {
-    readonly IReadOnlyList<TimeSpan> _retryDelays = AlertRules.ParseDelays(cfg["Alerts:RetryDelaysSeconds"]);
+    readonly IReadOnlyList<TimeSpan> _retryDelays = AlertRules.ParseDelays(options.RetryDelaysSeconds);
 
     public const int MaxAlertsPerProject = 50;
 
     public async Task<AlertRow> CreateAsync(ProjectContext project, AlertBody req, CancellationToken ct)
     {
         var (name, insight, metric, condition, threshold, window, target) = await ValidateAsync(project, req, ct);
-        Ensure.That((await alerts.ListAsync(project.ProjectId, ct)).Count < MaxAlertsPerProject, $"A project can have at most {MaxAlertsPerProject} alerts");
+        Ensure.That((await alerts.ListAsync(project.ProjectId, ct)).Count < MaxAlertsPerProject, AlertErrors.TooManyAlerts(MaxAlertsPerProject));
         var secret = "whsec_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24));
         var id = await alerts.CreateAsync(project.ProjectId, name, insight.Id, metric, condition, threshold, window, target, secret, req.Enabled ?? true,
             project.UserId!.Value, ct);
@@ -88,7 +88,7 @@ public sealed class AlertService(AlertRepository alerts, InsightRepository insig
         return new AlertCheckResponse(state, value, previous, text, evt);
     }
 
-    public async Task<(AlertEventRow? Event, string? Error)> RetryAsync(ProjectContext project, long alertId, long eventId, CancellationToken ct)
+    public async Task<(AlertEventRow? Event, ApiError? Error)> RetryAsync(ProjectContext project, long alertId, long eventId, CancellationToken ct)
     {
         if (await alerts.ClaimFailedAsync(project.ProjectId, alertId, eventId, DateTime.UtcNow + AlertJob.Lease, ct) is not { } d)
             return (null, AlertRules.RetryRefusal(await alerts.DeliveryStatusAsync(project.ProjectId, alertId, eventId, ct)));
@@ -106,7 +106,7 @@ public sealed class AlertService(AlertRepository alerts, InsightRepository insig
         WebhookResult result;
         if (channel == AlertChannels.Email)
         {
-            Ensure.That(email.Configured, "Email alerts need an SMTP server (Alerts__Smtp__Host)");
+            Ensure.That(email.Configured, AlertErrors.EmailAlertsNeedSmtpServerAlerts);
             var to = EmailSender.ParseRecipients(req.EmailTo ?? (sameChannel ? alert!.EmailTo?.ToList() : null));
             result = await email.SendAsync(to, body, ct);
         }
@@ -141,21 +141,21 @@ public sealed class AlertService(AlertRepository alerts, InsightRepository insig
     async Task<(double Value, double? Previous)> MeasureAsync(AlertRepository.AlertRecord alert, CancellationToken ct)
     {
         var insight = await insights.GetAsync(alert.ProjectId, alert.InsightId, ct);
-        if (insight is null) throw new InsightGoneException("The insight is missing");
+        if (insight is null) throw new InsightGoneException(AlertErrors.InsightMissing);
         var project = ProjectContext.Create(alert.ProjectId, alert.TimeZone, null, null, log);
         return insight.Kind switch
         {
             "trends" => await MeasureTrendAsync(alert, insight, project, ct),
             "funnels" => await MeasureFunnelAsync(alert, insight, project, ct),
             "rfm" => (await MeasureRfmAsync(alert, insight, project, ct), null),
-            _ => throw new InsightGoneException("The insight is not a trend, funnel or RFM analysis"),
+            _ => throw new InsightGoneException(AlertErrors.InsightTrendFunnelRfmAnalysis),
         };
     }
 
     async Task<(double Value, double? Previous)> MeasureTrendAsync(AlertRepository.AlertRecord alert, InsightRow insight, ProjectContext project,
         CancellationToken ct)
     {
-        var saved = insight.Query.Deserialize(AppJsonContext.Default.TrendRequest) ?? throw new InsightGoneException("The insight has no query");
+        var saved = insight.Query.Deserialize(AppJsonContext.Default.TrendRequest) ?? throw new InsightGoneException(AlertErrors.InsightQuery);
         var now = DateTime.UtcNow;
         var req = saved with
         {
@@ -168,7 +168,7 @@ public sealed class AlertService(AlertRepository alerts, InsightRepository insig
         };
         var results = (await trends.RunAsync(project, req, ct)).Results;
         var visible = results.Any(r => r.Metric == TrendService.FormulaMetric) ? results.Where(r => r.Metric == TrendService.FormulaMetric).ToList() : results;
-        var current = visible.FirstOrDefault(r => r.Compare is null) ?? throw new InsightGoneException("The insight returned no series");
+        var current = visible.FirstOrDefault(r => r.Compare is null) ?? throw new InsightGoneException(AlertErrors.InsightReturnedSeries);
         var prev = visible.FirstOrDefault(r => r.Compare is not null && r.Series == current.Series);
         return (current.Total, prev?.Total);
     }
@@ -202,7 +202,7 @@ public sealed class AlertService(AlertRepository alerts, InsightRepository insig
     static FunnelRequest ParseFunnel(JsonElement query)
     {
         if (!query.TryGetProperty("steps", out var stepsElement) || stepsElement.ValueKind != JsonValueKind.Array)
-            throw new InsightGoneException("The funnel insight has no steps");
+            throw new InsightGoneException(AlertErrors.FunnelInsightSteps);
         var steps = new List<FunnelStep>();
         foreach (var step in stepsElement.EnumerateArray())
         {
@@ -223,7 +223,7 @@ public sealed class AlertService(AlertRepository alerts, InsightRepository insig
                 steps.Add(new FunnelStep(eventName, filters, action));
             }
         }
-        if (steps.Count < 2) throw new InsightGoneException("The funnel insight needs at least two steps");
+        if (steps.Count < 2) throw new InsightGoneException(AlertErrors.FunnelInsightNeedsLeastTwoSteps);
         var window = query.TryGetProperty("window_seconds", out var w) && w.TryGetInt64(out var seconds) ? seconds : (long?)null;
         var queryFilters = query.TryGetProperty("filters", out var qf) && qf.ValueKind == JsonValueKind.Array
             ? JsonSerializer.Deserialize(qf.GetRawText(), AppJsonContext.Default.ListFilter)
@@ -235,11 +235,11 @@ public sealed class AlertService(AlertRepository alerts, InsightRepository insig
 
     async Task<double> MeasureRfmAsync(AlertRepository.AlertRecord alert, InsightRow insight, ProjectContext project, CancellationToken ct)
     {
-        var saved = insight.Query.Deserialize(AppJsonContext.Default.RfmRequest) ?? throw new InsightGoneException("The insight has no query");
+        var saved = insight.Query.Deserialize(AppJsonContext.Default.RfmRequest) ?? throw new InsightGoneException(AlertErrors.InsightQuery);
         var result = await rfm.RunAsync(project, saved with { Explain = false }, ct);
         var parts = (alert.Metric ?? "rfm_persons:champions").Split(':', 2);
         var segment = result.Segments.FirstOrDefault(s => s.Key == parts[1])
-            ?? throw new InsightGoneException($"The RFM report has no segment '{parts[1]}'");
+            ?? throw new InsightGoneException(AlertErrors.RfmReportSegment(parts[1]));
         return parts[0] == "rfm_revenue" ? segment.Revenue : segment.Persons;
     }
 
@@ -247,9 +247,9 @@ public sealed class AlertService(AlertRepository alerts, InsightRepository insig
         ProjectContext project, AlertBody req, CancellationToken ct)
     {
         var name = Ensure.NotBlank(req.Name, "name");
-        Ensure.That(req.InsightId is > 0, "insight_id is required");
+        Ensure.That(req.InsightId is > 0, AlertErrors.InsightIdRequired);
         var insight = await insights.GetAsync(project.ProjectId, req.InsightId!.Value, ct);
-        Ensure.That(insight is not null, $"Unknown insight: {req.InsightId}");
+        Ensure.That(insight is not null, AlertErrors.UnknownInsight(req.InsightId));
         var condition = req.Condition ?? AlertRules.Above;
         var threshold = req.Threshold ?? 0;
         AlertRules.Validate(condition, threshold);
@@ -259,31 +259,31 @@ public sealed class AlertService(AlertRepository alerts, InsightRepository insig
         switch (insight!.Kind)
         {
             case "trends":
-                Ensure.That(string.IsNullOrWhiteSpace(req.Metric) || req.Metric == "trend", "A trend alert watches the trend value");
+                Ensure.That(string.IsNullOrWhiteSpace(req.Metric) || req.Metric == "trend", AlertErrors.TrendAlertWatchesTrendValue);
                 metric = "trend";
                 break;
             case "funnels":
                 Ensure.That(string.IsNullOrWhiteSpace(req.Metric) || req.Metric == "funnel_conversion",
-                    "A funnel alert measures overall conversion");
+                    AlertErrors.FunnelAlertMeasuresOverallConversion);
                 metric = "funnel_conversion";
                 break;
             case "rfm":
                 metric = Ensure.NotBlank(req.Metric, "metric");
                 var parts = metric.Split(':', 2);
                 Ensure.That(parts.Length == 2 && parts[0] is "rfm_persons" or "rfm_revenue",
-                    "metric must be rfm_persons:<segment> or rfm_revenue:<segment>");
-                Ensure.That(RfmSegments.Keys.Contains(parts[1]), $"Unknown RFM segment: {parts[1]}");
-                Ensure.That(condition is AlertRules.Above or AlertRules.Below, "RFM alerts support above and below conditions");
+                    AlertErrors.MetricMustRfmPersonsSegmentRfm);
+                Ensure.That(RfmSegments.Keys.Contains(parts[1]), AlertErrors.UnknownRfmSegment(parts[1]));
+                Ensure.That(condition is AlertRules.Above or AlertRules.Below, AlertErrors.RfmAlertsSupportAboveBelowConditions);
                 window = "day";
                 break;
             default:
-                throw new ValidationException("Alerts watch a saved trend, funnel or RFM insight");
+                throw new ValidationException(AlertErrors.AlertsWatchSavedTrendFunnelRfm);
         }
 
         var channel = Ensure.OneOf(req.Channel ?? AlertChannels.Webhook, "channel", AlertChannels.All);
         if (channel == AlertChannels.Email)
         {
-            Ensure.That(email.Configured, "Email alerts need an SMTP server (Alerts__Smtp__Host)");
+            Ensure.That(email.Configured, AlertErrors.EmailAlertsNeedSmtpServerAlerts);
             return (name, insight, metric, condition, threshold, window, new AlertTarget(channel, null, EmailSender.ParseRecipients(req.EmailTo)));
         }
         var url = WebhookSender.ParseUrl(req.WebhookUrl);
@@ -292,4 +292,4 @@ public sealed class AlertService(AlertRepository alerts, InsightRepository insig
     }
 }
 
-public sealed class InsightGoneException(string message) : Exception(message);
+public sealed class InsightGoneException(ApiError error) : ApiException(error);

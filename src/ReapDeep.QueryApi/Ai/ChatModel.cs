@@ -1,37 +1,12 @@
 using System.Net.Http.Headers;
+using ReapDeep.Analytics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace ReapDeep.QueryApi.Ai;
 
-public sealed record AiOptions(string Provider, string BaseUrl, string Model, string? ApiKey, int DailyCallsPerProject, TimeSpan CacheTtl, int MaxOutputTokens,
-    string? Effort = null)
-{
-    public const string Fake = "fake";
-    public const string OpenAiCompatible = "openai";
-
-    public bool Configured => Provider == Fake || !string.IsNullOrWhiteSpace(ApiKey);
-
-    public string Label => Provider == Fake ? "fake model (tests)" : Model;
-
-    public static AiOptions From(IConfiguration cfg)
-    {
-        var key = cfg["Ai:ApiKey"];
-        var provider = (cfg["Ai:Provider"] ?? (string.IsNullOrWhiteSpace(key) ? "" : OpenAiCompatible)).Trim().ToLowerInvariant();
-        return new AiOptions(
-            provider,
-            (cfg["Ai:BaseUrl"] ?? "https://api.deepseek.com").TrimEnd('/'),
-            cfg["Ai:Model"] ?? "deepseek-flash",
-            key,
-            int.TryParse(cfg["Ai:DailyCallsPerProject"], out var calls) && calls > 0 ? calls : 200,
-            TimeSpan.FromHours(int.TryParse(cfg["Ai:CacheHours"], out var hours) && hours >= 0 ? hours : 24),
-            int.TryParse(cfg["Ai:MaxOutputTokens"], out var tokens) && tokens > 0 ? tokens : 8000,
-            string.IsNullOrWhiteSpace(cfg["Ai:Effort"]) ? null : cfg["Ai:Effort"]!.Trim().ToLowerInvariant());
-    }
-}
-
-public sealed class AiUnavailableException(string message) : Exception(message);
+public sealed class AiUnavailableException(ApiError error) : ApiException(error);
 
 public sealed class AiTransientException(string message, TimeSpan? retryAfter) : Exception(message)
 {
@@ -72,7 +47,7 @@ public sealed class OpenAiCompatibleChatModel(HttpClient http, AiOptions options
             }
             catch (AiTransientException e)
             {
-                throw new AiUnavailableException(e.Message);
+                throw new AiUnavailableException(AiErrors.ProviderUnavailable(e.Message));
             }
         }
     }
@@ -85,13 +60,13 @@ public sealed class OpenAiCompatibleChatModel(HttpClient http, AiOptions options
             ["temperature"] = 0.2,
             ["max_tokens"] = options.MaxOutputTokens,
             ["response_format"] = new JsonObject { ["type"] = "json_object" },
-            ["reasoning_effort"] = options.Effort,
+            ["reasoning_effort"] = options.ReasoningEffort,
             ["messages"] = new JsonArray(
                 new JsonObject { ["role"] = "system", ["content"] = system },
                 new JsonObject { ["role"] = "user", ["content"] = user }),
         };
-        if (options.Effort is null) body.Remove("reasoning_effort");
-        using var req = new HttpRequestMessage(HttpMethod.Post, $"{options.BaseUrl}/chat/completions")
+        if (options.ReasoningEffort is null) body.Remove("reasoning_effort");
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{options.Endpoint}/chat/completions")
         {
             Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
         };
@@ -100,16 +75,16 @@ public sealed class OpenAiCompatibleChatModel(HttpClient http, AiOptions options
         var text = await res.Content.ReadAsStringAsync(ct);
         if (!res.IsSuccessStatusCode)
         {
-            var message = $"The model provider answered {(int)res.StatusCode}";
-            if (IsTransient((int)res.StatusCode)) throw new AiTransientException(message, res.Headers.RetryAfter?.Delta);
-            throw new AiUnavailableException(message);
+            var error = AiErrors.ProviderStatus((int)res.StatusCode);
+            if (IsTransient((int)res.StatusCode)) throw new AiTransientException(error.Message, res.Headers.RetryAfter?.Delta);
+            throw new AiUnavailableException(error);
         }
         using var doc = JsonDocument.Parse(text);
         var choice = doc.RootElement.GetProperty("choices")[0];
         if (choice.TryGetProperty("finish_reason", out var reason) && reason.ValueKind == JsonValueKind.String && reason.GetString() == "length")
-            throw new AiUnavailableException("The model's answer was cut off at the output limit (Ai__MaxOutputTokens); try again or raise the limit");
+            throw new AiUnavailableException(AiErrors.ModelAnswerCutOffOutputLimit);
         return choice.GetProperty("message").GetProperty("content").GetString()
-            ?? throw new AiUnavailableException("The model returned an empty answer");
+            ?? throw new AiUnavailableException(AiErrors.ModelReturnedEmptyAnswer);
     }
 }
 

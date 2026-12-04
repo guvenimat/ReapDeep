@@ -1,9 +1,13 @@
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using ReapDeep.Analytics;
 
 namespace ReapDeep.QueryApi.Infrastructure;
 
-public sealed record ErrorResponse(string Error);
+public sealed record ErrorResponse(string Error, string Code, string? Field = null)
+{
+    public static ErrorResponse From(ApiError error) => new(error.Message, error.Code, error.Field);
+}
 
 public static class ApiResults
 {
@@ -13,18 +17,18 @@ public static class ApiResults
 
     public static IResult Accepted<T>(T value, JsonTypeInfo<T> type) => Results.Json(value, type, statusCode: StatusCodes.Status202Accepted);
 
-    public static IResult Error(int status, string message) =>
-        Results.Json(new ErrorResponse(message), AppJsonContext.Default.ErrorResponse, statusCode: status);
+    public static IResult Error(int status, ApiError error) =>
+        Results.Json(ErrorResponse.From(error), AppJsonContext.Default.ErrorResponse, statusCode: status);
 
-    public static IResult BadRequest(string message) => Error(StatusCodes.Status400BadRequest, message);
+    public static IResult BadRequest(ApiError error) => Error(StatusCodes.Status400BadRequest, error);
 
-    public static IResult Unauthorized(string message) => Error(StatusCodes.Status401Unauthorized, message);
+    public static IResult Unauthorized(ApiError error) => Error(StatusCodes.Status401Unauthorized, error);
 
-    public static IResult Forbidden(string message) => Error(StatusCodes.Status403Forbidden, message);
+    public static IResult Forbidden(ApiError error) => Error(StatusCodes.Status403Forbidden, error);
 
-    public static IResult NotFound(string message) => Error(StatusCodes.Status404NotFound, message);
+    public static IResult NotFound(ApiError error) => Error(StatusCodes.Status404NotFound, error);
 
-    public static IResult Conflict(string message) => Error(StatusCodes.Status409Conflict, message);
+    public static IResult Conflict(ApiError error) => Error(StatusCodes.Status409Conflict, error);
 }
 
 public static class JsonText

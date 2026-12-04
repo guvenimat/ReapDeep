@@ -130,15 +130,14 @@ public class AlertTests
     [InlineData("http://[::1]/hook")]
     public async Task Webhooks_to_private_addresses_are_rejected_by_default(string url)
     {
-        using var sender = new WebhookSender(new ConfigurationBuilder().Build());
+        using var sender = new WebhookSender(new AlertOptions());
         await Assert.ThrowsAsync<ValidationException>(() => sender.CheckDestinationAsync(WebhookSender.ParseUrl(url), CancellationToken.None));
     }
 
     [Fact]
     public async Task Private_webhooks_can_be_allowed_for_local_setups()
     {
-        var cfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Alerts:AllowPrivateWebhooks"] = "true" }).Build();
-        using var sender = new WebhookSender(cfg);
+        using var sender = new WebhookSender(new AlertOptions { AllowPrivateWebhooks = true });
         await sender.CheckDestinationAsync(WebhookSender.ParseUrl("http://127.0.0.1:8080/hook"), CancellationToken.None);
     }
 

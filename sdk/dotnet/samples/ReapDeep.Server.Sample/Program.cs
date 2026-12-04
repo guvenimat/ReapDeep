@@ -1,14 +1,19 @@
+using Microsoft.Extensions.Configuration;
 using ReapDeep.Server;
 
-var serverKey = Environment.GetEnvironmentVariable("REAPDEEP_SERVER_KEY")
-    ?? throw new InvalidOperationException("Set REAPDEEP_SERVER_KEY to a server key (sk_...)");
+var settings = new ConfigurationBuilder()
+    .SetBasePath(AppContext.BaseDirectory)
+    .AddJsonFile("appsettings.json")
+    .AddEnvironmentVariables()
+    .Build()
+    .GetSection("ReapDeep");
 var tag = args.Length > 0 ? args[0] : "sample";
 
 await using var client = new ReapDeepClient(new ReapDeepOptions
 {
-    ServerKey = serverKey,
-    IngestionUrl = Environment.GetEnvironmentVariable("REAPDEEP_INGESTION_URL") ?? "http://localhost:8000",
-    RecommenderUrl = Environment.GetEnvironmentVariable("REAPDEEP_RECOMMENDER_URL") ?? "http://localhost:8002",
+    ServerKey = settings["ServerKey"] is { Length: > 0 } key ? key : throw new InvalidOperationException("Set ReapDeep__ServerKey to a server key (sk_...)"),
+    IngestionUrl = settings["IngestionUrl"]!,
+    RecommenderUrl = settings["RecommenderUrl"]!,
     OnError = e => Console.Error.WriteLine($"reapdeep: {e.Message}"),
 });
 

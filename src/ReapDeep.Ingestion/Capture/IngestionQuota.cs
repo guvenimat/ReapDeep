@@ -4,10 +4,9 @@ using StackExchange.Redis;
 
 namespace ReapDeep.Ingestion.Capture;
 
-public sealed class IngestionQuota(RedisConnection redis, IConfiguration cfg)
+public sealed class IngestionQuota(RedisConnection redis, IngestionOptions options)
 {
     public const int MinimumLimit = 1000;
-    const int DefaultLimit = 2000;
     const string Reserve = """
         local used = tonumber(redis.call('GET', KEYS[1]) or '0')
         local n = tonumber(ARGV[1])
@@ -17,7 +16,7 @@ public sealed class IngestionQuota(RedisConnection redis, IConfiguration cfg)
         return 1
         """;
 
-    readonly int _defaultLimit = cfg.GetValue("Ingestion:EventsPerSecondPerProject", DefaultLimit);
+    readonly int _defaultLimit = options.EventsPerSecondPerProject;
 
     public static string WindowKey(long projectId, DateTime utcNow) =>
         string.Create(CultureInfo.InvariantCulture, $"ingest:{projectId}:{utcNow.Ticks / TimeSpan.TicksPerSecond}");

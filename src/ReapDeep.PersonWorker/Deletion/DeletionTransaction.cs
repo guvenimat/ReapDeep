@@ -8,7 +8,7 @@ public sealed record DeletionRequest(long Id, long ProjectId, string TargetType,
 
 public sealed record DeletionResult(int DistinctIds, int Persons, int StaticCohortMembers);
 
-public sealed class DeletionBatch(NpgsqlConnection conn, NpgsqlTransaction tx, long projectId, IReadOnlyList<DeletionRequest> requests)
+public sealed class DeletionTransaction(NpgsqlConnection conn, NpgsqlTransaction tx, long projectId, IReadOnlyList<DeletionRequest> requests)
 {
     internal sealed record RemovedMappingRecord(Guid PersonId);
 

@@ -25,12 +25,12 @@ public static class QuotaRules
         : new(true, null, 0);
 }
 
-public sealed class QueryQuota(RedisConnection redis, IConfiguration cfg)
+public sealed class QueryQuota(RedisConnection redis, QueryApiOptions options)
 {
     const string Increment = "local c = redis.call('INCR', KEYS[1]) if c == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end return c";
 
-    readonly int _principalLimit = cfg.GetValue("QueryApi:RequestsPerMinutePerPrincipal", 300);
-    readonly int _projectLimit = cfg.GetValue("QueryApi:RequestsPerMinutePerProject", 1200);
+    readonly int _principalLimit = options.RequestsPerMinutePerPrincipal;
+    readonly int _projectLimit = options.RequestsPerMinutePerProject;
     readonly ConcurrentDictionary<string, long> _local = new();
 
     public async Task<QuotaDecision> CheckAsync(ProjectContext project, string principal)
@@ -77,8 +77,8 @@ public sealed class QueryQuotaMiddleware(RequestDelegate next, QueryQuota quota)
         {
             ctx.Response.Headers.RetryAfter = decision.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
             await ApiResults.Error(StatusCodes.Status429TooManyRequests, decision.Scope == "project"
-                ? "This project is over its request quota for this minute"
-                : "Too many requests; slow down and retry after the time in Retry-After").ExecuteAsync(ctx);
+                ? AuthErrors.ProjectQuotaExceeded
+                : AuthErrors.TooManyRequests).ExecuteAsync(ctx);
             return;
         }
         await next(ctx);

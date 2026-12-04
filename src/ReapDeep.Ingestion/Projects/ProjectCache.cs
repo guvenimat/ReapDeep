@@ -1,21 +1,14 @@
 using System.Collections.Frozen;
 using System.Security.Cryptography;
 using System.Text;
-using Dapper;
-using Npgsql;
+using ReapDeep.Ingestion.Infrastructure;
 
 namespace ReapDeep.Ingestion.Projects;
 
 public sealed record ProjectSettings(long Id, bool AnonymizeIp, int? EventsPerSecond);
 
-public sealed class ProjectCache(NpgsqlDataSource db, ILogger<ProjectCache> log) : BackgroundService
+public sealed class ProjectCache(ProjectKeyRepository keys, IngestionOptions options, ILogger<ProjectCache> log) : BackgroundService
 {
-    static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(30);
-    static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(2);
-
-    internal sealed record ProjectKeyRecord(string PublicKey, long Id, bool AnonymizeIp, int? IngestEventsPerSecond);
-    internal sealed record ServerKeyRecord(string KeyHash, long Id, bool AnonymizeIp, int? IngestEventsPerSecond);
-
     volatile FrozenDictionary<string, ProjectSettings>? _projects;
     volatile FrozenDictionary<string, ProjectSettings> _serverKeys = FrozenDictionary<string, ProjectSettings>.Empty;
 
@@ -38,21 +31,15 @@ public sealed class ProjectCache(NpgsqlDataSource db, ILogger<ProjectCache> log)
         {
             try
             {
-                await using var conn = await db.OpenConnectionAsync(ct);
-                var rows = await conn.QueryAsync<ProjectKeyRecord>("SELECT public_key, id, anonymize_ip, ingest_events_per_second FROM projects");
-                var serverKeys = await conn.QueryAsync<ServerKeyRecord>("""
-                    SELECT k.key_hash, p.id, p.anonymize_ip, p.ingest_events_per_second
-                    FROM api_keys k JOIN projects p ON p.id = k.project_id
-                    WHERE k.scope = 'server' AND k.revoked_at IS NULL
-                    """);
+                var (projects, serverKeys) = await keys.LoadAsync(ct);
                 _serverKeys = serverKeys.ToFrozenDictionary(r => r.KeyHash, r => new ProjectSettings(r.Id, r.AnonymizeIp, r.IngestEventsPerSecond));
-                _projects = rows.ToFrozenDictionary(r => r.PublicKey, r => new ProjectSettings(r.Id, r.AnonymizeIp, r.IngestEventsPerSecond));
+                _projects = projects.ToFrozenDictionary(r => r.PublicKey, r => new ProjectSettings(r.Id, r.AnonymizeIp, r.IngestEventsPerSecond));
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 log.LogError(ex, "Failed to load projects");
             }
-            await Task.Delay(IsLoaded ? RefreshInterval : RetryInterval, ct);
+            await Task.Delay(IsLoaded ? options.ProjectRefreshInterval : options.RetryInterval, ct);
         }
     }
 }

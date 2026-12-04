@@ -33,19 +33,19 @@ public static class CohortEndpoints
     static async Task<IResult> Get(long id, ProjectContext project, CohortRepository cohorts, CancellationToken ct) =>
         await cohorts.GetAsync(project.ProjectId, id, ct) is { } c
             ? ApiResults.Ok(c.Row, AppJsonContext.Default.CohortRow)
-            : ApiResults.NotFound("Cohort not found");
+            : ApiResults.NotFound(CohortErrors.CohortNotFound);
 
     static async Task<IResult> Persons(long id, ProjectContext project, CohortService service, string? cursor, int? limit, CancellationToken ct) =>
         await service.PersonsAsync(project, id, cursor, Math.Clamp(limit ?? DefaultPersonsLimit, 1, MaxPersonsLimit), ct) is { } page
             ? ApiResults.Ok(page, AppJsonContext.Default.CohortPersonsResponse)
-            : ApiResults.NotFound("Cohort not found");
+            : ApiResults.NotFound(CohortErrors.CohortNotFound);
 
     static async Task<IResult> PersonCohorts(string personId, ProjectContext project, CohortService service, CancellationToken ct) =>
         ApiResults.Ok(await service.OfPersonAsync(project, personId, ct), AppJsonContext.Default.PersonCohortsResponse);
 
     static async Task<IResult> Usage(long id, ProjectContext project, CohortRepository cohorts, FlagRepository flags, CancellationToken ct) =>
         await cohorts.GetAsync(project.ProjectId, id, ct) is null
-            ? ApiResults.NotFound("Cohort not found")
+            ? ApiResults.NotFound(CohortErrors.CohortNotFound)
             : ApiResults.Ok(new CohortUsageResponse(await cohorts.UsageAsync(project.ProjectId, id, ct),
                 await flags.NamesUsingCohortAsync(project.ProjectId, id, ct)), AppJsonContext.Default.CohortUsageResponse);
 
@@ -56,7 +56,7 @@ public static class CohortEndpoints
     {
         var name = Ensure.NotBlank(req.Name, "name");
         var description = req.Description?.Trim() ?? "";
-        Ensure.That(description.Length <= 1000, "description can be at most 1000 characters");
+        Ensure.That(description.Length <= 1000, CohortErrors.DescriptionCharacters);
         var kind = Ensure.OneOf(req.Kind ?? CohortKinds.Dynamic, "kind", CohortKinds.All);
 
         var (definition, actionNames) = kind == CohortKinds.Dynamic
@@ -69,19 +69,19 @@ public static class CohortEndpoints
 
     static async Task<IResult> Update(long id, CohortBody req, ProjectContext project, CohortRepository cohorts, CohortService service, CancellationToken ct)
     {
-        if (await cohorts.GetAsync(project.ProjectId, id, ct) is not { } existing) return ApiResults.NotFound("Cohort not found");
-        Ensure.That(req.Kind is null || req.Kind == existing.Row.Kind, "kind cannot be changed");
-        Ensure.That(req.Definition is null || existing.Row.Kind == CohortKinds.Dynamic, "A static cohort has no definition; replace its members instead");
+        if (await cohorts.GetAsync(project.ProjectId, id, ct) is not { } existing) return ApiResults.NotFound(CohortErrors.CohortNotFound);
+        Ensure.That(req.Kind is null || req.Kind == existing.Row.Kind, CohortErrors.KindCannotChanged);
+        Ensure.That(req.Definition is null || existing.Row.Kind == CohortKinds.Dynamic, CohortErrors.StaticCohortDefinitionReplaceMembersInstead);
 
         var name = req.Name is null ? null : Ensure.NotBlank(req.Name, "name");
         var description = req.Description?.Trim();
-        Ensure.That(description is null || description.Length <= 1000, "description can be at most 1000 characters");
+        Ensure.That(description is null || description.Length <= 1000, CohortErrors.DescriptionCharacters);
         string? definition = null;
         string[] actionNames = [];
         if (req.Definition is not null) (definition, actionNames) = await DefinitionJsonAsync(project, req.Definition, service, ct);
         return await cohorts.UpdateAsync(project.ProjectId, id, name, description, definition, actionNames, ct) is { } row
             ? ApiResults.Ok(row, AppJsonContext.Default.CohortRow)
-            : ApiResults.NotFound("Cohort not found");
+            : ApiResults.NotFound(CohortErrors.CohortNotFound);
     }
 
     static async Task<IResult> ReplaceMembers(long id, CohortMembersBody req, ProjectContext project, CohortRepository cohorts, CohortService service,
@@ -90,20 +90,20 @@ public static class CohortEndpoints
         var members = await service.StaticMembersAsync(project, req.Members, ct);
         return await cohorts.ReplaceMembersAsync(project.ProjectId, id, members, ct) && await cohorts.GetAsync(project.ProjectId, id, ct) is { } c
             ? ApiResults.Ok(c.Row, AppJsonContext.Default.CohortRow)
-            : ApiResults.NotFound("Static cohort not found");
+            : ApiResults.NotFound(CohortErrors.StaticCohortNotFound);
     }
 
     static async Task<IResult> Recalculate(long id, ProjectContext project, CohortRepository cohorts, CancellationToken ct) =>
         await cohorts.RecalculateAsync(project.ProjectId, id, ct) && await cohorts.GetAsync(project.ProjectId, id, ct) is { } c
             ? ApiResults.Accepted(c.Row, AppJsonContext.Default.CohortRow)
-            : ApiResults.NotFound("Cohort not found");
+            : ApiResults.NotFound(CohortErrors.CohortNotFound);
 
     static async Task<IResult> Delete(long id, ProjectContext project, CohortRepository cohorts, CancellationToken ct)
     {
         var result = await cohorts.DeleteUnlessTargetedAsync(project.ProjectId, id, ct);
-        if (!result.Found) return ApiResults.NotFound("Cohort not found");
+        if (!result.Found) return ApiResults.NotFound(CohortErrors.CohortNotFound);
         if (result.BlockingFlags.Count > 0)
-            return ApiResults.Conflict($"The cohort is used by the feature flag{(result.BlockingFlags.Count > 1 ? "s" : "")} {string.Join(", ", result.BlockingFlags.Select(n => $"'{n}'"))}; remove the cohort condition first");
+            return ApiResults.Conflict(CohortErrors.DeleteBlockedByFlags(result.BlockingFlags));
         return Results.NoContent();
     }
 

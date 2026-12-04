@@ -2,15 +2,15 @@ using Npgsql;
 
 namespace ReapDeep.QueryApi.Auth;
 
-public sealed class BootstrapOwner(AccountRepository accounts, IConfiguration cfg, ILogger<BootstrapOwner> log) : IHostedService
+public sealed class BootstrapOwner(AccountRepository accounts, AuthOptions options, ILogger<BootstrapOwner> log) : IHostedService
 {
     const int MaxAttempts = 30;
     static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(2);
 
     public async Task StartAsync(CancellationToken ct)
     {
-        var email = cfg["Auth:BootstrapEmail"];
-        var password = cfg["Auth:BootstrapPassword"];
+        var email = options.BootstrapEmail;
+        var password = options.BootstrapPassword;
         if (string.IsNullOrWhiteSpace(email) || string.IsNullOrEmpty(password)) return;
         email = SessionService.NormalizeEmail(email);
 

@@ -19,10 +19,10 @@ public sealed class DeadLetterProducer : IDisposable
     readonly string _topic;
     readonly ILogger<DeadLetterProducer> _log;
 
-    public DeadLetterProducer(IConfiguration cfg, KafkaSettings kafka, ILogger<DeadLetterProducer> log)
+    public DeadLetterProducer(KafkaSettings kafka, ILogger<DeadLetterProducer> log)
     {
         _log = log;
-        _topic = cfg["Kafka:DeadLetterTopic"] ?? kafka.Topic(KafkaSettings.DeadLetterTopic);
+        _topic = kafka.Topic(KafkaSettings.DeadLetterTopic);
         _producer = new ProducerBuilder<Null, byte[]>(new ProducerConfig
         {
             Acks = Acks.All,

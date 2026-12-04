@@ -49,7 +49,7 @@ public static class RecommendationSql
         BoughtTogether => Similar(projectId, nowUtc - BoughtTogetherWindow, nowUtc, Similarity.Purchases),
         CoViewedWeighted => Similar(projectId, nowUtc - CoViewedWindow, nowUtc, Similarity.Weighted),
         CoViewedSession => Similar(projectId, nowUtc - CoViewedWindow, nowUtc, Similarity.Session),
-        _ => throw new ValidationException($"Unknown model: '{model}' ({string.Join(" | ", Models)})"),
+        _ => throw new ValidationException(QueryErrors.UnknownModel(model, string.Join(" | ", Models))),
     };
 
     public static SqlQuery PopularItems(long projectId, DateTime fromUtc, DateTime toUtc, int limit)

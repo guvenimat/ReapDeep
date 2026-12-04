@@ -38,13 +38,13 @@ public sealed class StickinessService(StarRocksClient starRocks, CohortService c
 
     async Task<Plan> BuildPlanAsync(ProjectContext project, StickinessRequest req, CancellationToken ct)
     {
-        Ensure.That(!string.IsNullOrWhiteSpace(req.Event) || !string.IsNullOrWhiteSpace(req.Action), "event or action is required");
+        Ensure.That(!string.IsNullOrWhiteSpace(req.Event) || !string.IsNullOrWhiteSpace(req.Action), AnalysisErrors.EventActionRequired);
         var interval = Ensure.OneOf(req.Interval ?? "day", "interval", StickinessSql.Intervals);
         var range = TimeRange.Parse(req.DateFrom, req.DateTo, project.TimeZone, TimeSpan.FromDays(interval == "day" ? 30 : 84));
         var first = LifecycleSql.Index(interval, TimeRange.Truncate(range.FromLocal, interval));
         var last = LifecycleSql.Index(interval, range.ToLocal.AddTicks(-1));
         var total = (int)(last - first + 1);
-        Ensure.That(total is >= 1 and <= MaxPeriods, $"The range must cover 1-{MaxPeriods} {interval}s");
+        Ensure.That(total is >= 1 and <= MaxPeriods, AnalysisErrors.RangeMustCover(MaxPeriods, interval));
 
         var series = (await actions.ApplyAsync(project.ProjectId, [new Series(req.Event ?? "", null, null, req.Action, null)], ct))[0];
         Ensure.NotBlank(series.Event, "event", 200);

@@ -97,7 +97,7 @@ Check "the definitions are never cached by proxies" ($defs.CacheControl -match "
 
 Write-Host "`n4) .NET server SDK (sample app inside the compose network)"
 $sdkCmd = "mkdir /w && cd /src && tar --exclude=bin --exclude=obj -cf - sdk/dotnet | tar -xf - -C /w && cd /w && dotnet run --project sdk/dotnet/samples/ReapDeep.Server.Sample -c Release -- $tag 2>&1 | tail -3"
-$out = docker run --rm --network reapdeep_default -e "REAPDEEP_SERVER_KEY=$sk" -e "REAPDEEP_INGESTION_URL=http://ingestion:8000" -e "REAPDEEP_RECOMMENDER_URL=http://recommender:8002" `
+$out = docker run --rm --network reapdeep_default -e "ReapDeep__ServerKey=$sk" -e "ReapDeep__IngestionUrl=http://ingestion:8000" -e "ReapDeep__RecommenderUrl=http://recommender:8002" `
     -v "${repo}:/src:ro" -v reapdeep-nuget:/root/.nuget/packages mcr.microsoft.com/dotnet/sdk:10.0-noble-aot sh -c $sdkCmd
 $line = @($out | Where-Object { $_ -like '{*' })[-1]
 $result = if ($line) { $line | ConvertFrom-Json } else { $null }

@@ -24,10 +24,19 @@ public static class HostingExtensions
         services.AddSingleton(pg.Build());
 
         services.AddSingleton(KafkaSettings.From(k => cfg[k]));
+        services.AddOptions<IdentityOptions>().BindConfiguration(IdentityOptions.Section).Validated<IdentityOptions, IdentityOptionsValidator>();
+        services.AddOptions<OutboxOptions>().BindConfiguration(OutboxOptions.Section).Validated<OutboxOptions, OutboxOptionsValidator>();
+        services.AddOptions<RoutineLoadOptions>().BindConfiguration(RoutineLoadOptions.Section).Validated<RoutineLoadOptions, RoutineLoadOptionsValidator>();
+        services.AddOptions<StarRocksOptions>().BindConfiguration(StarRocksOptions.Section).Validated<StarRocksOptions, StarRocksOptionsValidator>();
+        services.AddOptions<DeletionOptions>().BindConfiguration(DeletionOptions.Section).Validated<DeletionOptions, DeletionOptionsValidator>();
+        services.AddOptions<ProjectDeletionOptions>().BindConfiguration(ProjectDeletionOptions.Section).Validated<ProjectDeletionOptions, ProjectDeletionOptionsValidator>();
+        services.AddOptions<CohortOptions>().BindConfiguration(CohortOptions.Section).Validated<CohortOptions, CohortOptionsValidator>();
+        services.AddOptions<RecommendationOptions>().BindConfiguration(RecommendationOptions.Section).Validated<RecommendationOptions, RecommendationOptionsValidator>();
         services.AddSingleton<IdentityResolver>();
         services.AddSingleton<DeadLetterProducer>();
         services.AddHostedService<EventConsumer>();
         services.AddHostedService<RoutineLoadWatchdog>();
+        services.AddSingleton<OutboxRepository>();
         services.AddHostedService<OutboxPublisher>();
 
         var starRocks = cfg.GetConnectionString("StarRocks");
@@ -37,35 +46,34 @@ public static class HostingExtensions
             services.AddSingleton<StarRocksDeleter>();
             services.AddSingleton<StarRocksStore>();
         }
-        services.AddSingleton(DeletionOptions.From(cfg));
+        services.AddSingleton<DeletionRepository>();
         services.AddHostedService(sp => new DeletionJob(
-            sp.GetRequiredService<NpgsqlDataSource>(),
+            sp.GetRequiredService<DeletionRepository>(),
             sp.GetService<StarRocksDeleter>(),
             sp.GetRequiredService<DeletionOptions>(),
             sp.GetRequiredService<ILogger<DeletionJob>>()));
 
         services.AddHostedService(sp => new ProjectDeletionJob(
-            sp.GetRequiredService<NpgsqlDataSource>(),
+            sp.GetRequiredService<DeletionRepository>(),
             sp.GetService<StarRocksDeleter>(),
-            cfg,
+            sp.GetRequiredService<ProjectDeletionOptions>(),
             sp.GetRequiredService<ILogger<ProjectDeletionJob>>()));
 
         services.AddSingleton<CohortRepository>();
-        services.AddSingleton(CohortOptions.From(cfg));
         services.AddHostedService(sp => new CohortRefreshJob(
             sp.GetRequiredService<CohortRepository>(),
             sp.GetService<StarRocksStore>(),
             sp.GetRequiredService<CohortOptions>(),
             sp.GetRequiredService<ILogger<CohortRefreshJob>>()));
 
+        services.AddSingleton<FlagCohortRepository>();
         services.AddHostedService(sp => new FlagCohortSyncJob(
-            sp.GetRequiredService<NpgsqlDataSource>(),
+            sp.GetRequiredService<FlagCohortRepository>(),
             sp.GetService<StarRocksStore>(),
-            cfg,
+            sp.GetRequiredService<CohortOptions>(),
             sp.GetRequiredService<ILogger<FlagCohortSyncJob>>()));
 
         services.AddSingleton<RecommendationRepository>();
-        services.AddSingleton(RecommendationOptions.From(cfg));
         services.AddHostedService(sp => new RecommendationRefreshJob(
             sp.GetRequiredService<RecommendationRepository>(),
             sp.GetService<StarRocksStore>(),

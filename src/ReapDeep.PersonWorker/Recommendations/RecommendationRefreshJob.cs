@@ -7,18 +7,10 @@ using ReapDeep.PersonWorker.Infrastructure;
 
 namespace ReapDeep.PersonWorker.Recommendations;
 
-public sealed record RecommendationOptions(TimeSpan PollInterval, TimeSpan RefreshInterval)
-{
-    public static RecommendationOptions From(IConfiguration cfg) => new(
-        cfg.Seconds("Recommendations:PollSeconds", 30),
-        cfg.Seconds("Recommendations:RefreshSeconds", 3_600));
-}
-
 public sealed class RecommendationRefreshJob(RecommendationRepository repository, StarRocksStore? store, RecommendationOptions options,
     ILogger<RecommendationRefreshJob> log) : BackgroundService
 {
     public readonly record struct CandidateRow(string Source, string ItemId, double Score);
-    public const int HistoryBatchSize = 1_000;
 
     public readonly record struct HistoryRow(string Person, string ItemId, int Weight, DateTime At);
     public sealed record HistoryBatch(string[] People, string[] Histories, int Items);
@@ -86,7 +78,7 @@ public sealed class RecommendationRefreshJob(RecommendationRepository repository
         var rows = store.StreamAsync(RecommendationSql.PersonHistory(projectId, runStart),
             r => new HistoryRow(r.GetString(0), r.GetString(1), Convert.ToInt32(r.GetValue(2)), r.GetDateTime(3)), ct);
         long people = 0, items = 0;
-        await foreach (var batch in HistoryBatches(rows, HistoryBatchSize, ct))
+        await foreach (var batch in HistoryBatches(rows, options.HistoryBatchSize, ct))
         {
             await repository.UpsertHistoryAsync(projectId, batch.People, batch.Histories, runStart, ct);
             people += batch.People.Length;

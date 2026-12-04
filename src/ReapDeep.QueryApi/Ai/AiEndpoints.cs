@@ -38,8 +38,8 @@ public static class AiEndpoints
     static async Task<IResult> ExplainExperiment(long id, ProjectContext project, ExperimentRepository experiments, ExperimentService service, AiGateway ai,
         CancellationToken ct)
     {
-        if (await experiments.GetAsync(project.ProjectId, id, ct) is not { } x) return ApiResults.NotFound("Experiment not found");
-        if (x.StartDate is null) return ApiResults.Conflict("Start the experiment before asking for an interpretation; a draft has no results yet");
+        if (await experiments.GetAsync(project.ProjectId, id, ct) is not { } x) return ApiResults.NotFound(AiErrors.ExperimentNotFound);
+        if (x.StartDate is null) return ApiResults.Conflict(AiErrors.StartExperimentBeforeAskingInterpretationDraft);
         var results = await service.RunAsync(project, x, ct);
         var verdict = ExperimentVerdicts.Decide(results, x.Status);
         var data = new JsonObject
@@ -68,7 +68,7 @@ public static class AiEndpoints
         AiGateway ai, CancellationToken ct)
     {
         var kind = Ensure.OneOf(req.Kind, "kind", "trends", "funnels", "retention");
-        Ensure.That(req.Query is { ValueKind: JsonValueKind.Object }, "query must be the analysis request object");
+        Ensure.That(req.Query is { ValueKind: JsonValueKind.Object }, AiErrors.QueryMustAnalysisRequestObject);
         var raw = req.Query!.Value.GetRawText();
         var (result, meaning, from, to) = kind switch
         {
@@ -162,14 +162,14 @@ public static class AiEndpoints
 
         var kind = AiParse.Text(reply.Json, "kind", 20);
         if (kind is not ("trends" or "funnels") || !reply.Json.TryGetProperty("query", out var query) || query.ValueKind != JsonValueKind.Object)
-            return ApiResults.Error(StatusCodes.Status422UnprocessableEntity, "The model could not turn the question into a trend or funnel; try rephrasing it");
+            return ApiResults.Error(StatusCodes.Status422UnprocessableEntity, AiErrors.ModelCouldTurnQuestionIntoTrend);
         var known = events.Concat(meta.Events.Select(e => e.Name)).ToHashSet(StringComparer.Ordinal);
         var unknown = kind == "trends" ? UnknownSeries(query, known, actionNames) : UnknownSteps(query, known, actionNames);
         var eventProps = meta.EventProperties.Select(p => p.Name).Concat(meta.EventColumns).ToHashSet(StringComparer.Ordinal);
         var personProps = meta.PersonProperties.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         unknown.AddRange(UnknownProperties(query, eventProps, personProps));
         if (unknown.Count > 0)
-            return ApiResults.Error(StatusCodes.Status422UnprocessableEntity, $"The model used names this project does not have: {string.Join(", ", unknown.Take(5))}");
+            return ApiResults.Error(StatusCodes.Status422UnprocessableEntity, AiErrors.UnknownNamesInAnswer(string.Join(", ", unknown.Take(5))));
         return ApiResults.Ok(new AiQueryAnswer(kind, query, AiParse.Text(reply.Json, "explanation", 300) ?? "", reply.Model, reply.Cached),
             AppJsonContext.Default.AiQueryAnswer);
     }
@@ -196,7 +196,7 @@ public static class AiEndpoints
             return await GetSchedule(project, schedules, email, ct);
         }
         string[] to = req.EmailTo is { Count: > 0 } list ? EmailSender.ParseRecipients(list) : [];
-        Ensure.That(to.Length == 0 || email.Configured, "E-mail delivery needs an SMTP server (Alerts__Smtp__Host); leave email_to empty to keep notes in the app");
+        Ensure.That(to.Length == 0 || email.Configured, AiErrors.EMailDeliveryNeedsSmtpServer);
         var next = DigestRules.NextRunUtc(frequency, weekday, monthDay, hour, project.TimeZone, DateTime.UtcNow);
         await schedules.SaveScheduleAsync(project.ProjectId, frequency, weekday, monthDay, hour, to, next, ct);
         return await GetSchedule(project, schedules, email, ct);
@@ -210,11 +210,11 @@ public static class AiEndpoints
     {
         try
         {
-            return JsonSerializer.Deserialize(json, type) ?? throw new ValidationException("query is empty");
+            return JsonSerializer.Deserialize(json, type) ?? throw new ValidationException(AiErrors.QueryEmpty);
         }
         catch (JsonException e)
         {
-            throw new ValidationException($"query is not a valid request: {e.Message}");
+            throw new ValidationException(AiErrors.InvalidQuery(e.Message));
         }
     }
 

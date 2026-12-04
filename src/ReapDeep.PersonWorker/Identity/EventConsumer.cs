@@ -6,11 +6,8 @@ using ReapDeep.ServiceDefaults;
 
 namespace ReapDeep.PersonWorker.Identity;
 
-public sealed class EventConsumer(IConfiguration cfg, KafkaSettings kafka, IdentityResolver resolver, DeadLetterProducer deadLetters, ILogger<EventConsumer> log) : BackgroundService
+public sealed class EventConsumer(IdentityOptions options, KafkaSettings kafka, IdentityResolver resolver, DeadLetterProducer deadLetters, ILogger<EventConsumer> log) : BackgroundService
 {
-    const int MaxRetryDelaySeconds = 30;
-    const long LagIntervalMs = 10_000;
-
     protected override Task ExecuteAsync(CancellationToken ct) =>
         Task.Factory.StartNew(() => Run(ct), ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
@@ -18,7 +15,7 @@ public sealed class EventConsumer(IConfiguration cfg, KafkaSettings kafka, Ident
     {
         using var consumer = new ConsumerBuilder<Ignore, byte[]>(new ConsumerConfig
         {
-            GroupId = cfg["Kafka:GroupId"] ?? kafka.ConsumerGroup("person-worker"),
+            GroupId = kafka.ConsumerGroup("person-worker"),
             AutoOffsetReset = AutoOffsetReset.Earliest,
             EnableAutoCommit = true,
             EnableAutoOffsetStore = false,
@@ -26,7 +23,7 @@ public sealed class EventConsumer(IConfiguration cfg, KafkaSettings kafka, Ident
         .SetErrorHandler((_, e) => log.LogWarning("Kafka: {Reason}", e.Reason))
         .Build();
 
-        consumer.Subscribe(cfg["Kafka:EventsTopic"] ?? kafka.Topic(KafkaSettings.EventsTopic));
+        consumer.Subscribe(kafka.Topic(KafkaSettings.EventsTopic));
         var lagDueAt = 0L;
         try
         {
@@ -35,7 +32,7 @@ public sealed class EventConsumer(IConfiguration cfg, KafkaSettings kafka, Ident
                 Heartbeat.Beat();
                 if (Environment.TickCount64 >= lagDueAt)
                 {
-                    lagDueAt = Environment.TickCount64 + LagIntervalMs;
+                    lagDueAt = Environment.TickCount64 + options.LagIntervalMilliseconds;
                     IdentityMetrics.SetConsumerLag(IdentityMetrics.ConsumerLag(consumer));
                 }
                 if (consumer.Consume(TimeSpan.FromSeconds(1)) is not { } result) continue;
@@ -88,7 +85,7 @@ public sealed class EventConsumer(IConfiguration cfg, KafkaSettings kafka, Ident
                         ct.ThrowIfCancellationRequested();
                         throw;
                     case Failure.Retry:
-                        var delay = TimeSpan.FromSeconds(Math.Min(MaxRetryDelaySeconds, Math.Pow(2, attempt)));
+                        var delay = TimeSpan.FromSeconds(Math.Min(options.MaxRetryDelaySeconds, Math.Pow(2, attempt)));
                         log.LogError(ex, "Failed to resolve identity ({Event} {DistinctId}), retrying in {Delay}s", e.Event, e.DistinctId, delay.TotalSeconds);
                         ct.WaitHandle.WaitOne(delay);
                         ct.ThrowIfCancellationRequested();

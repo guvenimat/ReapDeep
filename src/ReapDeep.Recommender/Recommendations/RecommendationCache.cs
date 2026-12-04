@@ -1,21 +1,16 @@
 using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Text.Json;
-using Dapper;
-using Npgsql;
+using ReapDeep.Recommender.Infrastructure;
 
 namespace ReapDeep.Recommender.Recommendations;
 
-public sealed class RecommendationCache(NpgsqlDataSource db, IConfiguration cfg, ILogger<RecommendationCache> log) : BackgroundService
+public sealed class RecommendationCache(CatalogRepository catalog, RecommenderOptions options, ILogger<RecommendationCache> log) : BackgroundService
 {
-    readonly TimeSpan _refreshInterval = TimeSpan.FromSeconds(int.TryParse(cfg["Recommender:RefreshSeconds"], out var s) && s > 0 ? s : 15);
-    static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(2);
+    readonly TimeSpan _refreshInterval = options.RefreshInterval;
+    readonly TimeSpan _retryInterval = options.RetryInterval;
 
-    internal sealed record VersionRecord(long ProjectId, long Items, DateTime? ItemsUpdated, DateTime? Calculated);
-    internal sealed record ItemRecord(string ItemId, string Title, string Category, decimal? Price, string Currency, bool InStock, string Url, string ImageUrl);
-    internal sealed record ListRecord(string Model, string SourceItemId, string RecommendedItems);
-
-    readonly ConcurrentDictionary<long, (VersionRecord Version, CatalogSnapshot Snapshot)> _projects = new();
+    readonly ConcurrentDictionary<long, (CatalogRepository.VersionRecord Version, CatalogSnapshot Snapshot)> _projects = new();
 
     public bool IsLoaded { get; private set; }
 
@@ -34,20 +29,13 @@ public sealed class RecommendationCache(NpgsqlDataSource db, IConfiguration cfg,
             {
                 log.LogError(ex, "Failed to refresh the recommendation cache");
             }
-            await Task.Delay(IsLoaded ? _refreshInterval : RetryInterval, ct);
+            await Task.Delay(IsLoaded ? _refreshInterval : _retryInterval, ct);
         }
     }
 
     async Task RefreshAsync(CancellationToken ct)
     {
-        await using var conn = await db.OpenConnectionAsync(ct);
-        var versions = (await conn.QueryAsync<VersionRecord>("""
-            SELECT p.id AS project_id,
-                   (SELECT count(*) FROM items i WHERE i.project_id = p.id) AS items,
-                   (SELECT max(i.updated_at) FROM items i WHERE i.project_id = p.id) AS items_updated,
-                   (SELECT max(r.calculated_at) FROM recommendation_runs r WHERE r.project_id = p.id) AS calculated
-            FROM projects p
-            """)).AsList();
+        var versions = await catalog.VersionsAsync(ct);
 
         foreach (var v in versions)
         {
@@ -57,23 +45,18 @@ public sealed class RecommendationCache(NpgsqlDataSource db, IConfiguration cfg,
                 _projects[v.ProjectId] = (v, CatalogSnapshot.Empty);
                 continue;
             }
-            var snapshot = await LoadAsync(conn, v.ProjectId);
+            var snapshot = await LoadAsync(v.ProjectId, ct);
             _projects[v.ProjectId] = (v, snapshot);
             log.LogInformation("Project {Project}: loaded {Items} items and their recommendations", v.ProjectId, snapshot.ItemCount);
         }
         foreach (var gone in _projects.Keys.Except(versions.Select(v => v.ProjectId)).ToList()) _projects.TryRemove(gone, out _);
     }
 
-    static async Task<CatalogSnapshot> LoadAsync(NpgsqlConnection conn, long projectId)
+    async Task<CatalogSnapshot> LoadAsync(long projectId, CancellationToken ct)
     {
-        var items = (await conn.QueryAsync<ItemRecord>(
-            "SELECT item_id, title, category, price, currency, in_stock, url, image_url FROM items WHERE project_id = @ProjectId",
-            new { ProjectId = projectId }))
+        var items = (await catalog.ItemsAsync(projectId, ct))
             .ToFrozenDictionary(i => i.ItemId, i => new CatalogItem(i.ItemId, i.Title, i.Category, i.Price, i.Currency, i.InStock, i.Url, i.ImageUrl));
-
-        var lists = (await conn.QueryAsync<ListRecord>(
-            "SELECT model, source_item_id, recommended_items::text AS recommended_items FROM item_recommendations WHERE project_id = @ProjectId",
-            new { ProjectId = projectId })).AsList();
+        var lists = await catalog.ListsAsync(projectId, ct);
 
         var global = lists.Where(l => l.SourceItemId == "").ToFrozenDictionary(l => l.Model, l => Parse(l.RecommendedItems));
         var similar = lists.Where(l => l.SourceItemId != "").GroupBy(l => l.Model)

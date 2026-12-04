@@ -24,8 +24,6 @@ namespace ReapDeep.QueryApi.Infrastructure;
 
 public static class HostingExtensions
 {
-    const int LoginAttemptsPerMinute = 10;
-
     public static WebApplicationBuilder AddQueryApi(this WebApplicationBuilder builder)
     {
         var cfg = builder.Configuration;
@@ -40,16 +38,28 @@ public static class HostingExtensions
         services.AddExceptionHandler<ApiExceptionHandler>();
         services.AddProblemDetails();
 
-        var corsOrigins = List(cfg["QueryApi:CorsOrigins"]);
-        if (corsOrigins.Length > 0)
-            services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(corsOrigins).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
+        services.AddOptions<QueryApiOptions>().BindConfiguration(QueryApiOptions.Section).Validated<QueryApiOptions, QueryApiOptionsValidator>();
+        services.AddOptions<AuthOptions>().BindConfiguration(AuthOptions.Section).Validated<AuthOptions, AuthOptionsValidator>();
+        services.AddOptions<AlertOptions>().BindConfiguration(AlertOptions.Section).Validated<AlertOptions, AlertOptionsValidator>();
+        services.AddOptions<AiOptions>().BindConfiguration(AiOptions.Section).Validated<AiOptions, AiOptionsValidator>();
+        services.AddOptions<PlatformOptions>().BindConfiguration(PlatformOptions.Section);
+        services.AddSingleton(sp => sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<PlatformOptions>>().Value);
+        var settings = cfg.GetSection(QueryApiOptions.Section).Get<QueryApiOptions>() ?? new();
+        var auth = cfg.GetSection(AuthOptions.Section).Get<AuthOptions>() ?? new();
+        var alerts = cfg.GetSection(AlertOptions.Section).Get<AlertOptions>() ?? new();
+        var ai = cfg.GetSection(AiOptions.Section).Get<AiOptions>() ?? new();
 
+        if (settings.Origins.Length > 0)
+            services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(settings.Origins).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
+
+        var forwarded = cfg.GetSection(ForwardedHeadersSettings.Section).Get<ForwardedHeadersSettings>() ?? new();
+        services.AddSingleton(forwarded);
         services.Configure<ForwardedHeadersOptions>(o =>
         {
             o.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
             o.KnownIPNetworks.Clear();
             o.KnownProxies.Clear();
-            foreach (var cidr in List(cfg["ForwardedHeaders:TrustedNetworks"])) o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(cidr));
+            foreach (var cidr in forwarded.Networks) o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(cidr));
         });
 
         services.AddRateLimiter(o =>
@@ -57,10 +67,10 @@ public static class HostingExtensions
             o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             o.AddPolicy(AuthEndpoints.LoginRateLimit, ctx => RateLimitPartition.GetFixedWindowLimiter(
                 ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = LoginAttemptsPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = auth.LoginAttemptsPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
             o.AddPolicy(AuthEndpoints.AccountRateLimit, ctx => RateLimitPartition.GetFixedWindowLimiter(
                 ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = LoginAttemptsPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = auth.LoginAttemptsPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         });
 
         var pg = new NpgsqlSlimDataSourceBuilder(cfg.GetConnectionString("Postgres"));
@@ -68,6 +78,7 @@ public static class HostingExtensions
         services.AddSingleton(pg.Build());
         services.AddSingleton(new MySqlDataSource(cfg.GetConnectionString("StarRocks")!));
         services.AddSingleton<StarRocksClient>();
+        services.AddSingleton<ReapDeep.QueryApi.Health.HealthRepository>();
 
         services.AddSingleton<AccountRepository>();
         services.AddSingleton<RedisConnection>();
@@ -104,9 +115,8 @@ public static class HostingExtensions
         services.AddSingleton<CatalogService>();
         services.AddSingleton<AlertRepository>();
         services.AddSingleton<WebhookSender>();
-        var ai = AiOptions.From(cfg);
-        services.AddSingleton(ai);
-        services.AddSingleton<IChatModel>(_ => ai.Provider == AiOptions.Fake ? new FakeChatModel() : new OpenAiCompatibleChatModel(new HttpClient { Timeout = TimeSpan.FromSeconds(100) }, ai));
+        services.AddSingleton<IChatModel>(sp => ai.Kind == AiOptions.Fake ? new FakeChatModel()
+            : new OpenAiCompatibleChatModel(new HttpClient { Timeout = ai.Timeout + TimeSpan.FromSeconds(10) }, sp.GetRequiredService<AiOptions>()));
         services.AddSingleton<AiGateway>();
         services.AddSingleton<AiAccessRepository>();
         services.AddSingleton<DigestRepository>();
@@ -121,7 +131,7 @@ public static class HostingExtensions
         services.AddSingleton<FlagRepository>();
         services.AddSingleton<ExperimentRepository>();
         services.AddSingleton<ExperimentService>();
-        if (cfg.GetValue("Alerts:RunJob", true))
+        if (alerts.RunJob)
         {
             services.AddHostedService<AlertJob>();
             services.AddHostedService<DigestJob>();
@@ -131,16 +141,13 @@ public static class HostingExtensions
 
     public static WebApplication UseQueryApi(this WebApplication app)
     {
-        if (List(app.Configuration["ForwardedHeaders:TrustedNetworks"]).Length > 0) app.UseForwardedHeaders();
+        if (app.Services.GetRequiredService<ForwardedHeadersSettings>().Networks.Length > 0) app.UseForwardedHeaders();
         app.UseExceptionHandler();
-        if (List(app.Configuration["QueryApi:CorsOrigins"]).Length > 0) app.UseCors();
+        if (app.Services.GetRequiredService<QueryApiOptions>().Origins.Length > 0) app.UseCors();
         app.UseRateLimiter();
         app.UseMiddleware<ProjectAccessMiddleware>();
         app.UseMiddleware<QueryQuotaMiddleware>();
         app.MapQueryApi();
         return app;
     }
-
-    static string[] List(string? value) =>
-        (value ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }

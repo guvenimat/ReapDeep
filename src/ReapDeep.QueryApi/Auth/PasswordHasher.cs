@@ -8,7 +8,6 @@ public static class PasswordHasher
 {
     public const int MinLength = 8;
     public const int MaxLength = 1024;
-    public const string LengthRule = "Password must be 8-1024 characters";
 
     const string Scheme = "pbkdf2-sha256";
     const int Iterations = 600_000;

@@ -1,5 +1,3 @@
-using Dapper;
-using Npgsql;
 using ReapDeep.QueryApi.Infrastructure;
 
 namespace ReapDeep.QueryApi.Health;
@@ -12,13 +10,9 @@ public static class HealthEndpoints
 
     public static void MapHealth(this IEndpointRouteBuilder app) => app.MapGet("/healthz", Check);
 
-    static async Task<IResult> Check(NpgsqlDataSource pg, StarRocksClient starRocks, CancellationToken ct)
+    static async Task<IResult> Check(HealthRepository pg, StarRocksClient starRocks, CancellationToken ct)
     {
-        var postgres = Probe(async () =>
-        {
-            await using var conn = await pg.OpenConnectionAsync(ct);
-            await conn.ExecuteScalarAsync<int>("SELECT 1");
-        });
+        var postgres = Probe(() => pg.PingAsync(ct));
         var starrocks = Probe(() => starRocks.PingAsync(ct));
         var result = new HealthResponse(await postgres, await starrocks);
         return Results.Json(result, AppJsonContext.Default.HealthResponse,

@@ -84,20 +84,20 @@ public class AiTests
     [Fact]
     public void The_provider_defaults_to_openai_compatible_only_with_a_key()
     {
-        static AiOptions Of(params (string, string)[] pairs) =>
-            AiOptions.From(new ConfigurationBuilder().AddInMemoryCollection(pairs.Select(p => KeyValuePair.Create(p.Item1, (string?)p.Item2))).Build());
+        static AiOptions Of(params (string, string?)[] pairs) =>
+            AppSettings.Bind<AiOptions>(AppSettings.Of("ReapDeep.QueryApi", pairs), AiOptions.Section);
 
         Assert.False(Of().Configured);
-        Assert.Equal(AiOptions.OpenAiCompatible, Of(("Ai:ApiKey", "k")).Provider);
+        Assert.Equal(AiOptions.OpenAiCompatible, Of(("Ai:ApiKey", "k")).Kind);
         Assert.True(Of(("Ai:Provider", "fake")).Configured);
         Assert.False(Of(("Ai:Provider", "openai")).Configured);
-        Assert.Equal("https://api.deepseek.com", Of().BaseUrl);
+        Assert.Equal("https://api.deepseek.com", Of(("Ai:BaseUrl", "https://api.deepseek.com/")).Endpoint);
         Assert.Equal("deepseek-flash", Of().Model);
-        Assert.Null(Of().Effort);
-        Assert.Equal("low", Of(("Ai:Effort", " LOW ")).Effort);
+        Assert.Null(Of().ReasoningEffort);
+        Assert.Equal("low", Of(("Ai:Effort", " LOW ")).ReasoningEffort);
         Assert.Equal(8000, Of().MaxOutputTokens);
         Assert.Equal(3000, Of(("Ai:MaxOutputTokens", "3000")).MaxOutputTokens);
-        Assert.Equal(8000, Of(("Ai:MaxOutputTokens", "0")).MaxOutputTokens);
+        Assert.NotEmpty(AppSettings.Failures(new AiOptionsValidator(), Of(("Ai:MaxOutputTokens", "0"))));
     }
 
     [Fact]
@@ -139,15 +139,13 @@ public class AiTests
     [Fact]
     public void Platform_administrators_come_from_configuration_only()
     {
-        var admins = new PlatformAdmins(new ConfigurationBuilder().AddInMemoryCollection([KeyValuePair.Create("Platform:AdminEmails", (string?)" Ops@Example.com ; boss@example.com")]).Build());
+        var admins = new PlatformAdmins(new PlatformOptions { AdminEmails = " Ops@Example.com ; boss@example.com" });
 
         Assert.True(admins.IsAdmin("ops@example.com"));
         Assert.True(admins.IsAdmin("BOSS@example.com "));
         Assert.False(admins.IsAdmin("customer@example.com"));
-        Assert.False(new PlatformAdmins(new ConfigurationBuilder().Build()).IsAdmin("ops@example.com"));
-        var roles = new PlatformAdmins(new ConfigurationBuilder().AddInMemoryCollection([
-            KeyValuePair.Create("Platform:AdminEmails", (string?)"ops@example.com"),
-            KeyValuePair.Create("Platform:ViewerEmails", (string?)"ops@example.com, look@example.com")]).Build());
+        Assert.False(new PlatformAdmins(new PlatformOptions()).IsAdmin("ops@example.com"));
+        var roles = new PlatformAdmins(new PlatformOptions { AdminEmails = "ops@example.com", ViewerEmails = "ops@example.com, look@example.com" });
         Assert.Equal(PlatformAdmins.Admin, roles.RoleOf("OPS@example.com"));
         Assert.Equal(PlatformAdmins.Viewer, roles.RoleOf("look@example.com"));
         Assert.Null(roles.RoleOf("customer@example.com"));
@@ -203,7 +201,7 @@ public class AiTests
     }
 
     const string Ok = """{"choices":[{"finish_reason":"stop","message":{"content":"{\"summary\":\"ok\"}"}}]}""";
-    static readonly AiOptions Options = new("openai", "http://model.test", "m", "key", 10, TimeSpan.Zero, 100);
+    static readonly AiOptions Options = new() { Provider = "openai", BaseUrl = "http://model.test", Model = "m", ApiKey = "key", DailyCallsPerProject = 10, MaxOutputTokens = 100 };
 
     [Fact]
     public async Task Transient_provider_errors_are_retried_and_others_are_not()

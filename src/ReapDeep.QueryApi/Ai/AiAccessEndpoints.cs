@@ -4,13 +4,13 @@ using ReapDeep.QueryApi.Infrastructure;
 
 namespace ReapDeep.QueryApi.Ai;
 
-public sealed class PlatformAdmins(IConfiguration cfg)
+public sealed class PlatformAdmins(PlatformOptions options)
 {
     public const string Admin = "admin";
     public const string Viewer = "viewer";
 
-    readonly HashSet<string> _admins = Emails(cfg["Platform:AdminEmails"]);
-    readonly HashSet<string> _viewers = Emails(cfg["Platform:ViewerEmails"]);
+    readonly HashSet<string> _admins = Emails(options.AdminEmails);
+    readonly HashSet<string> _viewers = Emails(options.ViewerEmails);
 
     static HashSet<string> Emails(string? list) => (list ?? "")
         .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -43,11 +43,11 @@ public static class AiAccessEndpoints
         {
             var ctx = ic.HttpContext;
             if (await ctx.RequestServices.GetRequiredService<SessionService>().GetCurrentAsync(ctx) is not { } me)
-                return ApiResults.Unauthorized("Not signed in");
+                return ApiResults.Unauthorized(AiErrors.NotSignedIn);
             var role = ctx.RequestServices.GetRequiredService<PlatformAdmins>().RoleOf(me.User.Email);
-            if (role is null) return ApiResults.Forbidden("Only the platform team can see customers");
+            if (role is null) return ApiResults.Forbidden(AiErrors.PlatformOnly);
             if (role != PlatformAdmins.Admin && !HttpMethods.IsGet(ctx.Request.Method))
-                return ApiResults.Forbidden("Platform viewers can look but not change customers' settings");
+                return ApiResults.Forbidden(AiErrors.PlatformReadOnly);
             ctx.Items[ActorKey] = me.User.Email;
             return await next(ic);
         });
@@ -59,11 +59,11 @@ public static class AiAccessEndpoints
     static async Task<IResult> Get(ProjectContext project, AiAccessRepository access, AiGateway ai, CancellationToken ct) =>
         await access.ForProjectAsync(project.ProjectId, ct) is { } state
             ? ApiResults.Ok(Response(state, ai), AppJsonContext.Default.AiAccessResponse)
-            : ApiResults.NotFound("Project not found");
+            : ApiResults.NotFound(AiErrors.ProjectNotFound);
 
     static async Task<IResult> SetCustomer(AiAccessBody req, ProjectContext project, AiAccessRepository access, AiGateway ai, CancellationToken ct)
     {
-        if (await access.ForProjectAsync(project.ProjectId, ct) is not { } state) return ApiResults.NotFound("Project not found");
+        if (await access.ForProjectAsync(project.ProjectId, ct) is not { } state) return ApiResults.NotFound(AiErrors.ProjectNotFound);
         var features = req.Features is null ? state.CustomerFeatures : AiFeatures.Validate(req.Features);
         await access.SetCustomerAsync(state.OrganizationId, req.Enabled ?? state.CustomerEnabled, [.. features], ct);
         return await Get(project, access, ai, ct);
@@ -85,7 +85,7 @@ public static class AiAccessEndpoints
     static async Task<IResult> SetPlatform(long id, AiAccessBody req, HttpContext ctx, AiAccessRepository access, AiGateway ai, CancellationToken ct)
     {
         var rows = await access.ListAsync(ct);
-        if (rows.FirstOrDefault(r => r.OrganizationId == id)?.ToState() is not { } current) return ApiResults.NotFound("Organization not found");
+        if (rows.FirstOrDefault(r => r.OrganizationId == id)?.ToState() is not { } current) return ApiResults.NotFound(AiErrors.OrganizationNotFound);
         var features = req.Features is null ? current.PlatformFeatures : AiFeatures.Validate(req.Features);
         var enabled = req.Enabled ?? current.PlatformEnabled;
         await access.SetPlatformAsync(id, enabled, [.. features], ct);

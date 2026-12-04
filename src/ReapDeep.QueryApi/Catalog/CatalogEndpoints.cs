@@ -33,14 +33,14 @@ public static class CatalogEndpoints
     static async Task<IResult> Get(string itemId, ProjectContext project, CatalogRepository catalog, CancellationToken ct) =>
         await catalog.GetAsync(project.ProjectId, itemId, RecommendationsShown, ct) is { } item
             ? ApiResults.Ok(item, AppJsonContext.Default.ItemDetail)
-            : ApiResults.NotFound("Item not found");
+            : ApiResults.NotFound(CatalogErrors.ItemNotFound);
 
     static async Task<IResult> Upsert(ItemsUpsertRequest req, ProjectContext project, CatalogRepository catalog, CancellationToken ct) =>
         ApiResults.Ok(new ItemsUpsertResponse(await catalog.UpsertAsync(project.ProjectId, CatalogService.Validate(req.Items), ct)),
             AppJsonContext.Default.ItemsUpsertResponse);
 
     static async Task<IResult> Delete(string itemId, ProjectContext project, CatalogRepository catalog, CancellationToken ct) =>
-        await catalog.DeleteAsync(project.ProjectId, itemId, ct) ? Results.NoContent() : ApiResults.NotFound("Item not found");
+        await catalog.DeleteAsync(project.ProjectId, itemId, ct) ? Results.NoContent() : ApiResults.NotFound(CatalogErrors.ItemNotFound);
 
     static async Task<IResult> Models(ProjectContext project, CatalogRepository catalog, CancellationToken ct) =>
         ApiResults.Ok(new ModelRunsResponse(await catalog.RunsAsync(project.ProjectId, ct)), AppJsonContext.Default.ModelRunsResponse);

@@ -1,22 +1,20 @@
 using MySqlConnector;
 using ReapDeep.Analytics.Sql;
+using ReapDeep.PersonWorker.Infrastructure;
 
 namespace ReapDeep.PersonWorker.Deletion;
 
-public sealed class StarRocksDeleter(MySqlDataSource db)
+public sealed class StarRocksDeleter(MySqlDataSource db, DeletionOptions deletion, StarRocksOptions starRocks)
 {
-    const int ChunkSize = 500;
-    const int CommandTimeoutSeconds = 600;
-
     public async Task DeleteEventsAsync(long projectId, IEnumerable<string> distinctIds, CancellationToken ct)
     {
-        foreach (var chunk in distinctIds.Order(StringComparer.Ordinal).Chunk(ChunkSize))
+        foreach (var chunk in distinctIds.Order(StringComparer.Ordinal).Chunk(deletion.StarRocksChunkSize))
             await ExecuteAsync(DeletionSql.DeleteEvents(projectId, chunk), ct);
     }
 
     public async Task DeleteCohortMembershipsAsync(long projectId, IEnumerable<string> distinctIds, CancellationToken ct)
     {
-        foreach (var chunk in distinctIds.Order(StringComparer.Ordinal).Chunk(ChunkSize))
+        foreach (var chunk in distinctIds.Order(StringComparer.Ordinal).Chunk(deletion.StarRocksChunkSize))
             await ExecuteAsync(CohortSql.DeleteDistinctIds(projectId, chunk), ct);
     }
 
@@ -35,7 +33,7 @@ public sealed class StarRocksDeleter(MySqlDataSource db)
     async Task ExecuteAsync(SqlQuery query, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
-        await using var cmd = new MySqlCommand(query.Sql, conn) { CommandTimeout = CommandTimeoutSeconds };
+        await using var cmd = new MySqlCommand(query.Sql, conn) { CommandTimeout = starRocks.CommandTimeoutSeconds };
         foreach (var (name, value) in query.Parameters) cmd.Parameters.AddWithValue(name, value);
         await cmd.ExecuteNonQueryAsync(ct);
     }
