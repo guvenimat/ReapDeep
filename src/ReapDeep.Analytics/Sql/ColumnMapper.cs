@@ -22,7 +22,7 @@ public static partial class ColumnMapper
     public static string Validate(string property)
     {
         if (string.IsNullOrEmpty(property) || !KeyPattern().IsMatch(property))
-            throw new ValidationException($"Invalid property name: '{property}'");
+            throw new ValidationException(QueryErrors.InvalidPropertyName(property));
         return property;
     }
 
@@ -39,7 +39,7 @@ public static partial class ColumnMapper
                 if (EventColumns.Contains(column)) return "e." + column;
                 return $"get_json_string(e.properties, {b.P(JsonPath(property))})";
             default:
-                throw new ValidationException($"Invalid scope: '{scope}' (event | person)");
+                throw new ValidationException(QueryErrors.InvalidScopeEventPerson(scope));
         }
     }
 

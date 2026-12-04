@@ -60,7 +60,7 @@ public static partial class FlagRules
     public static string Key(string? key)
     {
         var k = key?.Trim() ?? "";
-        Ensure.That(KeyPattern().IsMatch(k), "key must be 1-100 characters: letters, digits, '-' and '_', starting with a letter or digit");
+        Ensure.That(KeyPattern().IsMatch(k), FlagRuleErrors.InvalidKey);
         return k;
     }
 
@@ -70,36 +70,36 @@ public static partial class FlagRules
     {
         var list = variants ?? [];
         if (list.Count == 0) return [];
-        Ensure.That(list.Count is >= MinVariants and <= MaxVariants, $"A multivariate flag needs {MinVariants}-{MaxVariants} variants");
+        Ensure.That(list.Count is >= MinVariants and <= MaxVariants, FlagRuleErrors.MultivariateFlagNeedsVariants(MinVariants, MaxVariants));
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var result = new List<FlagVariant>(list.Count);
         foreach (var v in list)
         {
             var key = v?.Key?.Trim() ?? "";
-            Ensure.That(VariantPattern().IsMatch(key), "variant key must be 1-50 characters: letters, digits, '-' and '_', starting with a letter or digit");
-            Ensure.That(seen.Add(key), $"Duplicate variant key: '{key}'");
+            Ensure.That(VariantPattern().IsMatch(key), FlagRuleErrors.InvalidVariantKey);
+            Ensure.That(seen.Add(key), FlagRuleErrors.DuplicateVariantKey(key));
             Ensure.InRange(v!.Percentage, 0, 100, $"percentage of variant '{key}'");
             result.Add(new FlagVariant(key, v.Percentage));
         }
         var sum = result.Sum(v => v.Percentage);
-        Ensure.That(sum == 100, $"Variant percentages must add up to 100 (got {sum})");
+        Ensure.That(sum == 100, FlagRuleErrors.VariantPercentagesSum(sum));
         return result;
     }
 
     public static List<FlagCondition> Conditions(List<FlagCondition>? conditions)
     {
         var list = conditions ?? [];
-        Ensure.That(list.Count <= MaxConditions, $"A flag can have at most {MaxConditions} conditions");
+        Ensure.That(list.Count <= MaxConditions, FlagRuleErrors.TooManyConditions(MaxConditions));
         return list.Select(Condition).ToList();
     }
 
     static FlagCondition Condition(FlagCondition? c)
     {
-        Ensure.That(c is not null, "A condition cannot be empty");
+        Ensure.That(c is not null, FlagRuleErrors.ConditionCannotEmpty);
         var op = Ensure.OneOf(c.Op, "op", FlagOps.All);
         if (FlagOps.IsCohort(op))
         {
-            Ensure.That(CohortId(c.Value) is > 0, $"'{op}' requires a cohort id as its value");
+            Ensure.That(CohortId(c.Value) is > 0, FlagRuleErrors.CohortIdRequired(op));
             return new FlagCondition(FlagOps.CohortProperty, op, c.Value!.Value.Clone());
         }
         var property = ColumnMapper.Validate(c.Property?.Trim() ?? "");
@@ -107,16 +107,16 @@ public static partial class FlagRules
 
         var value = c.Value is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } v
             ? v
-            : throw new ValidationException($"Condition on '{property}' requires a value");
+            : throw new ValidationException(FlagRuleErrors.ConditionRequiresValue(property));
         if (FlagOps.IsList(op))
         {
             Ensure.That(value.ValueKind == JsonValueKind.Array && value.GetArrayLength() is > 0 and <= MaxListValues,
-                $"'{op}' on '{property}' requires an array of 1-{MaxListValues} values");
+                FlagRuleErrors.ListValueRequired(op, property, MaxListValues));
             foreach (var item in value.EnumerateArray()) Scalar(item, property);
         }
         else if (FlagOps.IsNumeric(op))
         {
-            Ensure.That(Number(value) is not null, $"'{op}' on '{property}' requires a number");
+            Ensure.That(Number(value) is not null, FlagRuleErrors.NumberRequired(op, property));
         }
         else
         {
@@ -128,8 +128,8 @@ public static partial class FlagRules
     static void Scalar(JsonElement value, string property)
     {
         Ensure.That(value.ValueKind is JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False,
-            $"Values of '{property}' must be strings, numbers or booleans");
-        Ensure.That(Text(value).Length <= MaxValueLength, $"Values of '{property}' can be at most {MaxValueLength} characters");
+            FlagRuleErrors.InvalidValueType(property));
+        Ensure.That(Text(value).Length <= MaxValueLength, FlagRuleErrors.ValueTooLong(property, MaxValueLength));
     }
 
     public static long? CohortId(JsonElement? value) =>

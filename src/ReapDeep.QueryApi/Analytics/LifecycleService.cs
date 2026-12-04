@@ -51,8 +51,8 @@ public sealed class LifecycleService(StarRocksClient starRocks, CohortService co
         var first = LifecycleSql.Index(period, firstLocal);
         var nowLocal = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, project.TimeZone);
         var last = Math.Min(LifecycleSql.Index(period, range.ToLocal.AddTicks(-1)), LifecycleSql.Index(period, nowLocal));
-        Ensure.That(last >= first, "The date range has no completed or current period");
-        Ensure.That(last - first < 400, "At most 400 periods; choose a larger period");
+        Ensure.That(last >= first, AnalysisErrors.DateRangeCompletedCurrentPeriod);
+        Ensure.That(last - first < 400, AnalysisErrors.PeriodsChooseLargerPeriod);
 
         var previous = LifecycleSql.Start(period, first - 1);
         var lookbackStart = firstLocal.AddDays(-lookback);

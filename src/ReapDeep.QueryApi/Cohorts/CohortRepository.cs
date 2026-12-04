@@ -231,7 +231,7 @@ public sealed class CohortRepository(NpgsqlDataSource db)
         var missing = actionNames.Distinct(StringComparer.Ordinal).Where(n => !found.Contains(n)).ToList();
         if (missing.Count == 0) return;
         await tx.RollbackAsync(ct);
-        throw new ValidationException($"Unknown action: '{missing[0]}'");
+        throw new ValidationException(CohortErrors.UnknownAction(missing[0]));
     }
 
     static Task InsertMembersAsync(IDbConnection conn, IDbTransaction tx, long projectId, long id, IReadOnlyList<string> members) =>
@@ -247,6 +247,6 @@ public sealed class CohortRepository(NpgsqlDataSource db)
 }
 
 public sealed class CohortNotReadyException(long id, string name, string status)
-    : Exception(status == "error" ? $"Cohort '{name}' ({id}) failed to calculate" : $"Cohort '{name}' ({id}) is still being calculated");
+    : ApiException(status == "error" ? CohortErrors.CalculationFailed(name, id) : CohortErrors.StillCalculating(name, id));
 
-public sealed class CohortNotFoundException(long id) : Exception($"Cohort {id} not found");
+public sealed class CohortNotFoundException(long id) : ApiException(CohortErrors.UnknownCohortId(id));

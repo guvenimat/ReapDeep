@@ -23,7 +23,7 @@ public static class ProjectEndpoints
 
     static async Task<IResult> Current(ProjectContext project, ProjectRepository projects, AiGateway ai, AiAccessRepository access, CancellationToken ct)
     {
-        if (await projects.GetAsync(project.ProjectId, ct) is not { } detail) return ApiResults.NotFound("Project not found");
+        if (await projects.GetAsync(project.ProjectId, ct) is not { } detail) return ApiResults.NotFound(OrganizationErrors.ProjectNotFound);
         var features = ai.Configured ? (await access.ForProjectAsync(project.ProjectId, ct))?.Effective ?? [] : [];
         return ApiResults.Ok((project.CanManage && project.UserId is not null ? detail : detail with { RecommendationSecret = null })
             with { AiModel = ai.Configured ? ai.ModelLabel : null, AiFeatures = features }, AppJsonContext.Default.ProjectDetail);
@@ -32,7 +32,7 @@ public static class ProjectEndpoints
     static async Task<IResult> UpdateSettings(ProjectSettingsRequest req, ProjectContext project, ProjectRepository projects, AiGateway ai,
         AiAccessRepository access, CancellationToken ct)
     {
-        Ensure.That(req.AnonymizeIp is not null, "anonymize_ip is required");
+        Ensure.That(req.AnonymizeIp is not null, OrganizationErrors.AnonymizeIpRequired);
         await projects.SetAnonymizeIpAsync(project.ProjectId, req.AnonymizeIp!.Value, ct);
         return await Current(project, projects, ai, access, ct);
     }
@@ -47,13 +47,13 @@ public static class ProjectEndpoints
     static async Task<IResult> Delete(DeleteProjectRequest req, ProjectContext project, ProjectRepository projects, SessionService sessions,
         ApiKeyAuthenticator apiKeys, CancellationToken ct)
     {
-        if (await projects.GetAsync(project.ProjectId, ct) is not { } current) return ApiResults.NotFound("Project not found");
-        Ensure.That(string.Equals(req.Confirm?.Trim(), current.Name, StringComparison.Ordinal), "confirm must be the project's name");
+        if (await projects.GetAsync(project.ProjectId, ct) is not { } current) return ApiResults.NotFound(OrganizationErrors.ProjectNotFound);
+        Ensure.That(string.Equals(req.Confirm?.Trim(), current.Name, StringComparison.Ordinal), OrganizationErrors.ConfirmMustProjectName);
         return await projects.DeleteAsync(project.ProjectId, project.UserId!.Value, ct) switch
         {
-            { LastProject: true } => ApiResults.Conflict("The last project of an organization cannot be deleted"),
+            { LastProject: true } => ApiResults.Conflict(OrganizationErrors.LastProjectOrganizationCannotDeleted),
             { Deleted: { } deleted } => await Done(deleted),
-            _ => ApiResults.NotFound("Project not found"),
+            _ => ApiResults.NotFound(OrganizationErrors.ProjectNotFound),
         };
 
         async Task<IResult> Done(ProjectRepository.DeletedProject deleted)
@@ -68,10 +68,10 @@ public static class ProjectEndpoints
     {
         var name = Ensure.NotBlank(req.Name, "name", 100);
         var timezone = req.Timezone?.Trim() is { Length: > 0 } tz ? tz : DefaultTimezone;
-        Ensure.That(TimeZoneInfo.TryFindSystemTimeZoneById(timezone, out _), $"Unknown timezone: {timezone}");
+        Ensure.That(TimeZoneInfo.TryFindSystemTimeZoneById(timezone, out _), OrganizationErrors.UnknownTimezone(timezone));
         var key = PublicKeyPrefix + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
         if (await projects.CreateAsync(project.ProjectId, name, timezone, key, ct) is not { } created)
-            return ApiResults.Conflict($"A project named '{name}' already exists in this organization");
+            return ApiResults.Conflict(OrganizationErrors.ProjectNameTaken(name));
         await sessions.InvalidateUserAsync(project.UserId!.Value);
         return ApiResults.Created(created, AppJsonContext.Default.ProjectDetail);
     }

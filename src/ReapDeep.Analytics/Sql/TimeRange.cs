@@ -13,8 +13,8 @@ public readonly record struct TimeRange(DateTime FromUtc, DateTime ToUtc, DateTi
     {
         var toUtc = to is null ? DateTime.UtcNow : ParseBoundary(to, tz, isEnd: true, "date_to");
         var fromUtc = from is null ? toUtc - defaultSpan : ParseBoundary(from, tz, isEnd: false, "date_from");
-        if (fromUtc >= toUtc) throw new ValidationException("date_from must be before date_to");
-        if (toUtc - fromUtc > TimeSpan.FromDays(MaxDays)) throw new ValidationException($"Date range can be at most {MaxDays} days");
+        if (fromUtc >= toUtc) throw new ValidationException(QueryErrors.DateMustBeforeDate);
+        if (toUtc - fromUtc > TimeSpan.FromDays(MaxDays)) throw new ValidationException(QueryErrors.DateRangeDays(MaxDays));
         return Between(fromUtc, toUtc, tz);
     }
 
@@ -35,7 +35,7 @@ public readonly record struct TimeRange(DateTime FromUtc, DateTime ToUtc, DateTi
             return LocalToUtc(isEnd ? day.AddDays(1) : day, tz);
         if (DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dto))
             return dto.UtcDateTime;
-        throw new ValidationException($"Invalid {name}: '{s}' (expected YYYY-MM-DD or ISO-8601)");
+        throw new ValidationException(QueryErrors.InvalidDate(name, s));
     }
 
     public static DateTime LocalToUtc(DateTime local, TimeZoneInfo tz)
@@ -51,7 +51,7 @@ public readonly record struct TimeRange(DateTime FromUtc, DateTime ToUtc, DateTi
         for (var b = Truncate(FromLocal, interval); b < ToLocal; b = Next(b, interval))
         {
             list.Add(b);
-            if (list.Count > MaxBuckets) throw new ValidationException($"At most {MaxBuckets} time buckets; choose a larger interval");
+            if (list.Count > MaxBuckets) throw new ValidationException(QueryErrors.TimeBucketsChooseLargerInterval(MaxBuckets));
         }
         return list;
     }

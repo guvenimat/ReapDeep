@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using ReapDeep.Analytics;
 using ReapDeep.Analytics.Sql;
 using ReapDeep.Recommender.Flags;
 using ReapDeep.Recommender.Infrastructure;
@@ -7,7 +8,10 @@ using ReapDeep.Recommender.Projects;
 namespace ReapDeep.Recommender.Recommendations;
 
 public sealed record RecommendResponse(string Model, string? ItemId, List<RecommendedItem> Items);
-public sealed record ErrorResponse(string Error);
+public sealed record ErrorResponse(string Error, string Code, string? Field = null)
+{
+    public static ErrorResponse From(ApiError error) => new(error.Message, error.Code, error.Field);
+}
 public sealed record HealthResponse(string Status);
 
 public static class RecommendEndpoint
@@ -30,32 +34,32 @@ public static class RecommendEndpoint
         [FromQuery(Name = "distinct_id")] string? distinctId, long? expires, string? signature,
         [FromQuery(Name = "max_per_category")] int? maxPerCategory, string? fallback, CancellationToken ct)
     {
-        if (!projects.IsLoaded || !cache.IsLoaded) return Error(StatusCodes.Status503ServiceUnavailable, "Starting up, try again shortly");
-        if (string.IsNullOrEmpty(apiKey) || !projects.TryGetProjectId(apiKey, out var projectId)) return Error(StatusCodes.Status401Unauthorized, "Invalid api_key");
+        if (!projects.IsLoaded || !cache.IsLoaded) return Error(StatusCodes.Status503ServiceUnavailable, RecommenderErrors.StartingUpTryAgainShortly);
+        if (string.IsNullOrEmpty(apiKey) || !projects.TryGetProjectId(apiKey, out var projectId)) return Error(StatusCodes.Status401Unauthorized, RecommenderErrors.InvalidApiKey);
 
         var m = model ?? RecommendationSql.Popular;
         if (m != RecommendationSql.ForYou && !RecommendationSql.Models.Contains(m))
-            return Error(StatusCodes.Status400BadRequest, $"model: {string.Join(" | ", RecommendationSql.Models.Append(RecommendationSql.ForYou))}");
+            return Error(StatusCodes.Status400BadRequest, RecommenderErrors.UnknownModel(string.Join(" | ", RecommendationSql.Models.Append(RecommendationSql.ForYou))));
         var needsItem = RecommendationSql.ItemModels.Contains(m);
-        if (needsItem && string.IsNullOrWhiteSpace(itemId)) return Error(StatusCodes.Status400BadRequest, $"item_id is required for {m}");
+        if (needsItem && string.IsNullOrWhiteSpace(itemId)) return Error(StatusCodes.Status400BadRequest, RecommenderErrors.ItemIdRequired(m));
         if (itemId?.Length > MaxIdLength || category?.Length > MaxIdLength || distinctId?.Length > MaxIdLength)
-            return Error(StatusCodes.Status400BadRequest, "item_id, category and distinct_id can be at most 200 characters");
+            return Error(StatusCodes.Status400BadRequest, RecommenderErrors.IdTooLong);
         var n = Math.Clamp(limit ?? DefaultLimit, 1, MaxLimit);
-        if (maxPerCategory is < 1 or > MaxLimit) return Error(StatusCodes.Status400BadRequest, $"max_per_category must be between 1 and {MaxLimit}");
-        if (fallback is not (null or Popular or CatalogSnapshot.Content)) return Error(StatusCodes.Status400BadRequest, $"fallback: {Popular} | {CatalogSnapshot.Content}");
+        if (maxPerCategory is < 1 or > MaxLimit) return Error(StatusCodes.Status400BadRequest, RecommenderErrors.MaxPerCategoryOutOfRange(MaxLimit));
+        if (fallback is not (null or Popular or CatalogSnapshot.Content)) return Error(StatusCodes.Status400BadRequest, RecommenderErrors.UnknownFallback(Popular, CatalogSnapshot.Content));
         var categoryFilter = string.IsNullOrWhiteSpace(category) ? null : category;
 
         if (m == RecommendationSql.ForYou)
         {
             if (string.IsNullOrWhiteSpace(distinctId) || expires is null || string.IsNullOrEmpty(signature))
-                return Error(StatusCodes.Status400BadRequest, "distinct_id, expires and signature are required for for_you");
+                return Error(StatusCodes.Status400BadRequest, RecommenderErrors.DistinctIdExpiresSignatureRequired);
             if (projects.RecommendationSecret(projectId) is not { } secret)
-                return Error(StatusCodes.Status403Forbidden, "Personalized recommendations are not enabled for this project");
+                return Error(StatusCodes.Status403Forbidden, RecommenderErrors.PersonalizedRecommendationsEnabledProject);
             switch (PersonSignature.Verify(secret, distinctId, expires.Value, signature, DateTime.UtcNow))
             {
-                case SignatureCheck.Invalid: return Error(StatusCodes.Status401Unauthorized, "Invalid signature");
-                case SignatureCheck.Expired: return Error(StatusCodes.Status401Unauthorized, "Signature expired");
-                case SignatureCheck.TooLong: return Error(StatusCodes.Status400BadRequest, $"expires can be at most {PersonSignature.MaxLifetime.TotalMinutes:0} minutes ahead");
+                case SignatureCheck.Invalid: return Error(StatusCodes.Status401Unauthorized, RecommenderErrors.InvalidSignature);
+                case SignatureCheck.Expired: return Error(StatusCodes.Status401Unauthorized, RecommenderErrors.SignatureExpired);
+                case SignatureCheck.TooLong: return Error(StatusCodes.Status400BadRequest, RecommenderErrors.ExpiresTooFar(PersonSignature.MaxLifetime.TotalMinutes));
             }
             var history = await histories.GetAsync(projectId, distinctId, ct);
             var personal = cache.Get(projectId).RecommendForPerson(history, categoryFilter, n, DateTime.UtcNow, maxPerCategory);
@@ -69,5 +73,5 @@ public static class RecommendEndpoint
         return Results.Json(new RecommendResponse(m, needsItem ? itemId : null, items), AppJsonContext.Default.RecommendResponse);
     }
 
-    static IResult Error(int status, string message) => Results.Json(new ErrorResponse(message), AppJsonContext.Default.ErrorResponse, statusCode: status);
+    static IResult Error(int status, ApiError error) => Results.Json(ErrorResponse.From(error), AppJsonContext.Default.ErrorResponse, statusCode: status);
 }

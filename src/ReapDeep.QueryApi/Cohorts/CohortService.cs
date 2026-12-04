@@ -39,7 +39,7 @@ public sealed class CohortService(CohortRepository cohorts, PersonRepository per
             Groups = normalized.Groups!.Select(g => g with
             {
                 Conditions = g.Conditions!.Select(c => c.Action is { Length: > 0 } action
-                    ? c with { Events = found.TryGetValue(action, out var events) ? events : throw new ValidationException($"Unknown action: '{action}'") }
+                    ? c with { Events = found.TryGetValue(action, out var events) ? events : throw new ValidationException(CohortErrors.UnknownActionName(action)) }
                     : c).ToList(),
             }).ToList(),
         };
@@ -57,7 +57,7 @@ public sealed class CohortService(CohortRepository cohorts, PersonRepository per
     public async Task<PersonCohortsResponse> OfPersonAsync(ProjectContext project, string key, CancellationToken ct)
     {
         var person = Ensure.NotBlank(key, "person_id");
-        Ensure.That(person.Length <= 200, "person_id can be at most 200 characters");
+        Ensure.That(person.Length <= 200, CohortErrors.PersonIdCharacters);
         var active = await cohorts.ActiveAsync(project.ProjectId, ct);
         if (active.Count == 0) return new PersonCohortsResponse([]);
 
@@ -86,7 +86,7 @@ public sealed class CohortService(CohortRepository cohorts, PersonRepository per
         if (breakdown?.Scope == "cohort")
         {
             var breakdownIds = breakdown.CohortIds ?? [];
-            Ensure.That(breakdownIds.Count is > 0 and <= MaxBreakdownCohorts, $"A cohort breakdown needs 1-{MaxBreakdownCohorts} cohort_ids");
+            Ensure.That(breakdownIds.Count is > 0 and <= MaxBreakdownCohorts, CohortErrors.CohortBreakdownNeedsCohortIds(MaxBreakdownCohorts));
             ids.AddRange(breakdownIds);
         }
         if (ids.Count == 0) return new Dictionary<long, CohortRef>();
@@ -100,8 +100,8 @@ public sealed class CohortService(CohortRepository cohorts, PersonRepository per
     public async Task<List<string>> StaticMembersAsync(ProjectContext project, List<string>? members, CancellationToken ct)
     {
         var ids = (members ?? []).Select(m => m.Trim()).Where(m => m.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
-        Ensure.That(ids.Length is > 0 and <= MaxStaticMembers, $"A static cohort needs 1-{MaxStaticMembers} members");
-        Ensure.That(ids.All(m => m.Length <= 200), "Each member id can be at most 200 characters");
+        Ensure.That(ids.Length is > 0 and <= MaxStaticMembers, CohortErrors.StaticCohortNeedsMembers(MaxStaticMembers));
+        Ensure.That(ids.All(m => m.Length <= 200), CohortErrors.MemberIdCharacters);
         return await cohorts.ResolveDistinctIdsAsync(project.ProjectId, ids, ct);
     }
 }

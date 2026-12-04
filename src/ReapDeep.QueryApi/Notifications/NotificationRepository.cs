@@ -73,7 +73,7 @@ public sealed class NotificationRepository(NpgsqlDataSource db, ILogger<Notifica
 
     public async Task SetPreferenceAsync(long projectId, long userId, string kind, bool enabled, CancellationToken ct)
     {
-        Ensure.That(NotificationKinds.All.Contains(kind), $"Unknown notification kind: {kind}");
+        Ensure.That(NotificationKinds.All.Contains(kind), NotificationErrors.UnknownNotificationKind(kind));
         await using var conn = await db.OpenConnectionAsync(ct);
         if (enabled)
         {

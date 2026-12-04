@@ -16,7 +16,7 @@ public static class AiFeatures
     {
         var list = (features ?? []).Select(f => f?.Trim() ?? "").Distinct(StringComparer.Ordinal).ToList();
         var unknown = list.Where(f => !All.Contains(f)).ToList();
-        Ensure.That(unknown.Count == 0, $"Unknown AI features: {string.Join(", ", unknown)} ({string.Join(" | ", All)})");
+        Ensure.That(unknown.Count == 0, AiErrors.UnknownFeatures(string.Join(", ", unknown), string.Join(" | ", All)));
         return [.. All.Where(list.Contains)];
     }
 }

@@ -35,10 +35,10 @@ public class AlertTestNotificationTests
     }
 
     [Theory]
-    [InlineData(null, AlertRules.EventNotFound)]
-    [InlineData("pending", "This delivery is still being retried automatically")]
-    [InlineData("delivered", "This delivery already succeeded")]
-    [InlineData("none", "This event has no notification to resend")]
-    public void Only_failed_deliveries_can_be_retried_by_hand(string? status, string refusal) =>
-        Assert.Equal(refusal, AlertRules.RetryRefusal(status));
+    [InlineData(null, "alert_event.not_found", "Alert event not found")]
+    [InlineData("pending", "alert.retry_pending", "This delivery is still being retried automatically")]
+    [InlineData("delivered", "alert.already_delivered", "This delivery already succeeded")]
+    [InlineData("none", "alert.nothing_to_resend", "This event has no notification to resend")]
+    public void Only_failed_deliveries_can_be_retried_by_hand(string? status, string code, string message) =>
+        Assert.Equal((code, message), (AlertRules.RetryRefusal(status).Code, AlertRules.RetryRefusal(status).Message));
 }

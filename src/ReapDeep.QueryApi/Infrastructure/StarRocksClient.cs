@@ -47,7 +47,7 @@ public sealed class StarRocksClient(MySqlDataSource db, QueryApiOptions options)
 
     public async Task<ExplainResponse> ExplainAsync(IReadOnlyList<SqlQuery> queries, CancellationToken ct)
     {
-        Ensure.That(_allowExplain, "explain is disabled in this environment");
+        Ensure.That(_allowExplain, ApiErrors.ExplainDisabledEnvironment);
         using var gate = RequestGate();
         var plans = await Task.WhenAll(queries.Select(q =>
             QueryAsync(q with { Sql = "EXPLAIN " + q.Sql }, r => r.GetString(0), gate, ct)));

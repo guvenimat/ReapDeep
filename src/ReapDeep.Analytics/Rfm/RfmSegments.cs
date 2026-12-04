@@ -35,7 +35,7 @@ public static class RfmSegments
 
     public static string Of(int r, int f)
     {
-        Ensure.That(r is >= 1 and <= 5 && f is >= 1 and <= 5, $"RFM scores must be 1-5, got R={r} F={f}");
+        Ensure.That(r is >= 1 and <= 5 && f is >= 1 and <= 5, RfmRuleErrors.ScoreOutOfRange(r, f));
         return r switch
         {
             1 or 2 when f == 5 => CantLose,

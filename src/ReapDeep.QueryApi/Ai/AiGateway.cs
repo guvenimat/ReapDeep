@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using ReapDeep.Analytics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -16,8 +17,8 @@ public static class AiTasks
     public const string Digest = "digest";
 }
 
-public sealed class AiDisabledException(string message) : Exception(message);
-public sealed class AiQuotaException(string message) : Exception(message);
+public sealed class AiDisabledException(ApiError error) : ApiException(error);
+public sealed class AiQuotaException(ApiError error) : ApiException(error);
 
 public sealed record AiReply(JsonElement Json, string Model, bool Cached, DateTime GeneratedAt);
 
@@ -44,12 +45,12 @@ public sealed class AiGateway(IChatModel model, AiOptions options, RedisConnecti
     public async Task<AiReply> AskAsync(ProjectContext project, string feature, string task, string instructions, JsonNode data, string? question,
         CancellationToken ct)
     {
-        if (!options.Configured) throw new AiUnavailableException("No AI provider is configured on the server (Ai__ApiKey)");
-        var state = await access.ForProjectAsync(project.ProjectId, ct) ?? throw new AiDisabledException("Project not found");
+        if (!options.Configured) throw new AiUnavailableException(AiErrors.AiProviderConfiguredServerAiApikey);
+        var state = await access.ForProjectAsync(project.ProjectId, ct) ?? throw new AiDisabledException(AiErrors.ProjectNotFound);
         if (!state.PlatformEnabled || !state.PlatformFeatures.Contains(feature))
-            throw new AiDisabledException("This AI feature is not included for your organization; ask the platform team to turn it on");
+            throw new AiDisabledException(AiErrors.AiFeatureIncludedOrganizationAskPlatform);
         if (!state.CustomerEnabled || !state.CustomerFeatures.Contains(feature))
-            throw new AiDisabledException("This AI feature is turned off for your organization; an owner or admin can turn it on in Settings");
+            throw new AiDisabledException(AiErrors.AiFeatureTurnedOffOrganizationOwner);
 
         var message = new JsonObject { ["task"] = task, ["data"] = Clean(data, 0) };
         if (question is not null) message["question"] = Truncate(question, 500);
@@ -84,12 +85,12 @@ public sealed class AiGateway(IChatModel model, AiOptions options, RedisConnecti
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new AiUnavailableException("The model did not answer in time");
+            throw new AiUnavailableException(AiErrors.ModelDidAnswerTime);
         }
         catch (HttpRequestException ex)
         {
             log.LogWarning(ex, "AI provider request failed");
-            throw new AiUnavailableException("The model provider could not be reached");
+            throw new AiUnavailableException(AiErrors.ModelProviderCouldReached);
         }
 
         JsonElement json;
@@ -102,7 +103,7 @@ public sealed class AiGateway(IChatModel model, AiOptions options, RedisConnecti
         catch (JsonException)
         {
             log.LogWarning("AI provider returned an answer that is not a JSON object for task {Task}", task);
-            throw new AiUnavailableException("The model returned an answer that could not be read; try again");
+            throw new AiUnavailableException(AiErrors.ModelReturnedAnswerCouldReadTry);
         }
 
         var now = DateTime.UtcNow;
@@ -124,7 +125,7 @@ public sealed class AiGateway(IChatModel model, AiOptions options, RedisConnecti
     {
         var calls = await access.CountCallAsync(projectId, ct);
         if (calls > options.DailyCallsPerProject)
-            throw new AiQuotaException($"This project reached its {options.DailyCallsPerProject} AI requests for today; answers already given stay available from the cache");
+            throw new AiQuotaException(AiErrors.ProjectReachedAiRequestsTodayAnswers(options.DailyCallsPerProject));
     }
 
     public static JsonNode? Clean(JsonNode? node, int depth) => node switch

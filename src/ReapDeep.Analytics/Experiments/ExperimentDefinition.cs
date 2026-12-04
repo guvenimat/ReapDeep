@@ -46,22 +46,22 @@ public static class ExperimentRules
     public static List<ExperimentMetric> SecondaryMetrics(IEnumerable<ExperimentMetric>? metrics)
     {
         var list = (metrics ?? []).ToList();
-        Ensure.That(list.Count <= MaxSecondaryMetrics, $"An experiment can have at most {MaxSecondaryMetrics} secondary metrics");
+        Ensure.That(list.Count <= MaxSecondaryMetrics, ExperimentRuleErrors.TooManySecondaryMetrics(MaxSecondaryMetrics));
         return list.Select(m => Metric(m, "secondary metric")).ToList();
     }
 
     public static ExperimentMetric Metric(ExperimentMetric? metric, string field = "metric")
     {
-        Ensure.That(metric is not null, $"{field} is required");
+        Ensure.That(metric is not null, ExperimentRuleErrors.MetricFieldRequired(field));
         var kind = Ensure.OneOf(metric.Kind, $"{field}.kind", MetricKinds.All);
         var window = metric.WindowSeconds;
-        if (window is not null) Ensure.That(window is >= 1 and <= MaxWindowSeconds, $"{field}.window_seconds must be between 1 second and 90 days");
-        var filters = CohortRules.NormalizeEventFilters(metric.Filters, $"{field}.filters must use event properties");
+        if (window is not null) Ensure.That(window is >= 1 and <= MaxWindowSeconds, ExperimentRuleErrors.MetricWindowOutOfRange(field));
+        var filters = CohortRules.NormalizeEventFilters(metric.Filters, ExperimentRuleErrors.MetricFilterScope(field));
         switch (kind)
         {
             case MetricKinds.Funnel:
                 var steps = (metric.Steps ?? []).Select(s => Event(s, $"{field}.steps")).ToList();
-                Ensure.That(steps.Count is >= MinSteps and <= MaxSteps, $"{field}.steps must contain {MinSteps}-{MaxSteps} events");
+                Ensure.That(steps.Count is >= MinSteps and <= MaxSteps, ExperimentRuleErrors.StepsMustContainEvents(field, MinSteps, MaxSteps));
                 return new ExperimentMetric(kind, Steps: steps, WindowSeconds: window ?? DefaultFunnelWindowSeconds, Filters: filters);
             case MetricKinds.Revenue:
                 var property = ColumnMapper.Validate(metric.Property?.Trim() ?? "");
@@ -74,25 +74,25 @@ public static class ExperimentRules
     static string Event(string? name, string field)
     {
         var e = Ensure.NotBlank(name, field, MaxEventLength);
-        Ensure.That(e != Sql.ExperimentSql.ExposureEvent, $"{field} cannot be the exposure event {Sql.ExperimentSql.ExposureEvent}");
+        Ensure.That(e != Sql.ExperimentSql.ExposureEvent, ExperimentRuleErrors.GoalIsExposureEvent(field, Sql.ExperimentSql.ExposureEvent));
         return e;
     }
 
     public static string Control(string? requested, IReadOnlyList<FlagVariant> variants)
     {
-        Ensure.That(variants.Count >= FlagRules.MinVariants, "An experiment needs a flag with at least two variants");
+        Ensure.That(variants.Count >= FlagRules.MinVariants, ExperimentRuleErrors.ExperimentNeedsFlagLeastTwoVariants);
         if (string.IsNullOrWhiteSpace(requested)) return variants[0].Key;
         var key = requested.Trim();
-        Ensure.That(variants.Any(v => v.Key == key), $"control_variant '{key}' is not a variant of the flag ({string.Join(", ", variants.Select(v => v.Key))})");
+        Ensure.That(variants.Any(v => v.Key == key), ExperimentRuleErrors.UnknownControlVariant(key, string.Join(", ", variants.Select(v => v.Key))));
         return key;
     }
 
     public static (DateTime From, DateTime To) Range(DateTime? start, DateTime? end, DateTime now)
     {
-        Ensure.That(start is not null, "The experiment has not started yet");
+        Ensure.That(start is not null, ExperimentRuleErrors.NotStarted);
         var to = end is { } e && e < now ? e : now;
-        Ensure.That(to > start.Value, "The experiment starts in the future; there are no results yet");
-        Ensure.That(to - start.Value <= TimeSpan.FromDays(MaxRangeDays), $"An experiment can be analysed over at most {MaxRangeDays} days");
+        Ensure.That(to > start.Value, ExperimentRuleErrors.StartsInFuture);
+        Ensure.That(to - start.Value <= TimeSpan.FromDays(MaxRangeDays), ExperimentRuleErrors.RangeTooLong(MaxRangeDays));
         return (start.Value, to);
     }
 

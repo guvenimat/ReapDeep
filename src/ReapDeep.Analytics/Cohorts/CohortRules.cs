@@ -19,15 +19,15 @@ public static class CohortRules
     public static CohortDefinition Normalize(CohortDefinition? definition)
     {
         var groups = definition?.Groups ?? [];
-        Ensure.That(groups.Count is > 0 and <= MaxGroups, $"A cohort needs 1-{MaxGroups} groups");
-        Ensure.That(groups.Sum(g => g.Conditions?.Count ?? 0) <= MaxConditions, $"A cohort can have at most {MaxConditions} conditions");
+        Ensure.That(groups.Count is > 0 and <= MaxGroups, CohortRuleErrors.GroupCount(MaxGroups));
+        Ensure.That(groups.Sum(g => g.Conditions?.Count ?? 0) <= MaxConditions, CohortRuleErrors.TooManyConditions(MaxConditions));
 
         return new CohortDefinition(groups.Select(g =>
         {
             var conditions = g.Conditions ?? [];
-            Ensure.That(conditions.Count > 0, "Each group needs at least one condition");
+            Ensure.That(conditions.Count > 0, CohortRuleErrors.GroupNeedsLeastCondition);
             Ensure.That(conditions.Any(c => ConditionTypes.DefinesPopulation(c.Type)),
-                "Each group needs a performed_event, person_property, rfm_segment or funnel condition; not_performed_event alone has no population");
+                CohortRuleErrors.GroupNeedsPerformedEventPersonProperty);
             return new CohortGroup(conditions.Select(NormalizeCondition).ToList());
         }).ToList());
     }
@@ -36,22 +36,22 @@ public static class CohortRules
     {
         Ensure.OneOf(c.Type, "type", ConditionTypes.All);
         Ensure.That(string.IsNullOrWhiteSpace(c.Action) || c.Type is ConditionTypes.Performed or ConditionTypes.NotPerformed,
-            "action is only supported on performed_event and not_performed_event conditions");
+            CohortRuleErrors.ActionNeedsEventCondition);
 
         if (c.Type == ConditionTypes.PersonProperty)
         {
             ColumnMapper.Validate(c.Property ?? "");
-            Ensure.That(!string.IsNullOrEmpty(c.Op), $"Condition on '{c.Property}' requires op");
+            Ensure.That(!string.IsNullOrEmpty(c.Op), CohortRuleErrors.ConditionRequiresOp(c.Property));
             return new CohortCondition(c.Type, Property: c.Property, Op: c.Op, Value: c.Value);
         }
 
         if (c.Type == ConditionTypes.RfmSegment)
         {
             var segments = (c.Segments ?? []).Distinct().ToList();
-            Ensure.That(segments.Count > 0, "An rfm_segment condition needs at least one segment");
+            Ensure.That(segments.Count > 0, CohortRuleErrors.RfmSegmentConditionNeedsLeastSegment);
             foreach (var s in segments) Ensure.OneOf(s, "segments", RfmSegments.Keys);
             var window = c.WithinDays ?? RfmSql.WindowDays[^1];
-            Ensure.That(RfmSql.WindowDays.Contains(window), $"within_days of an rfm_segment condition: {string.Join(" | ", RfmSql.WindowDays)}");
+            Ensure.That(RfmSql.WindowDays.Contains(window), CohortRuleErrors.RfmWindowNotAllowed(string.Join(" | ", RfmSql.WindowDays)));
             return new CohortCondition(c.Type, Event: string.IsNullOrWhiteSpace(c.Event) ? RfmSql.DefaultEvent : Ensure.NotBlank(c.Event, "event"),
                 WithinDays: window, Segments: segments);
         }
@@ -59,20 +59,20 @@ public static class CohortRules
         if (c.Type == ConditionTypes.Funnel)
         {
             var steps = (c.Steps ?? []).Select(s => Ensure.NotBlank(s, "steps")).ToList();
-            Ensure.That(steps.Count is >= 2 and <= MaxFunnelSteps, $"A funnel condition needs 2-{MaxFunnelSteps} steps");
+            Ensure.That(steps.Count is >= 2 and <= MaxFunnelSteps, CohortRuleErrors.FunnelConditionNeedsSteps(MaxFunnelSteps));
             var outcome = Ensure.OneOf(c.Outcome ?? Dropped, "outcome", [Dropped, Converted]);
             var step = c.Step ?? 1;
             Ensure.That(outcome == Dropped ? step >= 1 && step < steps.Count : step >= 2 && step <= steps.Count,
-                outcome == Dropped ? $"step of a dropped funnel condition: 1-{steps.Count - 1}" : $"step of a converted funnel condition: 2-{steps.Count}");
+                outcome == Dropped ? CohortRuleErrors.FunnelStepOutOfRange(Dropped, 1, steps.Count - 1) : CohortRuleErrors.FunnelStepOutOfRange(Converted, 2, steps.Count));
             var window = c.WindowSeconds ?? 86400;
-            Ensure.That(window is >= 60 and <= MaxFunnelWindowSeconds, "window_seconds of a funnel condition must be between 60 seconds and 90 days");
-            Ensure.That(c.WithinDays is >= 1 and <= MaxWithinDays, $"within_days must be between 1 and {MaxWithinDays}");
+            Ensure.That(window is >= 60 and <= MaxFunnelWindowSeconds, CohortRuleErrors.FunnelWindowOutOfRange);
+            Ensure.That(c.WithinDays is >= 1 and <= MaxWithinDays, CohortRuleErrors.WithinDaysMustBetween(MaxWithinDays));
             var stepFilters = c.StepFilters;
             if (stepFilters is not null)
             {
-                Ensure.That(stepFilters.Count == steps.Count, "step_filters must have one entry per step");
+                Ensure.That(stepFilters.Count == steps.Count, CohortRuleErrors.StepFiltersPerStep);
                 stepFilters = stepFilters
-                    .Select(f => NormalizeEventFilters(f, "Filters inside a funnel step must use event properties") ?? [])
+                    .Select(f => NormalizeEventFilters(f, CohortRuleErrors.FunnelStepFilterScope) ?? [])
                     .ToList();
                 if (stepFilters.All(f => f.Count == 0)) stepFilters = null;
             }
@@ -81,24 +81,24 @@ public static class CohortRules
         }
 
         var action = string.IsNullOrWhiteSpace(c.Action) ? null : c.Action.Trim();
-        Ensure.That(action is null || action.Length <= 100, "action can be at most 100 characters");
+        Ensure.That(action is null || action.Length <= 100, CohortRuleErrors.ActionTooLong);
         var eventName = action ?? Ensure.NotBlank(c.Event, "event");
-        Ensure.That(c.WithinDays is >= 1 and <= MaxWithinDays, $"within_days must be between 1 and {MaxWithinDays}");
+        Ensure.That(c.WithinDays is >= 1 and <= MaxWithinDays, CohortRuleErrors.WithinDaysMustBetween(MaxWithinDays));
         if (c.Type == ConditionTypes.NotPerformed)
             return new CohortCondition(c.Type, Event: eventName, WithinDays: c.WithinDays, Action: action, Events: action is null ? null : c.Events);
 
         var countOp = Ensure.OneOf(c.CountOp ?? "gte", "count_op", CountOps);
         var count = Ensure.InRange(c.Count ?? 1, 1, MaxCount, "count");
-        var filters = NormalizeEventFilters(c.Filters, "Filters inside a performed_event condition must use event properties");
+        var filters = NormalizeEventFilters(c.Filters, CohortRuleErrors.PerformedEventFilterScope);
         return new CohortCondition(c.Type, Event: eventName, CountOp: countOp, Count: count, WithinDays: c.WithinDays,
             Filters: filters, Action: action, Events: action is null ? null : c.Events);
     }
 
-    public static List<Filter>? NormalizeEventFilters(IEnumerable<Filter>? filters, string scopeMessage)
+    public static List<Filter>? NormalizeEventFilters(IEnumerable<Filter>? filters, ApiError scopeError)
     {
         var list = (filters ?? []).ToList();
-        Ensure.That(list.Count <= MaxConditionFilters, $"A condition can have at most {MaxConditionFilters} filters");
-        Ensure.That(list.All(f => (f.Scope ?? "event") == "event"), scopeMessage);
+        Ensure.That(list.Count <= MaxConditionFilters, CohortRuleErrors.TooManyConditionFilters(MaxConditionFilters));
+        Ensure.That(list.All(f => (f.Scope ?? "event") == "event"), scopeError);
         return list.Count == 0 ? null : list;
     }
 }

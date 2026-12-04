@@ -7,7 +7,6 @@ public static class AuthEndpoints
 {
     public const string LoginRateLimit = "login";
     public const string AccountRateLimit = "account";
-    public const string InvalidLink = "This link is invalid, already used or expired";
 
     public static void MapAuth(this RouteGroupBuilder group)
     {
@@ -23,39 +22,39 @@ public static class AuthEndpoints
     static IResult ForgotPassword(ForgotPasswordRequest req, AccountMailer mailer)
     {
         var email = SessionService.NormalizeEmail(req.Email ?? "");
-        Ensure.That(email.Length is >= 3 and <= 254 && email.Contains('@'), "A valid email is required");
-        if (!mailer.CanSend) return ApiResults.Error(StatusCodes.Status503ServiceUnavailable, "Password reset by email is not available: no SMTP server is configured");
+        Ensure.That(email.Length is >= 3 and <= 254 && email.Contains('@'), AuthErrors.ValidEmailRequired);
+        if (!mailer.CanSend) return ApiResults.Error(StatusCodes.Status503ServiceUnavailable, AuthErrors.PasswordResetEmailAvailableSmtpServer);
         mailer.QueueReset(email);
         return Results.Accepted();
     }
 
     static async Task<IResult> TokenInfo(AuthTokenRequest req, AuthTokenRepository tokens, CancellationToken ct)
     {
-        if (!AuthTokens.IsWellFormed(req.Token)) return ApiResults.BadRequest(InvalidLink);
+        if (!AuthTokens.IsWellFormed(req.Token)) return ApiResults.BadRequest(AuthErrors.InvalidLink);
         return await tokens.PeekAsync(AuthTokens.Hash(req.Token!), ct) is { } info
             ? ApiResults.Ok(new AuthTokenInfo(info.Email, info.Purpose), AppJsonContext.Default.AuthTokenInfo)
-            : ApiResults.BadRequest(InvalidLink);
+            : ApiResults.BadRequest(AuthErrors.InvalidLink);
     }
 
     static async Task<IResult> ResetPassword(ResetPasswordRequest req, HttpContext ctx, AuthTokenRepository tokens, SessionService sessions)
     {
-        Ensure.That(PasswordHasher.IsValidLength(req.NewPassword), PasswordHasher.LengthRule);
-        if (!AuthTokens.IsWellFormed(req.Token)) return ApiResults.BadRequest(InvalidLink);
+        Ensure.That(PasswordHasher.IsValidLength(req.NewPassword), AuthErrors.PasswordLength);
+        if (!AuthTokens.IsWellFormed(req.Token)) return ApiResults.BadRequest(AuthErrors.InvalidLink);
         if (await tokens.ConsumeAsync(AuthTokens.Hash(req.Token!), PasswordHasher.Hash(req.NewPassword!), ctx.RequestAborted) is not { } userId)
-            return ApiResults.BadRequest(InvalidLink);
+            return ApiResults.BadRequest(AuthErrors.InvalidLink);
         await sessions.InvalidateUserAsync(userId);
         return await sessions.SignInUserAsync(ctx, userId) is { } me
             ? ApiResults.Ok(WithPlatformRole(me, ctx), AppJsonContext.Default.MeResponse)
-            : ApiResults.Unauthorized("Not signed in");
+            : ApiResults.Unauthorized(AuthErrors.NotSignedIn);
     }
 
     static async Task<IResult> Login(LoginRequest req, HttpContext ctx, SessionService sessions)
     {
         if (string.IsNullOrWhiteSpace(req.Email) || string.IsNullOrEmpty(req.Password) || req.Password.Length > PasswordHasher.MaxLength)
-            return ApiResults.BadRequest("email and password are required");
+            return ApiResults.BadRequest(AuthErrors.EmailPasswordRequired);
         return await sessions.SignInAsync(ctx, req.Email, req.Password) is { } me
             ? ApiResults.Ok(WithPlatformRole(me, ctx), AppJsonContext.Default.MeResponse)
-            : ApiResults.Unauthorized("Invalid email or password");
+            : ApiResults.Unauthorized(AuthErrors.InvalidEmailPassword);
     }
 
     static async Task<IResult> Logout(HttpContext ctx, SessionService sessions)
@@ -67,16 +66,16 @@ public static class AuthEndpoints
     static async Task<IResult> Me(HttpContext ctx, SessionService sessions) =>
         await sessions.GetCurrentAsync(ctx) is { } me
             ? ApiResults.Ok(WithPlatformRole(me, ctx), AppJsonContext.Default.MeResponse)
-            : ApiResults.Unauthorized("Not signed in");
+            : ApiResults.Unauthorized(AuthErrors.NotSignedIn);
 
     static async Task<IResult> ChangePassword(PasswordChangeRequest req, HttpContext ctx, SessionService sessions)
     {
-        if (await sessions.GetCurrentAsync(ctx) is not { } me) return ApiResults.Unauthorized("Not signed in");
-        Ensure.That(!string.IsNullOrEmpty(req.CurrentPassword), "current_password is required");
-        Ensure.That(PasswordHasher.IsValidLength(req.NewPassword), PasswordHasher.LengthRule);
+        if (await sessions.GetCurrentAsync(ctx) is not { } me) return ApiResults.Unauthorized(AuthErrors.NotSignedIn);
+        Ensure.That(!string.IsNullOrEmpty(req.CurrentPassword), AuthErrors.CurrentPasswordRequired);
+        Ensure.That(PasswordHasher.IsValidLength(req.NewPassword), AuthErrors.PasswordLength);
         return await sessions.ChangePasswordAsync(ctx, me.User.Id, req.CurrentPassword, req.NewPassword)
             ? Results.NoContent()
-            : ApiResults.BadRequest("Current password is incorrect");
+            : ApiResults.BadRequest(AuthErrors.CurrentPasswordIncorrect);
     }
 
     static MeResponse WithPlatformRole(MeResponse me, HttpContext ctx)

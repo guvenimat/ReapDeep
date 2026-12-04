@@ -49,7 +49,7 @@ public static class NotificationEndpoints
     static async Task<IResult> SetPreference(NotificationPreferenceBody req, ProjectContext project, NotificationRepository notifications, CancellationToken ct)
     {
         await notifications.SetPreferenceAsync(project.ProjectId, project.UserId!.Value, Ensure.NotBlank(req.Kind, "kind"),
-            req.Enabled ?? throw new ValidationException("enabled is required"), ct);
+            req.Enabled ?? throw new ValidationException(NotificationErrors.EnabledRequired), ct);
         return Results.NoContent();
     }
 }

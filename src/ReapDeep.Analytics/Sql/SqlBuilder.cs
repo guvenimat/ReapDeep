@@ -55,7 +55,7 @@ public sealed class SqlBuilder
         if (filters is null) return;
         var list = filters as IReadOnlyCollection<Filter> ?? filters.ToList();
         _filterCount += list.Count;
-        Ensure.That(_filterCount <= MaxFilters, $"At most {MaxFilters} filters per query");
+        Ensure.That(_filterCount <= MaxFilters, QueryErrors.TooManyFilters(MaxFilters));
         foreach (var f in list)
         {
             if (f.Scope == "cohort") InCohort(Cohort(f, cohorts), exclude: f.Op == "not_in", asOf: f.AsOf);
@@ -67,7 +67,7 @@ public sealed class SqlBuilder
     {
         if (asOf is not null)
             Ensure.That(DateOnly.TryParseExact(asOf, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _),
-                "as_of must be a date in yyyy-MM-dd format");
+                QueryErrors.MustDateYyyyMmDdFormat);
         _cohorts.Add((P(cohort.Id), P(cohort.Version), exclude, asOf is null ? null : P(asOf)));
     }
 
@@ -78,13 +78,13 @@ public sealed class SqlBuilder
 
     public static long CohortId(Filter f) => long.TryParse(f.Property, out var id) && id > 0
         ? id
-        : throw new ValidationException($"Cohort filter needs a cohort id as property, got '{f.Property}'");
+        : throw new ValidationException(QueryErrors.CohortFilterNeedsCohortIdProperty(f.Property));
 
     static CohortRef Cohort(Filter f, IReadOnlyDictionary<long, CohortRef>? cohorts)
     {
-        Ensure.That(f.Op is "in" or "not_in", $"Invalid op for a cohort filter: '{f.Op}' (in | not_in)");
+        Ensure.That(f.Op is "in" or "not_in", QueryErrors.InvalidOpCohortFilter(f.Op));
         var id = CohortId(f);
-        return cohorts is not null && cohorts.TryGetValue(id, out var cohort) ? cohort : throw new ValidationException($"Unknown cohort: {id}");
+        return cohorts is not null && cohorts.TryGetValue(id, out var cohort) ? cohort : throw new ValidationException(QueryErrors.UnknownCohort(id));
     }
 
     public string Condition(Filter f)
@@ -99,7 +99,7 @@ public sealed class SqlBuilder
             "in" => $"{expr} IN ({string.Join(", ", List(f).Select(v => P(v)))})",
             "is_set" => $"{expr} IS NOT NULL",
             "is_not_set" => $"{expr} IS NULL",
-            _ => throw new ValidationException($"Invalid op: '{f.Op}' (eq, neq, contains, not_contains, in, is_set, is_not_set)"),
+            _ => throw new ValidationException(QueryErrors.InvalidFilterOp(f.Op)),
         };
     }
 
@@ -131,17 +131,17 @@ public sealed class SqlBuilder
 
     public string PersonWhere() => _personWhere.Count == 0 ? "" : " WHERE " + string.Join(" AND ", _personWhere);
 
-    static string Scalar(Filter f) => f.Value is { } v ? ToText(v) : throw new ValidationException($"Filter on '{f.Property}' requires a value");
+    static string Scalar(Filter f) => f.Value is { } v ? ToText(v) : throw new ValidationException(QueryErrors.FilterRequiresValue(f.Property));
 
     static IEnumerable<string> List(Filter f) => f.Value is { ValueKind: JsonValueKind.Array } arr && arr.GetArrayLength() is > 0 and <= 1000
         ? arr.EnumerateArray().Select(ToText)
-        : throw new ValidationException($"'in' filter on '{f.Property}' requires an array of 1-1000 values");
+        : throw new ValidationException(QueryErrors.FilterRequiresArrayValues(f.Property));
 
     static string ToText(JsonElement v) => v.ValueKind switch
     {
         JsonValueKind.String => v.GetString()!,
         JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False => v.GetRawText(),
-        _ => throw new ValidationException("Filter value must be a string, number or boolean"),
+        _ => throw new ValidationException(QueryErrors.FilterValueMustStringNumberBoolean),
     };
 
     static string EscapeLike(string s) => s.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_");

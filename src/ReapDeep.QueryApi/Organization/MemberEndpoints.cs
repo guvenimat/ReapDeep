@@ -23,22 +23,22 @@ public static class MemberEndpoints
         CancellationToken ct)
     {
         var email = SessionService.NormalizeEmail(req.Email ?? "");
-        Ensure.That(email.Length is >= 3 and <= 254 && email.Contains('@'), "A valid email is required");
+        Ensure.That(email.Length is >= 3 and <= 254 && email.Contains('@'), OrganizationErrors.ValidEmailRequired);
         var role = Ensure.OneOf(req.Role ?? Roles.Member, "role", Roles.All);
         var name = string.IsNullOrWhiteSpace(req.Name) ? email.Split('@')[0] : Ensure.NotBlank(req.Name, "name", 100);
-        if (MembershipRules.CanAdd(project.Role!, role) != MembershipError.None) return ApiResults.Forbidden("Only owners can add owners");
-        if (req.Password is not null) Ensure.That(PasswordHasher.IsValidLength(req.Password), PasswordHasher.LengthRule);
+        if (MembershipRules.CanAdd(project.Role!, role) != MembershipError.None) return ApiResults.Forbidden(OrganizationErrors.OnlyOwnersAddOwners);
+        if (req.Password is not null) Ensure.That(PasswordHasher.IsValidLength(req.Password), AuthErrors.PasswordLength);
 
         var hash = req.Password is null ? null : PasswordHasher.Hash(req.Password);
         var (result, userId) = await members.AddAsync(project.ProjectId, email, name, hash, role, ct);
-        if (result == AddMemberResult.AlreadyMember) return ApiResults.Conflict("This user is already a member");
+        if (result == AddMemberResult.AlreadyMember) return ApiResults.Conflict(OrganizationErrors.UserAlreadyMember);
         await sessions.InvalidateUserAsync(userId);
         var row = (await members.GetAsync(project.ProjectId, userId, ct))!;
         if (!row.Pending) return ApiResults.Created(row, AppJsonContext.Default.MemberRow);
         if (mailer.CanSend)
         {
             if (await mailer.SendInviteAsync(project.ProjectId, project.UserId!.Value, userId, row.Email, ct) is { } error)
-                return ApiResults.Error(StatusCodes.Status502BadGateway, $"The member was added but the invitation email failed ({error}); use the invite link instead");
+                return ApiResults.Error(StatusCodes.Status502BadGateway, OrganizationErrors.MemberAddedButInvitationEmailFailed(error));
             return ApiResults.Created(row, AppJsonContext.Default.MemberRow);
         }
         var link = await mailer.CreateLinkAsync(userId, AuthTokens.Invite, ct);
@@ -47,23 +47,23 @@ public static class MemberEndpoints
 
     static async Task<IResult> Resend(long userId, ProjectContext project, MemberRepository members, AccountMailer mailer, CancellationToken ct)
     {
-        if (await members.GetAsync(project.ProjectId, userId, ct) is not { } row) return ApiResults.NotFound("Member not found");
-        if (!row.Pending) return ApiResults.Conflict("This member has already set a password");
-        if (!mailer.CanSend) return ApiResults.Error(StatusCodes.Status503ServiceUnavailable, "No SMTP server is configured for invitations");
+        if (await members.GetAsync(project.ProjectId, userId, ct) is not { } row) return ApiResults.NotFound(OrganizationErrors.MemberNotFound);
+        if (!row.Pending) return ApiResults.Conflict(OrganizationErrors.MemberAlreadySetPassword);
+        if (!mailer.CanSend) return ApiResults.Error(StatusCodes.Status503ServiceUnavailable, OrganizationErrors.SmtpServerConfiguredInvitations);
         return await mailer.SendInviteAsync(project.ProjectId, project.UserId!.Value, userId, row.Email, ct) is { } error
-            ? ApiResults.Error(StatusCodes.Status502BadGateway, $"The invitation email failed ({error})")
+            ? ApiResults.Error(StatusCodes.Status502BadGateway, OrganizationErrors.InvitationEmailFailed(error))
             : Results.NoContent();
     }
 
     static async Task<IResult> Link(long userId, ProjectContext project, MemberRepository members, AccountMailer mailer, CancellationToken ct)
     {
-        if (userId == project.UserId) return ApiResults.BadRequest("Change your own password in Account instead");
-        if (await members.GetAsync(project.ProjectId, userId, ct) is not { } row) return ApiResults.NotFound("Member not found");
-        if (row.Role == Roles.Owner && project.Role != Roles.Owner) return ApiResults.Forbidden("Only owners can create links for owners");
+        if (userId == project.UserId) return ApiResults.BadRequest(OrganizationErrors.ChangeOwnPasswordAccountInstead);
+        if (await members.GetAsync(project.ProjectId, userId, ct) is not { } row) return ApiResults.NotFound(OrganizationErrors.MemberNotFound);
+        if (row.Role == Roles.Owner && project.Role != Roles.Owner) return ApiResults.Forbidden(OrganizationErrors.OnlyOwnersLinkOwners);
         var purpose = row.Pending ? AuthTokens.Invite : AuthTokens.Reset;
         var link = await mailer.CreateLinkAsync(userId, purpose, ct);
         return link.Link is null
-            ? ApiResults.Error(StatusCodes.Status429TooManyRequests, "Too many links for this member in the last hour; try again later")
+            ? ApiResults.Error(StatusCodes.Status429TooManyRequests, OrganizationErrors.TooManyLinksMemberLastHour)
             : ApiResults.Ok(new MemberLink(purpose, link.Link, link.ExpiresAt), AppJsonContext.Default.MemberLink);
     }
 
@@ -77,7 +77,7 @@ public static class MemberEndpoints
 
     static async Task<IResult> Remove(long userId, ProjectContext project, MemberRepository members, SessionService sessions, CancellationToken ct)
     {
-        if (userId != project.UserId && !project.CanManage) return ApiResults.Forbidden("This action requires the owner or admin role");
+        if (userId != project.UserId && !project.CanManage) return ApiResults.Forbidden(OrganizationErrors.ActionRequiresOwnerAdminRole);
         return await Change(project, members, sessions, userId, null, ct) ?? Results.NoContent();
     }
 
@@ -89,9 +89,9 @@ public static class MemberEndpoints
         return error switch
         {
             MembershipError.None => null,
-            MembershipError.NotFound => ApiResults.NotFound("Member not found"),
-            MembershipError.OwnerOnly => ApiResults.Forbidden("Only owners can change owners"),
-            _ => ApiResults.Conflict("An organization needs at least one owner"),
+            MembershipError.NotFound => ApiResults.NotFound(OrganizationErrors.MemberNotFound),
+            MembershipError.OwnerOnly => ApiResults.Forbidden(OrganizationErrors.OnlyOwnersChangeOwners),
+            _ => ApiResults.Conflict(OrganizationErrors.OrganizationNeedsLeastOwner),
         };
     }
 }

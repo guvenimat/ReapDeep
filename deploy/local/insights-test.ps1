@@ -74,7 +74,8 @@ $act = S POST "/actions" "{`"name`":`"Engaged $tag`",`"description`":`"viewed or
 Check "a member creates an action; repeated events are kept once" ($act.Status -eq 201 -and @($act.Json.events).Count -eq 2)
 Check "the same name again -> 409" ((S POST "/actions" "{`"name`":`"Engaged $tag`",`"events`":[`"x`"]}").Status -eq 409)
 $secondAction = S POST "/actions" "{`"name`":`"Other $tag`",`"events`":[`"view_$tag`",`"buy_$tag`"]}"
-Check "renaming an action to a taken name -> 409" ((S PUT "/actions/$($secondAction.Json.id)" "{`"name`":`"Engaged $tag`",`"events`":[`"buy_$tag`"]}").Status -eq 409)
+$taken = S PUT "/actions/$($secondAction.Json.id)" "{`"name`":`"Engaged $tag`",`"events`":[`"buy_$tag`"]}"
+Check "renaming an action to a taken name -> 409 action.name_taken" ($taken.Status -eq 409 -and $taken.Json.code -eq "action.name_taken" -and $taken.Json.error -match "already exists")
 Check "an action without events -> 400" ((S POST "/actions" "{`"name`":`"Empty $tag`",`"events`":[]}").Status -eq 400)
 Check "a read key lists actions but cannot create them" (@((K GET "/actions").Json.actions | Where-Object { $_.name -eq "Engaged $tag" }).Count -eq 1 -and (K POST "/actions" "{`"name`":`"k`",`"events`":[`"x`"]}").Status -eq 403)
 $at = (K POST "/query/trends" "{`"series`":[{`"action`":`"Engaged $tag`"},{`"action`":`"Engaged $tag`",`"metric`":`"unique_users`"}]}").Json.results

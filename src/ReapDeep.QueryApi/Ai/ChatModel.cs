@@ -1,11 +1,12 @@
 using System.Net.Http.Headers;
+using ReapDeep.Analytics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace ReapDeep.QueryApi.Ai;
 
-public sealed class AiUnavailableException(string message) : Exception(message);
+public sealed class AiUnavailableException(ApiError error) : ApiException(error);
 
 public sealed class AiTransientException(string message, TimeSpan? retryAfter) : Exception(message)
 {
@@ -46,7 +47,7 @@ public sealed class OpenAiCompatibleChatModel(HttpClient http, AiOptions options
             }
             catch (AiTransientException e)
             {
-                throw new AiUnavailableException(e.Message);
+                throw new AiUnavailableException(AiErrors.ProviderUnavailable(e.Message));
             }
         }
     }
@@ -74,16 +75,16 @@ public sealed class OpenAiCompatibleChatModel(HttpClient http, AiOptions options
         var text = await res.Content.ReadAsStringAsync(ct);
         if (!res.IsSuccessStatusCode)
         {
-            var message = $"The model provider answered {(int)res.StatusCode}";
-            if (IsTransient((int)res.StatusCode)) throw new AiTransientException(message, res.Headers.RetryAfter?.Delta);
-            throw new AiUnavailableException(message);
+            var error = AiErrors.ProviderStatus((int)res.StatusCode);
+            if (IsTransient((int)res.StatusCode)) throw new AiTransientException(error.Message, res.Headers.RetryAfter?.Delta);
+            throw new AiUnavailableException(error);
         }
         using var doc = JsonDocument.Parse(text);
         var choice = doc.RootElement.GetProperty("choices")[0];
         if (choice.TryGetProperty("finish_reason", out var reason) && reason.ValueKind == JsonValueKind.String && reason.GetString() == "length")
-            throw new AiUnavailableException("The model's answer was cut off at the output limit (Ai__MaxOutputTokens); try again or raise the limit");
+            throw new AiUnavailableException(AiErrors.ModelAnswerCutOffOutputLimit);
         return choice.GetProperty("message").GetProperty("content").GetString()
-            ?? throw new AiUnavailableException("The model returned an empty answer");
+            ?? throw new AiUnavailableException(AiErrors.ModelReturnedEmptyAnswer);
     }
 }
 

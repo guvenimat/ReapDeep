@@ -176,7 +176,7 @@ public sealed class ActionRepository(NpgsqlDataSource db)
     }
 
     static List<string> Lookup(Dictionary<string, List<string>> found, string name) =>
-        found.TryGetValue(name, out var events) ? events : throw new ValidationException($"Unknown action: '{name}'");
+        found.TryGetValue(name, out var events) ? events : throw new ValidationException(ActionErrors.UnknownAction(name));
 
     public async Task<Dictionary<string, List<string>>> ResolveAsync(long projectId, IEnumerable<string?> names, CancellationToken ct)
     {

@@ -21,9 +21,9 @@ public sealed class EmailSender(AlertOptions options)
     public static string[] ParseRecipients(List<string>? emails)
     {
         var list = (emails ?? []).Select(e => e.Trim()).Where(e => e.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        Ensure.That(list.Length is > 0 and <= MaxRecipients, $"email_to needs 1-{MaxRecipients} addresses");
+        Ensure.That(list.Length is > 0 and <= MaxRecipients, AlertErrors.EmailNeedsAddresses(MaxRecipients));
         foreach (var e in list)
-            Ensure.That(e.Length <= 254 && MailAddress.TryCreate(e, out var a) && a.Address == e, $"Invalid email address: '{e}'");
+            Ensure.That(e.Length <= 254 && MailAddress.TryCreate(e, out var a) && a.Address == e, AlertErrors.InvalidEmailAddress(e));
         return list;
     }
 

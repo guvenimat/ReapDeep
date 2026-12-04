@@ -30,7 +30,7 @@ export function setUnauthorizedHandler(handler: () => void) {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public code?: string, public field?: string) {
     super(message)
   }
 }
@@ -50,12 +50,12 @@ async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', p
   })
   if (res.status === 401 && !path.startsWith('/api/v1/auth/')) onUnauthorized()
   if (!res.ok) {
-    let msg = `HTTP ${res.status}`
+    let body: { error?: string; code?: string; field?: string } = {}
     try {
-      msg = ((await res.json()) as { error?: string }).error ?? msg
+      body = (await res.json()) as typeof body
     } catch {
     }
-    throw new ApiError(res.status, msg)
+    throw new ApiError(res.status, body.error ?? `HTTP ${res.status}`, body.code, body.field)
   }
   if (res.status === 204) return undefined as T
   const text = await res.text()

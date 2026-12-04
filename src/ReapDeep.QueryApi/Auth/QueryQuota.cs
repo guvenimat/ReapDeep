@@ -77,8 +77,8 @@ public sealed class QueryQuotaMiddleware(RequestDelegate next, QueryQuota quota)
         {
             ctx.Response.Headers.RetryAfter = decision.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
             await ApiResults.Error(StatusCodes.Status429TooManyRequests, decision.Scope == "project"
-                ? "This project is over its request quota for this minute"
-                : "Too many requests; slow down and retry after the time in Retry-After").ExecuteAsync(ctx);
+                ? AuthErrors.ProjectQuotaExceeded
+                : AuthErrors.TooManyRequests).ExecuteAsync(ctx);
             return;
         }
         await next(ctx);

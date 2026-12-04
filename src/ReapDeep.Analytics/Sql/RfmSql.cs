@@ -32,7 +32,7 @@ public static class RfmSql
     public static string Members(SqlBuilder b, string project, string purchaseEvent, int windowDays, IReadOnlyList<string> segments, DateTime nowUtc)
     {
         var cells = segments.SelectMany(RfmSegments.Cells).Distinct().Order().ToList();
-        Ensure.That(cells.Count > 0, "An RFM condition needs at least one segment");
+        Ensure.That(cells.Count > 0, QueryErrors.RfmConditionNeedsLeastSegment);
         return $"SELECT s.person FROM ({AllCustomers(b, project, purchaseEvent, null, windowDays, nowUtc)}) s WHERE s.r * 10 + s.fs IN ({string.Join(", ", cells)})";
     }
 

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ReapDeep.Analytics;
 using Microsoft.AspNetCore.Mvc;
 using ReapDeep.Analytics.Flags;
 using ReapDeep.Recommender.Infrastructure;
@@ -27,12 +28,12 @@ public static class FlagsEndpoint
 
     static IResult Definitions(HttpContext ctx, ProjectCache projects, FlagCache flags)
     {
-        if (!projects.IsLoaded || !flags.IsLoaded) return Error(StatusCodes.Status503ServiceUnavailable, "Starting up, try again shortly");
+        if (!projects.IsLoaded || !flags.IsLoaded) return Error(StatusCodes.Status503ServiceUnavailable, RecommenderErrors.StartingUpTryAgainShortly);
         if (ctx.Request.Headers.Origin.Count > 0)
-            return Error(StatusCodes.Status403Forbidden, "Server keys must stay on the server; this request came from a browser");
+            return Error(StatusCodes.Status403Forbidden, RecommenderErrors.ServerKeysMustStayServerRequest);
         var header = ctx.Request.Headers.Authorization.ToString();
         if (!header.StartsWith(BearerPrefix, StringComparison.OrdinalIgnoreCase) || !projects.TryGetProjectIdBySecret(header[BearerPrefix.Length..].Trim(), out var projectId))
-            return Error(StatusCodes.Status401Unauthorized, "A server key is required: Authorization: Bearer sk_...");
+            return Error(StatusCodes.Status401Unauthorized, RecommenderErrors.ServerKeyRequiredAuthorizationBearerSk);
         ctx.Response.Headers.CacheControl = "private, no-store";
         return Results.Json(new FlagDefinitionsResponse([.. flags.Definitions(projectId)]), AppJsonContext.Default.FlagDefinitionsResponse);
     }
@@ -40,12 +41,12 @@ public static class FlagsEndpoint
     static IResult Flags(HttpContext ctx, ProjectCache projects, FlagCache flags, [FromQuery(Name = "api_key")] string? apiKey, string? identity,
         string? properties)
     {
-        if (!projects.IsLoaded || !flags.IsLoaded) return Error(StatusCodes.Status503ServiceUnavailable, "Starting up, try again shortly");
-        if (string.IsNullOrEmpty(apiKey) || !projects.TryGetProjectId(apiKey, out var projectId)) return Error(StatusCodes.Status401Unauthorized, "Invalid api_key");
+        if (!projects.IsLoaded || !flags.IsLoaded) return Error(StatusCodes.Status503ServiceUnavailable, RecommenderErrors.StartingUpTryAgainShortly);
+        if (string.IsNullOrEmpty(apiKey) || !projects.TryGetProjectId(apiKey, out var projectId)) return Error(StatusCodes.Status401Unauthorized, RecommenderErrors.InvalidApiKey);
         if (string.IsNullOrWhiteSpace(identity) || identity.Length > MaxIdentityLength)
-            return Error(StatusCodes.Status400BadRequest, $"identity is required (at most {MaxIdentityLength} characters)");
+            return Error(StatusCodes.Status400BadRequest, RecommenderErrors.IdentityRequired(MaxIdentityLength));
         if (ParseProperties(properties) is not { } props)
-            return Error(StatusCodes.Status400BadRequest, $"properties must be a JSON object of at most {MaxPropertiesLength} characters with at most {MaxProperties} string, number or boolean values; other values are ignored");
+            return Error(StatusCodes.Status400BadRequest, RecommenderErrors.InvalidProperties(MaxPropertiesLength, MaxProperties));
 
         ctx.Response.Headers.CacheControl = "private, no-store";
         return Results.Json(new FlagsResponse(Evaluate(flags.Get(projectId), identity, props, flags.Cohorts)), AppJsonContext.Default.FlagsResponse);
@@ -85,5 +86,5 @@ public static class FlagsEndpoint
         }
     }
 
-    static IResult Error(int status, string message) => Results.Json(new ErrorResponse(message), AppJsonContext.Default.ErrorResponse, statusCode: status);
+    static IResult Error(int status, ApiError error) => Results.Json(ErrorResponse.From(error), AppJsonContext.Default.ErrorResponse, statusCode: status);
 }
