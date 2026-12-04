@@ -73,6 +73,8 @@ Write-Host "`n2c) Actions"
 $act = S POST "/actions" "{`"name`":`"Engaged $tag`",`"description`":`"viewed or bought`",`"events`":[`"view_$tag`",`"buy_$tag`",`"view_$tag`"]}"
 Check "a member creates an action; repeated events are kept once" ($act.Status -eq 201 -and @($act.Json.events).Count -eq 2)
 Check "the same name again -> 409" ((S POST "/actions" "{`"name`":`"Engaged $tag`",`"events`":[`"x`"]}").Status -eq 409)
+$secondAction = S POST "/actions" "{`"name`":`"Other $tag`",`"events`":[`"view_$tag`",`"buy_$tag`"]}"
+Check "renaming an action to a taken name -> 409" ((S PUT "/actions/$($secondAction.Json.id)" "{`"name`":`"Engaged $tag`",`"events`":[`"buy_$tag`"]}").Status -eq 409)
 Check "an action without events -> 400" ((S POST "/actions" "{`"name`":`"Empty $tag`",`"events`":[]}").Status -eq 400)
 Check "a read key lists actions but cannot create them" (@((K GET "/actions").Json.actions | Where-Object { $_.name -eq "Engaged $tag" }).Count -eq 1 -and (K POST "/actions" "{`"name`":`"k`",`"events`":[`"x`"]}").Status -eq 403)
 $at = (K POST "/query/trends" "{`"series`":[{`"action`":`"Engaged $tag`"},{`"action`":`"Engaged $tag`",`"metric`":`"unique_users`"}]}").Json.results
@@ -84,6 +86,7 @@ $null = S PUT "/actions/$($act.Json.id)" "{`"name`":`"Engaged $tag`",`"events`":
 $at2 = (K POST "/query/trends" "{`"series`":[{`"action`":`"Engaged $tag`"}]}").Json.results
 Check "changing the action changes the result of the same query (1)" ($at2[0].total -eq 1)
 Check "delete -> 204, then the query reports the unknown action" ((S DELETE "/actions/$($act.Json.id)").Status -eq 204 -and (K POST "/query/trends" "{`"series`":[{`"action`":`"Engaged $tag`"}]}").Status -eq 400)
+Check "the second action is deleted -> 204" ((S DELETE "/actions/$($secondAction.Json.id)").Status -eq 204)
 
 Write-Host "`n2d) Funnel correlation"
 function At([int]$minutesAgo) { [DateTime]::UtcNow.AddMinutes(-$minutesAgo).ToString("o") }
