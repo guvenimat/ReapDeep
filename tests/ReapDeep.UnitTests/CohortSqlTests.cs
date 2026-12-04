@@ -163,6 +163,60 @@ public class CohortSqlTests
     static CohortCondition Funnel(string outcome, int step, params string[] steps) =>
         new(ConditionTypes.Funnel, WithinDays: 30, Steps: steps.ToList(), Step: step, Outcome: outcome, WindowSeconds: 3600);
 
+    static CohortCondition FunnelWithFilters(string outcome, int step, string[] steps, List<List<Filter>>? filters) =>
+        new(ConditionTypes.Funnel, WithinDays: 30, Steps: steps.ToList(), Step: step, Outcome: outcome, WindowSeconds: 3600, StepFilters: filters);
+
+    [Fact]
+    public void Funnel_condition_applies_step_filters_inside_window_funnel()
+    {
+        var filter = new Filter("event", "source", "eq", Json("\"banner\""));
+        var q = CohortSql.Count(Project, Def([FunnelWithFilters("converted", 2, ["view", "buy"], [[], [filter]])]), Now);
+
+        Assert.Matches(@"window_funnel\(3600, e\.timestamp, 0, \[e\.event = @p\d+, \(e\.event = @p\d+ AND get_json_string\(e\.properties, @p\d+\) = @p\d+\)\]", q.Sql);
+        Assert.DoesNotContain("banner", q.Sql);
+        Assert.Contains(q.Parameters, p => (p.Value as string) == "banner");
+        Assert.Contains(q.Parameters, p => (p.Value as string) == "$.\"source\"");
+    }
+
+    [Fact]
+    public void Funnel_condition_without_step_filters_keeps_the_same_sql()
+    {
+        var noFilters = CohortSql.Count(Project, Def([Funnel("dropped", 1, "view", "buy")]), Now);
+        var nullFilters = CohortSql.Count(Project, Def([FunnelWithFilters("dropped", 1, ["view", "buy"], null)]), Now);
+        var emptyFilters = CohortSql.Count(Project, Def([FunnelWithFilters("dropped", 1, ["view", "buy"], [[], []])]), Now);
+
+        Assert.Equal(noFilters.Sql, nullFilters.Sql);
+        Assert.Equal(noFilters.Sql, emptyFilters.Sql);
+        Assert.Equal(noFilters.Parameters, nullFilters.Parameters);
+        Assert.Equal(noFilters.Parameters, emptyFilters.Parameters);
+        Assert.Contains("window_funnel(3600, e.timestamp, 0, [e.event = @p", noFilters.Sql);
+    }
+
+    [Fact]
+    public void Funnel_step_filters_must_match_the_steps_and_be_event_scope()
+    {
+        var wrongLength = FunnelWithFilters("dropped", 1, ["view", "buy"], [[new Filter("event", "source", "eq", Json("\"banner\""))]]);
+        Assert.Throws<ValidationException>(() => CohortRules.Normalize(Def([wrongLength])));
+
+        var personScope = FunnelWithFilters("dropped", 1, ["view", "buy"], [[], [new Filter("person", "plan", "eq", Json("\"pro\""))]]);
+        Assert.Throws<ValidationException>(() => CohortRules.Normalize(Def([personScope])));
+
+        var tooMany = FunnelWithFilters("dropped", 1, ["view", "buy"], [[], Enumerable.Range(0, 6).Select(_ => new Filter("event", "source", "eq", Json("\"banner\""))).ToList()]);
+        Assert.Throws<ValidationException>(() => CohortRules.Normalize(Def([tooMany])));
+    }
+
+    [Fact]
+    public void Funnel_step_filters_round_trip_through_snake_case_json()
+    {
+        var json = """{"groups":[{"conditions":[{"type":"funnel","within_days":30,"steps":["view","buy"],"step":2,"outcome":"converted","window_seconds":3600,"step_filters":[[],[{"scope":"event","property":"source","op":"eq","value":"banner"}]]}]}]}""";
+        var def = JsonSerializer.Deserialize(json, CohortJsonContext.Default.CohortDefinition)!;
+        var c = def.Groups![0].Conditions![0];
+
+        Assert.Equal(json, JsonSerializer.Serialize(def, CohortJsonContext.Default.CohortDefinition));
+        Assert.Equal("source", c.StepFilters![1][0].Property);
+        Assert.Equal("banner", c.StepFilters[1][0].Value!.Value.GetString());
+    }
+
     [Fact]
     public void Funnel_condition_selects_persons_by_their_furthest_step()
     {

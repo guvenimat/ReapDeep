@@ -134,7 +134,7 @@ export type CohortCondition =
   | { type: 'not_performed_event'; event: string; action?: string; within_days: number }
   | { type: 'person_property'; property: string; op: Op; value?: string }
   | { type: 'rfm_segment'; segments: RfmSegmentKey[]; within_days: number; event?: string }
-  | { type: 'funnel'; steps: string[]; outcome: FunnelOutcome; step: number; window_seconds: number; within_days: number }
+  | { type: 'funnel'; steps: string[]; step_filters?: Filter[][]; outcome: FunnelOutcome; step: number; window_seconds: number; within_days: number }
 export interface CohortDefinition { groups: { conditions: CohortCondition[] }[] }
 export interface Cohort {
   id: number; name: string; description: string; kind: CohortKind; definition: CohortDefinition | null

@@ -23,6 +23,7 @@ public sealed record CohortCondition(
     string? Outcome = null,
     long? WindowSeconds = null,
     string? Action = null,
+    List<List<Filter>>? StepFilters = null,
     [property: JsonIgnore] List<string>? Events = null);
 
 public static class ConditionTypes

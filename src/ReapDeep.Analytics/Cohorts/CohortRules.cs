@@ -67,7 +67,17 @@ public static class CohortRules
             var window = c.WindowSeconds ?? 86400;
             Ensure.That(window is >= 60 and <= MaxFunnelWindowSeconds, "window_seconds of a funnel condition must be between 60 seconds and 90 days");
             Ensure.That(c.WithinDays is >= 1 and <= MaxWithinDays, $"within_days must be between 1 and {MaxWithinDays}");
-            return new CohortCondition(c.Type, WithinDays: c.WithinDays, Steps: steps, Step: step, Outcome: outcome, WindowSeconds: window);
+            var stepFilters = c.StepFilters;
+            if (stepFilters is not null)
+            {
+                Ensure.That(stepFilters.Count == steps.Count, "step_filters must have one entry per step");
+                stepFilters = stepFilters
+                    .Select(f => NormalizeEventFilters(f, "Filters inside a funnel step must use event properties") ?? [])
+                    .ToList();
+                if (stepFilters.All(f => f.Count == 0)) stepFilters = null;
+            }
+            return new CohortCondition(c.Type, WithinDays: c.WithinDays, Steps: steps, Step: step, Outcome: outcome,
+                WindowSeconds: window, StepFilters: stepFilters);
         }
 
         var action = string.IsNullOrWhiteSpace(c.Action) ? null : c.Action.Trim();
@@ -79,10 +89,16 @@ public static class CohortRules
 
         var countOp = Ensure.OneOf(c.CountOp ?? "gte", "count_op", CountOps);
         var count = Ensure.InRange(c.Count ?? 1, 1, MaxCount, "count");
-        var filters = c.Filters ?? [];
-        Ensure.That(filters.Count <= MaxConditionFilters, $"A condition can have at most {MaxConditionFilters} filters");
-        Ensure.That(filters.All(f => (f.Scope ?? "event") == "event"), "Filters inside a performed_event condition must use event properties");
+        var filters = NormalizeEventFilters(c.Filters, "Filters inside a performed_event condition must use event properties");
         return new CohortCondition(c.Type, Event: eventName, CountOp: countOp, Count: count, WithinDays: c.WithinDays,
-            Filters: filters.Count == 0 ? null : filters, Action: action, Events: action is null ? null : c.Events);
+            Filters: filters, Action: action, Events: action is null ? null : c.Events);
+    }
+
+    public static List<Filter>? NormalizeEventFilters(IEnumerable<Filter>? filters, string scopeMessage)
+    {
+        var list = (filters ?? []).ToList();
+        Ensure.That(list.Count <= MaxConditionFilters, $"A condition can have at most {MaxConditionFilters} filters");
+        Ensure.That(list.All(f => (f.Scope ?? "event") == "event"), scopeMessage);
+        return list.Count == 0 ? null : list;
     }
 }
