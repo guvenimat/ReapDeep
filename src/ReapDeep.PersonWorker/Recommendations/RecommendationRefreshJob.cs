@@ -155,9 +155,8 @@ public sealed class RecommendationRefreshJob(RecommendationRepository repository
         var live = new List<CandidateRow>(limit is { } max ? Math.Min(max, rows.Count) : rows.Count);
         foreach (var row in rows)
         {
-            if (!catalog.Contains(row.ItemId)) continue;
-            live.Add(row);
-            if (limit is { } cap && live.Count >= cap) break;
+            if (live.Count == limit) break;
+            if (catalog.Contains(row.ItemId)) live.Add(row);
         }
         return live;
     }
