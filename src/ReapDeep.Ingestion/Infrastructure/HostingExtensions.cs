@@ -41,9 +41,11 @@ public static class HostingExtensions
         services.AddSingleton<RedisConnection>();
         services.AddSingleton<EventDeduplicator>();
         services.AddSingleton<IngestionQuota>();
+        services.AddSingleton<ProjectKeyRepository>();
         services.AddSingleton<ProjectCache>();
         services.AddHostedService(sp => sp.GetRequiredService<ProjectCache>());
         services.AddSingleton<DefinitionTracker>();
+        services.AddSingleton<DefinitionRepository>();
         services.AddHostedService<DefinitionWriter>();
         return builder;
     }

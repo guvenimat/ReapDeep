@@ -3,7 +3,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dapper;
-using Npgsql;
 using ReapDeep.QueryApi.Auth;
 using ReapDeep.QueryApi.Infrastructure;
 
@@ -22,7 +21,7 @@ public sealed class AiQuotaException(string message) : Exception(message);
 
 public sealed record AiReply(JsonElement Json, string Model, bool Cached, DateTime GeneratedAt);
 
-public sealed class AiGateway(IChatModel model, AiOptions options, NpgsqlDataSource db, RedisConnection redis, AiAccessRepository access, ILogger<AiGateway> log)
+public sealed class AiGateway(IChatModel model, AiOptions options, RedisConnection redis, AiAccessRepository access, ILogger<AiGateway> log)
 {
     const int MaxStringLength = 300;
     const int MaxArrayItems = 100;
@@ -123,12 +122,7 @@ public sealed class AiGateway(IChatModel model, AiOptions options, NpgsqlDataSou
 
     async Task CountCallAsync(long projectId, CancellationToken ct)
     {
-        await using var conn = await db.OpenConnectionAsync(ct);
-        var calls = await conn.ExecuteScalarAsync<int>("""
-            INSERT INTO ai_usage (project_id, day, calls) VALUES (@ProjectId, (now() AT TIME ZONE 'UTC')::date, 1)
-            ON CONFLICT (project_id, day) DO UPDATE SET calls = ai_usage.calls + 1
-            RETURNING calls
-            """, new { ProjectId = projectId });
+        var calls = await access.CountCallAsync(projectId, ct);
         if (calls > options.DailyCallsPerProject)
             throw new AiQuotaException($"This project reached its {options.DailyCallsPerProject} AI requests for today; answers already given stay available from the cache");
     }

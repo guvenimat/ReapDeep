@@ -57,11 +57,14 @@ public static class HostingExtensions
         var pg = new NpgsqlSlimDataSourceBuilder(cfg.GetConnectionString("Postgres"));
         pg.EnableArrays();
         services.AddSingleton(pg.Build());
+        services.AddSingleton<ProjectKeyRepository>();
         services.AddSingleton<ProjectCache>();
         services.AddHostedService(sp => sp.GetRequiredService<ProjectCache>());
         services.AddSingleton<PersonHistoryStore>();
+        services.AddSingleton<CatalogRepository>();
         services.AddSingleton<RecommendationCache>();
         services.AddHostedService(sp => sp.GetRequiredService<RecommendationCache>());
+        services.AddSingleton<FlagRepository>();
         services.AddSingleton<FlagCache>();
         services.AddHostedService(sp => sp.GetRequiredService<FlagCache>());
         return builder;

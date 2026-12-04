@@ -128,4 +128,15 @@ public sealed class CohortRepository(NpgsqlDataSource db)
         await using var conn = await db.OpenConnectionAsync(ct);
         await conn.ExecuteAsync("DELETE FROM cohorts WHERE id = @Id AND deleted_at IS NOT NULL", new { Id = cohortId });
     }
+
+    const int ProjectLockClass = 0x434F50;
+
+    public static Task EnterRefreshAsync(NpgsqlConnection conn, long projectId) =>
+        conn.ExecuteAsync("SELECT pg_advisory_lock_shared(@Class, @Project)", new { Class = ProjectLockClass, Project = (int)projectId });
+
+    public static Task ExitRefreshAsync(NpgsqlConnection conn, long projectId) =>
+        conn.ExecuteAsync("SELECT pg_advisory_unlock_shared(@Class, @Project)", new { Class = ProjectLockClass, Project = (int)projectId });
+
+    public static Task ExcludeRefreshesAsync(NpgsqlConnection conn, NpgsqlTransaction tx, long projectId) =>
+        conn.ExecuteAsync("SELECT pg_advisory_xact_lock(@Class, @Project)", new { Class = ProjectLockClass, Project = (int)projectId }, tx);
 }

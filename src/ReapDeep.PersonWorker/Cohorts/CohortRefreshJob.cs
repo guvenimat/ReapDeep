@@ -50,7 +50,7 @@ public sealed class CohortRefreshJob(CohortRepository cohorts, StarRocksStore? s
         await using var lockConn = await cohorts.TryLockAsync(cohort.Id, ct);
         if (lockConn is null) return;
 
-        await CohortProjectLock.EnterRefreshAsync(lockConn, cohort.ProjectId);
+        await CohortRepository.EnterRefreshAsync(lockConn, cohort.ProjectId);
         var sw = Stopwatch.StartNew();
         var version = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         try
@@ -85,7 +85,7 @@ public sealed class CohortRefreshJob(CohortRepository cohorts, StarRocksStore? s
         }
         finally
         {
-            await CohortProjectLock.ExitRefreshAsync(lockConn, cohort.ProjectId);
+            await CohortRepository.ExitRefreshAsync(lockConn, cohort.ProjectId);
             await CohortRepository.UnlockAsync(lockConn, cohort.Id);
         }
     }

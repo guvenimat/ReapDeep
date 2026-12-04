@@ -1,14 +1,8 @@
-using Dapper;
-using Npgsql;
-using ReapDeep.PersonWorker.Infrastructure;
-
 namespace ReapDeep.PersonWorker.Deletion;
 
-public sealed class ProjectDeletionJob(NpgsqlDataSource db, StarRocksDeleter? starRocks, ProjectDeletionOptions options, ILogger<ProjectDeletionJob> log) : BackgroundService
+public sealed class ProjectDeletionJob(DeletionRepository deletions, StarRocksDeleter? starRocks, ProjectDeletionOptions options, ILogger<ProjectDeletionJob> log) : BackgroundService
 {
     readonly TimeSpan _interval = options.PollInterval;
-
-    internal sealed record PendingRecord(long Id, long ProjectId, string Name);
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -17,7 +11,7 @@ public sealed class ProjectDeletionJob(NpgsqlDataSource db, StarRocksDeleter? st
         {
             try
             {
-                foreach (var p in await PendingAsync(ct)) await RunAsync(starRocks, p, ct);
+                foreach (var p in await deletions.PendingProjectsAsync(options.DelaySeconds, ct)) await RunAsync(starRocks, p, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -31,17 +25,7 @@ public sealed class ProjectDeletionJob(NpgsqlDataSource db, StarRocksDeleter? st
         }
     }
 
-    async Task<List<PendingRecord>> PendingAsync(CancellationToken ct)
-    {
-        await using var conn = await db.OpenConnectionAsync(ct);
-        return (await conn.QueryAsync<PendingRecord>("""
-            SELECT id, project_id, name FROM project_deletions
-            WHERE completed_at IS NULL AND requested_at < now() - make_interval(secs => @Delay)
-            ORDER BY requested_at LIMIT 5
-            """, new { Delay = (double)options.DelaySeconds })).AsList();
-    }
-
-    async Task RunAsync(StarRocksDeleter deleter, PendingRecord p, CancellationToken ct)
+    async Task RunAsync(StarRocksDeleter deleter, DeletionRepository.PendingProjectRecord p, CancellationToken ct)
     {
         string? error = null;
         try
@@ -54,9 +38,6 @@ public sealed class ProjectDeletionJob(NpgsqlDataSource db, StarRocksDeleter? st
             error = ex.Message;
             log.LogWarning(ex, "Project {Project}: deleting analytics data failed; retrying", p.ProjectId);
         }
-        await using var conn = await db.OpenConnectionAsync(ct);
-        await conn.ExecuteAsync("""
-            UPDATE project_deletions SET completed_at = CASE WHEN @Error IS NULL THEN now() END, last_error = @Error WHERE id = @Id
-            """, new { p.Id, Error = error });
+        await deletions.CompleteProjectAsync(p.Id, error, ct);
     }
 }

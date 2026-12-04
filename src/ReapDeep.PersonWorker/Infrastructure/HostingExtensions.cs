@@ -36,6 +36,7 @@ public static class HostingExtensions
         services.AddSingleton<DeadLetterProducer>();
         services.AddHostedService<EventConsumer>();
         services.AddHostedService<RoutineLoadWatchdog>();
+        services.AddSingleton<OutboxRepository>();
         services.AddHostedService<OutboxPublisher>();
 
         var starRocks = cfg.GetConnectionString("StarRocks");
@@ -45,14 +46,15 @@ public static class HostingExtensions
             services.AddSingleton<StarRocksDeleter>();
             services.AddSingleton<StarRocksStore>();
         }
+        services.AddSingleton<DeletionRepository>();
         services.AddHostedService(sp => new DeletionJob(
-            sp.GetRequiredService<NpgsqlDataSource>(),
+            sp.GetRequiredService<DeletionRepository>(),
             sp.GetService<StarRocksDeleter>(),
             sp.GetRequiredService<DeletionOptions>(),
             sp.GetRequiredService<ILogger<DeletionJob>>()));
 
         services.AddHostedService(sp => new ProjectDeletionJob(
-            sp.GetRequiredService<NpgsqlDataSource>(),
+            sp.GetRequiredService<DeletionRepository>(),
             sp.GetService<StarRocksDeleter>(),
             sp.GetRequiredService<ProjectDeletionOptions>(),
             sp.GetRequiredService<ILogger<ProjectDeletionJob>>()));
@@ -64,8 +66,9 @@ public static class HostingExtensions
             sp.GetRequiredService<CohortOptions>(),
             sp.GetRequiredService<ILogger<CohortRefreshJob>>()));
 
+        services.AddSingleton<FlagCohortRepository>();
         services.AddHostedService(sp => new FlagCohortSyncJob(
-            sp.GetRequiredService<NpgsqlDataSource>(),
+            sp.GetRequiredService<FlagCohortRepository>(),
             sp.GetService<StarRocksStore>(),
             sp.GetRequiredService<CohortOptions>(),
             sp.GetRequiredService<ILogger<FlagCohortSyncJob>>()));

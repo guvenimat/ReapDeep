@@ -78,6 +78,7 @@ public static class HostingExtensions
         services.AddSingleton(pg.Build());
         services.AddSingleton(new MySqlDataSource(cfg.GetConnectionString("StarRocks")!));
         services.AddSingleton<StarRocksClient>();
+        services.AddSingleton<ReapDeep.QueryApi.Health.HealthRepository>();
 
         services.AddSingleton<AccountRepository>();
         services.AddSingleton<RedisConnection>();
