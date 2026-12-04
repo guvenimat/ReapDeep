@@ -3,13 +3,14 @@ using System.Security.Cryptography;
 using System.Text;
 using Dapper;
 using Npgsql;
+using ReapDeep.Recommender.Infrastructure;
 
 namespace ReapDeep.Recommender.Projects;
 
-public sealed class ProjectCache(NpgsqlDataSource db, ILogger<ProjectCache> log) : BackgroundService
+public sealed class ProjectCache(NpgsqlDataSource db, RecommenderOptions options, ILogger<ProjectCache> log) : BackgroundService
 {
-    static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(30);
-    static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(2);
+    readonly TimeSpan _refreshInterval = options.ProjectRefreshInterval;
+    readonly TimeSpan _retryInterval = options.RetryInterval;
 
     internal sealed record ProjectKeyRecord(string PublicKey, long Id, string? RecommendationSecret);
     internal sealed record ServerKeyRecord(string KeyHash, long ProjectId);
@@ -49,7 +50,7 @@ public sealed class ProjectCache(NpgsqlDataSource db, ILogger<ProjectCache> log)
             {
                 log.LogError(ex, "Failed to load projects");
             }
-            await Task.Delay(IsLoaded ? RefreshInterval : RetryInterval, ct);
+            await Task.Delay(IsLoaded ? _refreshInterval : _retryInterval, ct);
         }
     }
 }

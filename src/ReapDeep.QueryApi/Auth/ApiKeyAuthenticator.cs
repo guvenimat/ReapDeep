@@ -5,10 +5,8 @@ using ReapDeep.QueryApi.Organization;
 
 namespace ReapDeep.QueryApi.Auth;
 
-public sealed class ApiKeyAuthenticator(ApiKeyRepository keys, AuthCache cache, ILogger<ApiKeyAuthenticator> log)
+public sealed class ApiKeyAuthenticator(ApiKeyRepository keys, AuthCache cache, AuthOptions options, ILogger<ApiKeyAuthenticator> log)
 {
-    static readonly TimeSpan ValidTtl = TimeSpan.FromSeconds(60);
-    static readonly TimeSpan InvalidTtl = TimeSpan.FromSeconds(10);
     public static bool HasKey(HttpRequest req) => req.Headers.Authorization.Count > 0 || req.Headers.ContainsKey("X-Api-Key");
 
     public static string HashKey(string key) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
@@ -24,7 +22,7 @@ public sealed class ApiKeyAuthenticator(ApiKeyRepository keys, AuthCache cache, 
         if (!hit)
         {
             found = await keys.FindActiveAsync(hash, ctx.RequestAborted);
-            await cache.SetAsync(cacheKey, found, AppJsonContext.Default.ActiveKey, found is null ? InvalidTtl : ValidTtl);
+            await cache.SetAsync(cacheKey, found, AppJsonContext.Default.ActiveKey, found is null ? options.UnknownApiKeyCacheTtl : options.ApiKeyCacheTtl);
         }
         return found is null ? null : ProjectContext.Create(found.ProjectId, found.Timezone, role: null, userId: null, log, found.Scope);
     }

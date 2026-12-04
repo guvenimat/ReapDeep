@@ -2,14 +2,13 @@ using ReapDeep.QueryApi.Infrastructure;
 
 namespace ReapDeep.QueryApi.Auth;
 
-public sealed class SessionService(AccountRepository accounts, AuthCache cache, IConfiguration cfg, ILogger<SessionService> log)
+public sealed class SessionService(AccountRepository accounts, AuthCache cache, AuthOptions options, ILogger<SessionService> log)
 {
     public const string CookieName = "rd_session";
-    static readonly TimeSpan Lifetime = TimeSpan.FromDays(14);
-    static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(30);
+    readonly TimeSpan _lifetime = options.SessionLifetime;
     const int MaxTokenLength = 128;
 
-    readonly bool _secureCookie = cfg["Auth:SecureCookie"] != "false";
+    readonly bool _secureCookie = options.SecureCookie;
 
     public async ValueTask<MeResponse?> GetCurrentAsync(HttpContext ctx)
     {
@@ -19,7 +18,7 @@ public sealed class SessionService(AccountRepository accounts, AuthCache cache, 
         if (hit) return cached;
 
         var me = await accounts.FindSessionAsync(hash, ctx.RequestAborted);
-        await cache.SetAsync(key, me, AppJsonContext.Default.MeResponse, CacheTtl, me?.User.Id);
+        await cache.SetAsync(key, me, AppJsonContext.Default.MeResponse, options.SessionCacheTtl, me?.User.Id);
         return me;
     }
 
@@ -41,7 +40,7 @@ public sealed class SessionService(AccountRepository accounts, AuthCache cache, 
         var ct = ctx.RequestAborted;
         var token = AuthTokens.NewToken();
         var hash = AuthTokens.Hash(token);
-        var expires = DateTime.UtcNow + Lifetime;
+        var expires = DateTime.UtcNow + _lifetime;
         await accounts.CreateSessionAsync(userId, hash, expires, ct);
         ctx.Response.Cookies.Append(CookieName, token, CookieOptions(expires));
         return await accounts.FindSessionAsync(hash, ct);

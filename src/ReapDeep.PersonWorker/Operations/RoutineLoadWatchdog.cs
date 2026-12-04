@@ -16,10 +16,10 @@ public sealed class RoutineLoadWatchdog : BackgroundService
     readonly Dictionary<string, DateTime> _resumedAt = [];
     readonly HashSet<string> _blocked = [];
 
-    public RoutineLoadWatchdog(IConfiguration cfg, ILogger<RoutineLoadWatchdog> log)
+    public RoutineLoadWatchdog(IConfiguration cfg, RoutineLoadOptions options, ILogger<RoutineLoadWatchdog> log)
     {
         _log = log;
-        _interval = TimeSpan.FromSeconds(Math.Max(5, cfg.GetValue("RoutineLoad:CheckSeconds", 30)));
+        _interval = options.CheckInterval;
         var connection = cfg.GetConnectionString("StarRocksOps");
         if (string.IsNullOrWhiteSpace(connection))
         {

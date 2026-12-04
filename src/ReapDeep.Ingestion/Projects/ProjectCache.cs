@@ -3,16 +3,14 @@ using System.Security.Cryptography;
 using System.Text;
 using Dapper;
 using Npgsql;
+using ReapDeep.Ingestion.Infrastructure;
 
 namespace ReapDeep.Ingestion.Projects;
 
 public sealed record ProjectSettings(long Id, bool AnonymizeIp, int? EventsPerSecond);
 
-public sealed class ProjectCache(NpgsqlDataSource db, ILogger<ProjectCache> log) : BackgroundService
+public sealed class ProjectCache(NpgsqlDataSource db, IngestionOptions options, ILogger<ProjectCache> log) : BackgroundService
 {
-    static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(30);
-    static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(2);
-
     internal sealed record ProjectKeyRecord(string PublicKey, long Id, bool AnonymizeIp, int? IngestEventsPerSecond);
     internal sealed record ServerKeyRecord(string KeyHash, long Id, bool AnonymizeIp, int? IngestEventsPerSecond);
 
@@ -52,7 +50,7 @@ public sealed class ProjectCache(NpgsqlDataSource db, ILogger<ProjectCache> log)
             {
                 log.LogError(ex, "Failed to load projects");
             }
-            await Task.Delay(IsLoaded ? RefreshInterval : RetryInterval, ct);
+            await Task.Delay(IsLoaded ? options.ProjectRefreshInterval : options.RetryInterval, ct);
         }
     }
 }

@@ -10,10 +10,10 @@ using ReapDeep.QueryApi.Insights;
 namespace ReapDeep.QueryApi.Alerts;
 
 public sealed class AlertService(AlertRepository alerts, InsightRepository insights, TrendService trends, FunnelService funnels, RfmService rfm,
-    WebhookSender webhooks, EmailSender email, IConfiguration cfg, ILogger<AlertService> log,
+    WebhookSender webhooks, EmailSender email, AlertOptions options, ILogger<AlertService> log,
     ReapDeep.QueryApi.Notifications.NotificationRepository notifications)
 {
-    readonly IReadOnlyList<TimeSpan> _retryDelays = AlertRules.ParseDelays(cfg["Alerts:RetryDelaysSeconds"]);
+    readonly IReadOnlyList<TimeSpan> _retryDelays = AlertRules.ParseDelays(options.RetryDelaysSeconds);
 
     public const int MaxAlertsPerProject = 50;
 

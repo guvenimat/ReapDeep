@@ -35,9 +35,9 @@ public static class AnalyticsCacheKeys
     }
 }
 
-public sealed class AnalyticsCache(RedisConnection redis, CohortService cohorts, IConfiguration cfg)
+public sealed class AnalyticsCache(RedisConnection redis, CohortService cohorts, QueryApiOptions options)
 {
-    readonly TimeSpan _ttl = TimeSpan.FromSeconds(cfg.GetValue("QueryApi:ResultCacheSeconds", 45));
+    readonly TimeSpan _ttl = options.ResultCacheTtl;
 
     public bool Enabled => _ttl > TimeSpan.Zero && redis.Database is not null;
 

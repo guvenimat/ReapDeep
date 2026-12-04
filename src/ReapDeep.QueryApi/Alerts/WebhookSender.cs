@@ -15,9 +15,9 @@ public sealed class WebhookSender : IDisposable
     readonly bool _allowPrivate;
     readonly HttpClient _http;
 
-    public WebhookSender(IConfiguration cfg)
+    public WebhookSender(AlertOptions options)
     {
-        _allowPrivate = bool.TryParse(cfg["Alerts:AllowPrivateWebhooks"], out var allow) && allow;
+        _allowPrivate = options.AllowPrivateWebhooks;
         var handler = new SocketsHttpHandler
         {
             AllowAutoRedirect = false,

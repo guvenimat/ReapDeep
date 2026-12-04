@@ -3,10 +3,8 @@ using ReapDeep.Analytics.Sql;
 
 namespace ReapDeep.PersonWorker.Infrastructure;
 
-public sealed class StarRocksStore(MySqlDataSource db)
+public sealed class StarRocksStore(MySqlDataSource db, StarRocksOptions options)
 {
-    const int CommandTimeoutSeconds = 600;
-
     public Task ExecuteAsync(SqlQuery query, CancellationToken ct) => Run(query, async cmd => await cmd.ExecuteNonQueryAsync(ct), ct);
 
     public Task<long> ScalarAsync(SqlQuery query, CancellationToken ct) => Run(query, async cmd => Convert.ToInt64(await cmd.ExecuteScalarAsync(ct)), ct);
@@ -42,9 +40,9 @@ public sealed class StarRocksStore(MySqlDataSource db)
         }
     }
 
-    static MySqlCommand Command(SqlQuery query, MySqlConnection conn)
+    MySqlCommand Command(SqlQuery query, MySqlConnection conn)
     {
-        var cmd = new MySqlCommand(query.Sql, conn) { CommandTimeout = CommandTimeoutSeconds };
+        var cmd = new MySqlCommand(query.Sql, conn) { CommandTimeout = options.CommandTimeoutSeconds };
         foreach (var (name, value) in query.Parameters) cmd.Parameters.AddWithValue(name, value);
         return cmd;
     }

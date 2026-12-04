@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 using Dapper;
 using Npgsql;
 using ReapDeep.Analytics.Flags;
+using ReapDeep.Recommender.Infrastructure;
 
 namespace ReapDeep.Recommender.Flags;
 
@@ -16,10 +17,10 @@ public sealed class FlagCohorts(FrozenDictionary<long, FrozenSet<string>> member
     public bool Contains(long cohortId, string distinctId) => members.TryGetValue(cohortId, out var ids) && ids.Contains(distinctId);
 }
 
-public sealed class FlagCache(NpgsqlDataSource db, IConfiguration cfg, ILogger<FlagCache> log) : BackgroundService
+public sealed class FlagCache(NpgsqlDataSource db, RecommenderOptions options, ILogger<FlagCache> log) : BackgroundService
 {
-    readonly TimeSpan _refreshInterval = TimeSpan.FromSeconds(int.TryParse(cfg["Recommender:FlagRefreshSeconds"], out var s) && s > 0 ? s : 5);
-    static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(2);
+    readonly TimeSpan _refreshInterval = options.FlagRefreshInterval;
+    readonly TimeSpan _retryInterval = options.RetryInterval;
 
     internal sealed record VersionRecord(long Flags, DateTime? Updated, DateTime? CohortsSynced, long SyncedCohorts);
     internal sealed record MemberRecord(long CohortId, string DistinctId);
@@ -50,7 +51,7 @@ public sealed class FlagCache(NpgsqlDataSource db, IConfiguration cfg, ILogger<F
             {
                 log.LogError(ex, "Failed to refresh the feature flag cache");
             }
-            await Task.Delay(IsLoaded ? _refreshInterval : RetryInterval, ct);
+            await Task.Delay(IsLoaded ? _refreshInterval : _retryInterval, ct);
         }
     }
 

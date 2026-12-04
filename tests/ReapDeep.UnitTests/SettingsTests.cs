@@ -1,0 +1,100 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
+using ReapDeep.Ingestion.Infrastructure;
+using ReapDeep.PersonWorker.Cohorts;
+using ReapDeep.PersonWorker.Deletion;
+using ReapDeep.PersonWorker.Identity;
+using ReapDeep.PersonWorker.Operations;
+using ReapDeep.PersonWorker.Outbox;
+using ReapDeep.PersonWorker.Recommendations;
+using ReapDeep.QueryApi.Ai;
+using ReapDeep.QueryApi.Alerts;
+using ReapDeep.QueryApi.Auth;
+using ReapDeep.QueryApi.Infrastructure;
+using ReapDeep.Recommender.Infrastructure;
+using ReapDeep.ServiceDefaults;
+using WorkerStarRocksOptions = ReapDeep.PersonWorker.Infrastructure.StarRocksOptions;
+using WorkerStarRocksOptionsValidator = ReapDeep.PersonWorker.Infrastructure.StarRocksOptionsValidator;
+
+namespace ReapDeep.UnitTests;
+
+public static class AppSettings
+{
+    static readonly string Root = FindRoot();
+
+    static string FindRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "ReapDeep.sln"))) dir = dir.Parent;
+        return dir?.FullName ?? throw new InvalidOperationException("Repository root not found");
+    }
+
+    public static IConfiguration Of(string project, params (string Key, string? Value)[] overrides) =>
+        new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(Root, "src", project, "appsettings.json"))
+            .AddInMemoryCollection(overrides.Select(o => KeyValuePair.Create(o.Key, o.Value)))
+            .Build();
+
+    public static T Bind<T>(IConfiguration cfg, string section) where T : class, new() => cfg.GetSection(section).Get<T>() ?? new T();
+
+    public static IReadOnlyList<string> Failures<T>(IValidateOptions<T> validator, T options) where T : class =>
+        validator.Validate(null, options) is { Failed: true } r ? [.. r.Failures] : [];
+}
+
+public class SettingsTests
+{
+    const string Ingestion = "ReapDeep.Ingestion";
+    const string Worker = "ReapDeep.PersonWorker";
+    const string QueryApi = "ReapDeep.QueryApi";
+    const string Recommender = "ReapDeep.Recommender";
+
+    static void Valid<T>(string project, string section, IValidateOptions<T> validator) where T : class, new() =>
+        Assert.Empty(AppSettings.Failures(validator, AppSettings.Bind<T>(AppSettings.Of(project), section)));
+
+    [Fact]
+    public void Every_service_starts_with_the_values_in_its_appsettings()
+    {
+        Valid(Ingestion, IngestionOptions.Section, new IngestionOptionsValidator());
+        Valid(Worker, CohortOptions.Section, new CohortOptionsValidator());
+        Valid(Worker, DeletionOptions.Section, new DeletionOptionsValidator());
+        Valid(Worker, ProjectDeletionOptions.Section, new ProjectDeletionOptionsValidator());
+        Valid(Worker, RecommendationOptions.Section, new RecommendationOptionsValidator());
+        Valid(Worker, RoutineLoadOptions.Section, new RoutineLoadOptionsValidator());
+        Valid(Worker, OutboxOptions.Section, new OutboxOptionsValidator());
+        Valid(Worker, IdentityOptions.Section, new IdentityOptionsValidator());
+        Valid(Worker, WorkerStarRocksOptions.Section, new WorkerStarRocksOptionsValidator());
+        Valid(QueryApi, QueryApiOptions.Section, new QueryApiOptionsValidator());
+        Valid(QueryApi, AuthOptions.Section, new AuthOptionsValidator());
+        Valid(QueryApi, AlertOptions.Section, new AlertOptionsValidator());
+        Valid(QueryApi, AiOptions.Section, new AiOptionsValidator());
+        Valid(Recommender, RecommenderOptions.Section, new RecommenderOptionsValidator());
+    }
+
+    [Fact]
+    public void A_missing_or_out_of_range_value_stops_the_service()
+    {
+        var empty = new ConfigurationBuilder().Build();
+        Assert.Contains(AppSettings.Failures(new CohortOptionsValidator(), AppSettings.Bind<CohortOptions>(empty, CohortOptions.Section)), f => f.Contains("PollSeconds"));
+        var zero = AppSettings.Bind<OutboxOptions>(AppSettings.Of(Worker, ("Outbox:BatchSize", "0")), OutboxOptions.Section);
+        Assert.Contains(AppSettings.Failures(new OutboxOptionsValidator(), zero), f => f.Contains("BatchSize"));
+        var port = AppSettings.Bind<AlertOptions>(AppSettings.Of(QueryApi, ("Alerts:Smtp:Port", "70000")), AlertOptions.Section);
+        Assert.Contains(AppSettings.Failures(new AlertOptionsValidator(), port), f => f.Contains("Port"));
+        var watchdog = AppSettings.Bind<RoutineLoadOptions>(AppSettings.Of(Worker, ("RoutineLoad:CheckSeconds", "2")), RoutineLoadOptions.Section);
+        Assert.NotEmpty(AppSettings.Failures(new RoutineLoadOptionsValidator(), watchdog));
+    }
+
+    [Fact]
+    public void Environment_style_overrides_replace_the_appsettings_values()
+    {
+        var cohorts = AppSettings.Bind<CohortOptions>(AppSettings.Of(Worker, ("Cohorts:PollSeconds", "5")), CohortOptions.Section);
+        Assert.Equal(TimeSpan.FromSeconds(5), cohorts.PollInterval);
+        Assert.Equal(TimeSpan.FromDays(1), cohorts.MaxRefreshInterval);
+        var recommender = AppSettings.Bind<RecommenderOptions>(AppSettings.Of(Recommender, ("Recommender:RateLimitExemptNetworks", "10.0.0.0/8, 192.168.0.0/16")), RecommenderOptions.Section);
+        Assert.Equal(["10.0.0.0/8", "192.168.0.0/16"], recommender.ExemptNetworks);
+        Assert.Equal(6000, recommender.RequestsPerMinutePerIp);
+    }
+
+    [Fact]
+    public void Trusted_networks_are_a_comma_separated_list() =>
+        Assert.Equal(["10.0.0.0/8", "172.16.0.0/12"], new ForwardedHeadersSettings { TrustedNetworks = " 10.0.0.0/8,,172.16.0.0/12 " }.Networks);
+}

@@ -5,13 +5,13 @@ namespace ReapDeep.QueryApi.Auth;
 
 public readonly record struct MemberLinkResult(string? Link, DateTime ExpiresAt);
 
-public sealed class AccountMailer(AuthTokenRepository tokens, EmailSender email, IConfiguration cfg, ILogger<AccountMailer> log) : BackgroundService
+public sealed class AccountMailer(AuthTokenRepository tokens, EmailSender email, AuthOptions options, ILogger<AccountMailer> log) : BackgroundService
 {
     public const string SenderName = "ReapDeep";
     public const int MaxInvitesPerHour = 10;
 
     readonly Channel<string> _resets = Channel.CreateBounded<string>(new BoundedChannelOptions(1000) { FullMode = BoundedChannelFullMode.DropWrite });
-    readonly string _publicUrl = cfg["Auth:PublicUrl"] ?? "http://localhost:3000";
+    readonly string _publicUrl = options.PublicUrl;
 
     public bool CanSend => email.Configured;
 

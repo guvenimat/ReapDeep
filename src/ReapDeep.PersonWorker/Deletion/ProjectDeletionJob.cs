@@ -4,10 +4,9 @@ using ReapDeep.PersonWorker.Infrastructure;
 
 namespace ReapDeep.PersonWorker.Deletion;
 
-public sealed class ProjectDeletionJob(NpgsqlDataSource db, StarRocksDeleter? starRocks, IConfiguration cfg, ILogger<ProjectDeletionJob> log) : BackgroundService
+public sealed class ProjectDeletionJob(NpgsqlDataSource db, StarRocksDeleter? starRocks, ProjectDeletionOptions options, ILogger<ProjectDeletionJob> log) : BackgroundService
 {
-    readonly TimeSpan _interval = cfg.Seconds("ProjectDeletion:PollSeconds", 30);
-    readonly TimeSpan _delay = cfg.Seconds("ProjectDeletion:DelaySeconds", 300);
+    readonly TimeSpan _interval = options.PollInterval;
 
     internal sealed record PendingRecord(long Id, long ProjectId, string Name);
 
@@ -39,7 +38,7 @@ public sealed class ProjectDeletionJob(NpgsqlDataSource db, StarRocksDeleter? st
             SELECT id, project_id, name FROM project_deletions
             WHERE completed_at IS NULL AND requested_at < now() - make_interval(secs => @Delay)
             ORDER BY requested_at LIMIT 5
-            """, new { Delay = _delay.TotalSeconds })).AsList();
+            """, new { Delay = (double)options.DelaySeconds })).AsList();
     }
 
     async Task RunAsync(StarRocksDeleter deleter, PendingRecord p, CancellationToken ct)

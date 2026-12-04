@@ -5,32 +5,6 @@ using System.Text.Json.Nodes;
 
 namespace ReapDeep.QueryApi.Ai;
 
-public sealed record AiOptions(string Provider, string BaseUrl, string Model, string? ApiKey, int DailyCallsPerProject, TimeSpan CacheTtl, int MaxOutputTokens,
-    string? Effort = null)
-{
-    public const string Fake = "fake";
-    public const string OpenAiCompatible = "openai";
-
-    public bool Configured => Provider == Fake || !string.IsNullOrWhiteSpace(ApiKey);
-
-    public string Label => Provider == Fake ? "fake model (tests)" : Model;
-
-    public static AiOptions From(IConfiguration cfg)
-    {
-        var key = cfg["Ai:ApiKey"];
-        var provider = (cfg["Ai:Provider"] ?? (string.IsNullOrWhiteSpace(key) ? "" : OpenAiCompatible)).Trim().ToLowerInvariant();
-        return new AiOptions(
-            provider,
-            (cfg["Ai:BaseUrl"] ?? "https://api.deepseek.com").TrimEnd('/'),
-            cfg["Ai:Model"] ?? "deepseek-flash",
-            key,
-            int.TryParse(cfg["Ai:DailyCallsPerProject"], out var calls) && calls > 0 ? calls : 200,
-            TimeSpan.FromHours(int.TryParse(cfg["Ai:CacheHours"], out var hours) && hours >= 0 ? hours : 24),
-            int.TryParse(cfg["Ai:MaxOutputTokens"], out var tokens) && tokens > 0 ? tokens : 8000,
-            string.IsNullOrWhiteSpace(cfg["Ai:Effort"]) ? null : cfg["Ai:Effort"]!.Trim().ToLowerInvariant());
-    }
-}
-
 public sealed class AiUnavailableException(string message) : Exception(message);
 
 public sealed class AiTransientException(string message, TimeSpan? retryAfter) : Exception(message)
@@ -85,13 +59,13 @@ public sealed class OpenAiCompatibleChatModel(HttpClient http, AiOptions options
             ["temperature"] = 0.2,
             ["max_tokens"] = options.MaxOutputTokens,
             ["response_format"] = new JsonObject { ["type"] = "json_object" },
-            ["reasoning_effort"] = options.Effort,
+            ["reasoning_effort"] = options.ReasoningEffort,
             ["messages"] = new JsonArray(
                 new JsonObject { ["role"] = "system", ["content"] = system },
                 new JsonObject { ["role"] = "user", ["content"] = user }),
         };
-        if (options.Effort is null) body.Remove("reasoning_effort");
-        using var req = new HttpRequestMessage(HttpMethod.Post, $"{options.BaseUrl}/chat/completions")
+        if (options.ReasoningEffort is null) body.Remove("reasoning_effort");
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{options.Endpoint}/chat/completions")
         {
             Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
         };

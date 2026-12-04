@@ -78,7 +78,8 @@ public class MigrationTests
         Assert.Contains("SET GLOBAL enable_query_queue_select = true", StarRocksSettings.Statements);
         Assert.Contains("SET GLOBAL enable_group_level_query_queue = true", StarRocksSettings.Statements);
         Assert.Contains($"SET GLOBAL query_queue_pending_timeout_second = {StarRocksSettings.QueuePendingTimeoutSeconds}", StarRocksSettings.Statements);
-        Assert.InRange(StarRocksSettings.QueuePendingTimeoutSeconds, 1, ReapDeep.QueryApi.Infrastructure.StarRocksClient.CommandTimeoutSeconds / 2);
+        Assert.InRange(StarRocksSettings.QueuePendingTimeoutSeconds, 1,
+            AppSettings.Bind<ReapDeep.QueryApi.Infrastructure.QueryApiOptions>(AppSettings.Of("ReapDeep.QueryApi"), "QueryApi").StarRocksCommandTimeoutSeconds / 2);
     }
 
     [Fact]

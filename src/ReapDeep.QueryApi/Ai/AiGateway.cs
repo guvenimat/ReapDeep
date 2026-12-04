@@ -26,7 +26,6 @@ public sealed class AiGateway(IChatModel model, AiOptions options, NpgsqlDataSou
 {
     const int MaxStringLength = 300;
     const int MaxArrayItems = 100;
-    static readonly TimeSpan Timeout = TimeSpan.FromSeconds(90);
 
     const string Rules = """
         You are the analytics assistant of ReapDeep, a product analytics tool for online stores.
@@ -78,7 +77,7 @@ public sealed class AiGateway(IChatModel model, AiOptions options, NpgsqlDataSou
 
         await CountCallAsync(project.ProjectId, ct);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(Timeout);
+        timeout.CancelAfter(options.Timeout);
         string content;
         try
         {

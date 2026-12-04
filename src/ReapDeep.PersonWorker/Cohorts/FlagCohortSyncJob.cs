@@ -5,11 +5,10 @@ using ReapDeep.PersonWorker.Infrastructure;
 
 namespace ReapDeep.PersonWorker.Cohorts;
 
-public sealed class FlagCohortSyncJob(NpgsqlDataSource db, StarRocksStore? store, IConfiguration cfg, ILogger<FlagCohortSyncJob> log) : BackgroundService
+public sealed class FlagCohortSyncJob(NpgsqlDataSource db, StarRocksStore? store, CohortOptions options, ILogger<FlagCohortSyncJob> log) : BackgroundService
 {
     public const int MaxMembers = 100_000;
-    const int InsertBatch = 5_000;
-    readonly TimeSpan _interval = cfg.Seconds("Cohorts:FlagSyncSeconds", 15);
+    readonly TimeSpan _interval = options.FlagSyncInterval;
 
     internal sealed record PendingCohortRecord(long Id, long ProjectId, long ActiveVersion);
 
@@ -70,7 +69,7 @@ public sealed class FlagCohortSyncJob(NpgsqlDataSource db, StarRocksStore? store
         await using var tx = await conn.BeginTransactionAsync(ct);
         await conn.ExecuteAsync("DELETE FROM flag_cohort_members WHERE cohort_id = @Id", new { cohort.Id }, tx);
         if (!tooLarge)
-            foreach (var chunk in ids.Chunk(InsertBatch))
+            foreach (var chunk in ids.Chunk(options.FlagSyncInsertBatch))
                 await conn.ExecuteAsync("INSERT INTO flag_cohort_members (cohort_id, distinct_id) SELECT @Id, unnest(@Ids) ON CONFLICT DO NOTHING",
                     new { cohort.Id, Ids = chunk }, tx);
         await conn.ExecuteAsync("""

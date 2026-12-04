@@ -8,8 +8,6 @@ namespace ReapDeep.PersonWorker.Cohorts;
 
 public sealed class CohortRefreshJob(CohortRepository cohorts, StarRocksStore? store, CohortOptions options, ILogger<CohortRefreshJob> log) : BackgroundService
 {
-    const int StaticChunkSize = 500;
-
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         if (store is null)
@@ -95,7 +93,7 @@ public sealed class CohortRefreshJob(CohortRepository cohorts, StarRocksStore? s
     async Task WriteStaticAsync(StarRocksStore store, CohortRepository.DueCohortRecord cohort, long version, CancellationToken ct)
     {
         var ids = await cohorts.StaticMembersAsync(cohort.Id, ct);
-        foreach (var chunk in ids.Chunk(StaticChunkSize))
+        foreach (var chunk in ids.Chunk(options.StaticChunkSize))
             await store.ExecuteAsync(CohortSql.InsertStatic(cohort.ProjectId, cohort.Id, version, chunk), ct);
         if (ids.Count > 0) await store.ExecuteAsync(CohortSql.ExpandStatic(cohort.ProjectId, cohort.Id, version), ct);
     }

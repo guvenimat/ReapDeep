@@ -22,13 +22,16 @@ public static class HostingExtensions
         builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = MaxRequestBodyBytes);
         services.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, AppJsonContext.Default));
         services.AddCors(o => o.AddDefaultPolicy(p => p.AllowAnyOrigin().AllowAnyHeader().WithMethods("POST")));
+        var forwarded = cfg.GetSection(ForwardedHeadersSettings.Section).Get<ForwardedHeadersSettings>() ?? new();
         services.Configure<ForwardedHeadersOptions>(o =>
         {
             o.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
             o.KnownIPNetworks.Clear();
             o.KnownProxies.Clear();
-            foreach (var cidr in TrustedNetworks(cfg)) o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(cidr));
+            foreach (var cidr in forwarded.Networks) o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(cidr));
         });
+        services.AddSingleton(forwarded);
+        services.AddOptions<IngestionOptions>().BindConfiguration(IngestionOptions.Section).Validated<IngestionOptions, IngestionOptionsValidator>();
 
         var pg = new NpgsqlSlimDataSourceBuilder(cfg.GetConnectionString("Postgres"));
         pg.EnableArrays();
@@ -47,13 +50,10 @@ public static class HostingExtensions
 
     public static WebApplication UseIngestion(this WebApplication app)
     {
-        if (TrustedNetworks(app.Configuration).Length > 0) app.UseForwardedHeaders();
+        if (app.Services.GetRequiredService<ForwardedHeadersSettings>().Networks.Length > 0) app.UseForwardedHeaders();
         app.UseCors();
         app.Lifetime.ApplicationStopping.Register(() => app.Services.GetRequiredService<EventProducer>().Flush());
         app.MapCapture();
         return app;
     }
-
-    static string[] TrustedNetworks(IConfiguration cfg) =>
-        (cfg["ForwardedHeaders:TrustedNetworks"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }

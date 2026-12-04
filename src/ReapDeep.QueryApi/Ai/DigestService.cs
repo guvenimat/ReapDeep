@@ -15,7 +15,7 @@ using ReapDeep.QueryApi.Metadata;
 namespace ReapDeep.QueryApi.Ai;
 
 public sealed class DigestService(WebAnalyticsService web, RfmService rfm, CatalogService catalog, ExperimentRepository experiments, MetadataRepository metadata,
-    AiGateway ai, DigestRepository notes, EmailSender email, IConfiguration cfg, ILogger<DigestService> log)
+    AiGateway ai, DigestRepository notes, EmailSender email, AuthOptions auth, ILogger<DigestService> log)
 {
     public async Task<(AiAnswer Answer, long NoteId)> WriteAsync(ProjectContext project, DigestPeriod period, string trigger, CancellationToken ct)
     {
@@ -76,7 +76,7 @@ public sealed class DigestService(WebAnalyticsService web, RfmService rfm, Catal
     {
         if (to.Length == 0) return null;
         if (!email.Configured) return "No SMTP server is configured; the note was saved without e-mail";
-        var link = $"{(cfg["Auth:PublicUrl"] ?? "http://localhost:3000").TrimEnd('/')}/#/ai";
+        var link = $"{auth.PublicBaseUrl}/#/ai";
         var text = new StringBuilder()
             .AppendLine(answer.Summary).AppendLine();
         if (answer.Findings.Count > 0) { text.AppendLine("Findings:"); foreach (var f in answer.Findings) text.AppendLine("- " + f); text.AppendLine(); }
@@ -190,13 +190,13 @@ public sealed class DigestRepository(NpgsqlDataSource db)
 }
 
 public sealed class DigestJob(DigestRepository schedules, DigestService digests, ReapDeep.QueryApi.Notifications.NotificationRepository notifications,
-    IConfiguration cfg, ILogger<DigestJob> log) : BackgroundService
+    AiOptions options, ILogger<DigestJob> log) : BackgroundService
 {
     static readonly TimeSpan Lease = TimeSpan.FromMinutes(30);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var poll = TimeSpan.FromSeconds(int.TryParse(cfg["Ai:DigestPollSeconds"], out var s) && s > 0 ? s : 60);
+        var poll = options.DigestPollInterval;
         using var timer = new PeriodicTimer(poll);
         do
         {

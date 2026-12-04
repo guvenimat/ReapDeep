@@ -1,20 +1,18 @@
 using Dapper;
 using Npgsql;
+using ReapDeep.Ingestion.Infrastructure;
 
 namespace ReapDeep.Ingestion.Definitions;
 
-public sealed class DefinitionWriter(DefinitionTracker tracker, NpgsqlDataSource db, ILogger<DefinitionWriter> log) : BackgroundService
+public sealed class DefinitionWriter(DefinitionTracker tracker, NpgsqlDataSource db, IngestionOptions options, ILogger<DefinitionWriter> log) : BackgroundService
 {
-    static readonly TimeSpan FlushInterval = TimeSpan.FromSeconds(10);
-    const int MaxBatch = 50_000;
-
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
             try
             {
-                await Task.Delay(FlushInterval, ct);
+                await Task.Delay(options.DefinitionFlushInterval, ct);
             }
             catch (OperationCanceledException)
             {
@@ -25,7 +23,7 @@ public sealed class DefinitionWriter(DefinitionTracker tracker, NpgsqlDataSource
 
     async Task FlushAsync()
     {
-        var batch = tracker.Drain(MaxBatch);
+        var batch = tracker.Drain(options.DefinitionMaxBatch);
         if (batch.Count == 0) return;
         try
         {

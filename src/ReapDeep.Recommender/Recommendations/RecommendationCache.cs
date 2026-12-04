@@ -3,13 +3,14 @@ using System.Collections.Frozen;
 using System.Text.Json;
 using Dapper;
 using Npgsql;
+using ReapDeep.Recommender.Infrastructure;
 
 namespace ReapDeep.Recommender.Recommendations;
 
-public sealed class RecommendationCache(NpgsqlDataSource db, IConfiguration cfg, ILogger<RecommendationCache> log) : BackgroundService
+public sealed class RecommendationCache(NpgsqlDataSource db, RecommenderOptions options, ILogger<RecommendationCache> log) : BackgroundService
 {
-    readonly TimeSpan _refreshInterval = TimeSpan.FromSeconds(int.TryParse(cfg["Recommender:RefreshSeconds"], out var s) && s > 0 ? s : 15);
-    static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(2);
+    readonly TimeSpan _refreshInterval = options.RefreshInterval;
+    readonly TimeSpan _retryInterval = options.RetryInterval;
 
     internal sealed record VersionRecord(long ProjectId, long Items, DateTime? ItemsUpdated, DateTime? Calculated);
     internal sealed record ItemRecord(string ItemId, string Title, string Category, decimal? Price, string Currency, bool InStock, string Url, string ImageUrl);
@@ -34,7 +35,7 @@ public sealed class RecommendationCache(NpgsqlDataSource db, IConfiguration cfg,
             {
                 log.LogError(ex, "Failed to refresh the recommendation cache");
             }
-            await Task.Delay(IsLoaded ? _refreshInterval : RetryInterval, ct);
+            await Task.Delay(IsLoaded ? _refreshInterval : _retryInterval, ct);
         }
     }
 

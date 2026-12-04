@@ -6,8 +6,6 @@ namespace ReapDeep.PersonWorker.Deletion;
 
 public sealed class DeletionJob(NpgsqlDataSource db, StarRocksDeleter? starRocks, DeletionOptions options, ILogger<DeletionJob> log) : BackgroundService
 {
-    const int BatchSize = 1000;
-
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         if (starRocks is null)
@@ -21,7 +19,7 @@ public sealed class DeletionJob(NpgsqlDataSource db, StarRocksDeleter? starRocks
         {
             try
             {
-                while (await ProcessBatchAsync(starRocks, ct) == BatchSize)
+                while (await ProcessBatchAsync(starRocks, ct) == options.BatchSize)
                 {
                 }
                 await starRocks.PurgeTombstonesAsync(DateTime.UtcNow - options.TombstoneDelay, ct);
@@ -46,7 +44,7 @@ public sealed class DeletionJob(NpgsqlDataSource db, StarRocksDeleter? starRocks
             SELECT id, project_id, target_type, target_id FROM deletion_requests
             WHERE processed_at IS NULL AND requested_at < @Cutoff
             ORDER BY id LIMIT @Limit FOR UPDATE SKIP LOCKED
-            """, new { Cutoff = DateTime.UtcNow - options.MinAge, Limit = BatchSize }, tx)).AsList();
+            """, new { Cutoff = DateTime.UtcNow - options.MinAge, Limit = options.BatchSize }, tx)).AsList();
         if (requests.Count == 0) return 0;
 
         var eventDistinctIds = 0;

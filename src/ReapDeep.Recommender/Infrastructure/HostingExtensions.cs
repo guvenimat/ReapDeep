@@ -25,16 +25,20 @@ public static class HostingExtensions
             o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
         });
         services.AddCors(o => o.AddDefaultPolicy(p => p.AllowAnyOrigin().AllowAnyHeader().WithMethods("GET")));
+        var forwarded = cfg.GetSection(ForwardedHeadersSettings.Section).Get<ForwardedHeadersSettings>() ?? new();
         services.Configure<ForwardedHeadersOptions>(o =>
         {
             o.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
             o.KnownIPNetworks.Clear();
             o.KnownProxies.Clear();
-            foreach (var cidr in TrustedNetworks(cfg)) o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(cidr));
+            foreach (var cidr in forwarded.Networks) o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(cidr));
         });
+        services.AddSingleton(forwarded);
+        services.AddOptions<RecommenderOptions>().BindConfiguration(RecommenderOptions.Section).Validated<RecommenderOptions, RecommenderOptionsValidator>();
 
-        var perMinute = int.TryParse(cfg["Recommender:RequestsPerMinutePerIp"], out var n) ? n : 6_000;
-        var exempt = RateLimitRules.Networks(cfg["Recommender:RateLimitExemptNetworks"]);
+        var settings = cfg.GetSection(RecommenderOptions.Section).Get<RecommenderOptions>() ?? new();
+        var perMinute = settings.RequestsPerMinutePerIp;
+        var exempt = RateLimitRules.Networks(settings.RateLimitExemptNetworks);
         services.AddRateLimiter(o =>
         {
             o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -50,7 +54,7 @@ public static class HostingExtensions
                     _ => new FixedWindowRateLimiterOptions { PermitLimit = perMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         });
 
-        var pg = new NpgsqlSlimDataSourceBuilder(builder.Configuration.GetConnectionString("Postgres"));
+        var pg = new NpgsqlSlimDataSourceBuilder(cfg.GetConnectionString("Postgres"));
         pg.EnableArrays();
         services.AddSingleton(pg.Build());
         services.AddSingleton<ProjectCache>();
@@ -65,14 +69,11 @@ public static class HostingExtensions
 
     public static WebApplication UseRecommender(this WebApplication app)
     {
-        if (TrustedNetworks(app.Configuration).Length > 0) app.UseForwardedHeaders();
+        if (app.Services.GetRequiredService<ForwardedHeadersSettings>().Networks.Length > 0) app.UseForwardedHeaders();
         app.UseCors();
         app.UseRateLimiter();
         app.MapRecommend();
         app.MapFlags();
         return app;
     }
-
-    static string[] TrustedNetworks(IConfiguration cfg) =>
-        (cfg["ForwardedHeaders:TrustedNetworks"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }

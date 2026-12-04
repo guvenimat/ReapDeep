@@ -4,13 +4,13 @@ using ReapDeep.QueryApi.Infrastructure;
 
 namespace ReapDeep.QueryApi.Ai;
 
-public sealed class PlatformAdmins(IConfiguration cfg)
+public sealed class PlatformAdmins(PlatformOptions options)
 {
     public const string Admin = "admin";
     public const string Viewer = "viewer";
 
-    readonly HashSet<string> _admins = Emails(cfg["Platform:AdminEmails"]);
-    readonly HashSet<string> _viewers = Emails(cfg["Platform:ViewerEmails"]);
+    readonly HashSet<string> _admins = Emails(options.AdminEmails);
+    readonly HashSet<string> _viewers = Emails(options.ViewerEmails);
 
     static HashSet<string> Emails(string? list) => (list ?? "")
         .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)

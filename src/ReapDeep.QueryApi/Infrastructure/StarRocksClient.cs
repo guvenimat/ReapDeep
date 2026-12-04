@@ -6,19 +6,18 @@ namespace ReapDeep.QueryApi.Infrastructure;
 
 public sealed record ExplainResponse(List<string> Sql, List<string> Plans);
 
-public sealed class StarRocksClient(MySqlDataSource db, IConfiguration cfg)
+public sealed class StarRocksClient(MySqlDataSource db, QueryApiOptions options)
 {
-    public const int CommandTimeoutSeconds = 30;
     public const int MaxParallelPerRequest = 4;
 
-    readonly bool _allowExplain = cfg["QueryApi:AllowExplain"] == "true";
+    readonly bool _allowExplain = options.AllowExplain;
 
     public async Task<List<T>> QueryAsync<T>(SqlQuery query, Func<MySqlDataReader, T> map, CancellationToken ct)
     {
         try
         {
             await using var conn = await db.OpenConnectionAsync(ct);
-            await using var cmd = new MySqlCommand(query.Sql, conn) { CommandTimeout = CommandTimeoutSeconds };
+            await using var cmd = new MySqlCommand(query.Sql, conn) { CommandTimeout = options.StarRocksCommandTimeoutSeconds };
             foreach (var (name, value) in query.Parameters) cmd.Parameters.AddWithValue(name, value);
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             var rows = new List<T>();

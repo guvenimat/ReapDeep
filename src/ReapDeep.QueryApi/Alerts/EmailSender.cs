@@ -6,15 +6,15 @@ using ReapDeep.QueryApi.Infrastructure;
 
 namespace ReapDeep.QueryApi.Alerts;
 
-public sealed class EmailSender(IConfiguration cfg)
+public sealed class EmailSender(AlertOptions options)
 {
     public const int MaxRecipients = 10;
-    readonly string? _host = cfg["Alerts:Smtp:Host"];
-    readonly int _port = cfg.GetValue("Alerts:Smtp:Port", 587);
-    readonly string _from = cfg["Alerts:Smtp:From"] ?? "alerts@reapdeep.local";
-    readonly string? _user = cfg["Alerts:Smtp:Username"];
-    readonly string? _password = cfg["Alerts:Smtp:Password"];
-    readonly bool _ssl = cfg.GetValue("Alerts:Smtp:EnableSsl", false);
+    readonly string? _host = string.IsNullOrWhiteSpace(options.Smtp.Host) ? null : options.Smtp.Host;
+    readonly int _port = options.Smtp.Port;
+    readonly string _from = options.Smtp.From;
+    readonly string? _user = string.IsNullOrWhiteSpace(options.Smtp.Username) ? null : options.Smtp.Username;
+    readonly string? _password = string.IsNullOrEmpty(options.Smtp.Password) ? null : options.Smtp.Password;
+    readonly bool _ssl = options.Smtp.EnableSsl;
 
     public bool Configured => !string.IsNullOrWhiteSpace(_host);
 
