@@ -26,7 +26,7 @@ public sealed record AiOptions(string Provider, string BaseUrl, string Model, st
             key,
             int.TryParse(cfg["Ai:DailyCallsPerProject"], out var calls) && calls > 0 ? calls : 200,
             TimeSpan.FromHours(int.TryParse(cfg["Ai:CacheHours"], out var hours) && hours >= 0 ? hours : 24),
-            int.TryParse(cfg["Ai:MaxOutputTokens"], out var tokens) && tokens > 0 ? tokens : 4000,
+            int.TryParse(cfg["Ai:MaxOutputTokens"], out var tokens) && tokens > 0 ? tokens : 8000,
             string.IsNullOrWhiteSpace(cfg["Ai:Effort"]) ? null : cfg["Ai:Effort"]!.Trim().ToLowerInvariant());
     }
 }
