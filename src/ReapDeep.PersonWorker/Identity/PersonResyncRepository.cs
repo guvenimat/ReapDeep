@@ -25,7 +25,9 @@ public static class PersonResyncRepository
 
     public static async Task<(int Persons, int DistinctIds)> QueueAsync(string connectionString, long? projectId)
     {
-        await using var db = new NpgsqlSlimDataSourceBuilder(connectionString).Build();
+        var builder = new NpgsqlSlimDataSourceBuilder(connectionString);
+        builder.EnableTransportSecurity();
+        await using var db = builder.Build();
         await using var conn = await db.OpenConnectionAsync();
         await using var tx = await conn.BeginTransactionAsync();
         var persons = await QueueAsync(conn, tx, QueuePersons, projectId);

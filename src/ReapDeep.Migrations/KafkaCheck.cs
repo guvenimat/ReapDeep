@@ -11,7 +11,7 @@ public static class KafkaCheck
     static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
     static readonly TimeSpan StarRocksTimeout = TimeSpan.FromSeconds(90);
 
-    public static async Task<int> RunAsync(KafkaSettings kafka, KafkaSetupOptions options, string? starRocksAdmin)
+    public static async Task<int> RunAsync(KafkaSettings kafka, KafkaSetupOptions options, string? starRocksAdmin, StarRocksSchemaSettings schema)
     {
         Console.WriteLine($"Kafka: {kafka}");
         var failed = 0;
@@ -72,7 +72,7 @@ public static class KafkaCheck
                 try
                 {
                     await Exec(sr, $"CREATE DATABASE IF NOT EXISTS {Database}");
-                    await Exec(sr, $"CREATE TABLE IF NOT EXISTS {Database}.probe (id BIGINT) DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES ('replication_num' = '1')");
+                    await Exec(sr, $"CREATE TABLE IF NOT EXISTS {Database}.probe (id BIGINT) DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES ('replication_num' = '{schema.ReplicationNum}')");
                     await Exec(sr, $"""
                         CREATE ROUTINE LOAD {Database}.{job} ON probe COLUMNS (id)
                         PROPERTIES ("format" = "json", "jsonpaths" = "[\"$.id\"]", "max_batch_interval" = "5")

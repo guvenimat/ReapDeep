@@ -124,6 +124,98 @@ services:
       start_period: 10s
     restart: "no"
 
+  tls-init:
+    image: alpine/openssl:3.5.9
+    container_name: reapdeep-tls-init
+    profiles: ["tls-datastores"]
+    mem_limit: 64m
+    volumes:
+      - tls-ca:/tls
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        mkdir -p /tls
+        cd /tls
+        rm -f ./*
+        openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 3650 -keyout ca.key -out ca.crt -subj "/CN=reapdeep-tls-ca" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
+        printf 'subjectAltName=DNS:postgres-tls\nextendedKeyUsage=serverAuth\n' > postgres.ext
+        openssl req -newkey rsa:2048 -sha256 -nodes -keyout postgres.key -out postgres.csr -subj "/CN=postgres-tls"
+        openssl x509 -req -sha256 -days 3650 -in postgres.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out postgres.crt -extfile postgres.ext
+        printf 'subjectAltName=DNS:redis-tls\nextendedKeyUsage=serverAuth\n' > redis.ext
+        openssl req -newkey rsa:2048 -sha256 -nodes -keyout redis.key -out redis.csr -subj "/CN=redis-tls"
+        openssl x509 -req -sha256 -days 3650 -in redis.csr -CA ca.crt -CAkey ca.key -CAserial ca.srl -out redis.crt -extfile redis.ext
+        printf 'local all all trust\nhostssl all all all scram-sha-256\n' > pg_hba.conf
+        chmod 600 postgres.key
+        chmod 644 ca.crt postgres.crt redis.crt redis.key pg_hba.conf
+        rm -f ca.key ca.srl postgres.csr postgres.ext redis.csr redis.ext
+    restart: "no"
+
+  postgres-tls:
+    image: postgres:17
+    container_name: reapdeep-postgres-tls
+    profiles: ["tls-datastores"]
+    mem_limit: 384m
+    environment:
+      POSTGRES_DB: reapdeep
+      POSTGRES_USER: reapdeep
+      POSTGRES_PASSWORD: ${POSTGRES_TLS_TEST_PASSWORD:-}
+    volumes:
+      - /var/lib/postgresql/data
+      - tls-ca:/tls:ro
+    depends_on:
+      tls-init:
+        condition: service_completed_successfully
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        install -m 600 -o postgres -g postgres /tls/postgres.key /var/lib/postgresql/server.key
+        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tls/postgres.crt -c ssl_key_file=/var/lib/postgresql/server.key -c hba_file=/tls/pg_hba.conf
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=\"$$POSTGRES_PASSWORD\" PGSSLMODE=verify-full PGSSLROOTCERT=/tls/ca.crt psql -h postgres-tls -U reapdeep -d reapdeep -tAc 'SELECT 1' | grep -q 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: "no"
+
+  redis-tls:
+    image: redis:8.8.4-alpine
+    container_name: reapdeep-redis-tls
+    profiles: ["tls-datastores"]
+    mem_limit: 128m
+    environment:
+      REDIS_TLS_TEST_PASSWORD: ${REDIS_TLS_TEST_PASSWORD:-}
+    volumes:
+      - tls-ca:/tls:ro
+    depends_on:
+      tls-init:
+        condition: service_completed_successfully
+    command:
+      - redis-server
+      - --tls-port
+      - "6380"
+      - --port
+      - "0"
+      - --tls-auth-clients
+      - "no"
+      - --tls-cert-file
+      - /tls/redis.crt
+      - --tls-key-file
+      - /tls/redis.key
+      - --tls-ca-cert-file
+      - /tls/ca.crt
+      - --requirepass
+      - ${REDIS_TLS_TEST_PASSWORD:-}
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_TLS_TEST_PASSWORD\" redis-cli -h redis-tls -p 6380 --tls --cacert /tls/ca.crt ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: "no"
+
   starrocks:
     image: starrocks/allin1-ubuntu:4.0.8
     container_name: reapdeep-starrocks
@@ -164,6 +256,10 @@ services:
       Kafka__Partitions: ${KAFKA_PARTITIONS:-6}
       Kafka__ReplicationFactor: ${KAFKA_REPLICATION_FACTOR:--1}
       Kafka__RecreateRoutineLoads: ${KAFKA_RECREATE_ROUTINE_LOADS:-false}
+      StarRocks__ReplicationNum: ${STARROCKS_REPLICATION_NUM:-}
+      StarRocks__Buckets: ${STARROCKS_BUCKETS:-}
+      StarRocks__ManageUsers: ${STARROCKS_MANAGE_USERS:-}
+      StarRocks__ManageSettings: ${STARROCKS_MANAGE_SETTINGS:-}
       ConnectionStrings__Postgres: *postgres-connection
       ConnectionStrings__StarRocksAdmin: Server=starrocks;Port=9030;User ID=root;ConnectionReset=false
       READ_API_KEY: ${READ_API_KEY:?Missing .env - run run-local.ps1 or copy .env.example to .env}
@@ -422,3 +518,4 @@ volumes:
   starrocks-fe-meta:
   starrocks-be-storage:
   postgres-data:
+  tls-ca:

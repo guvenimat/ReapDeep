@@ -11,14 +11,17 @@ AppDomain.CurrentDomain.UnhandledException += (_, e) =>
 
 var kafka = KafkaSettings.TryFrom(MigrationSettings.Get);
 var kafkaOptions = KafkaSetupOptions.From(MigrationSettings.Get);
+var schema = StarRocksSchemaSettings.FromEnvironment();
 if (args is ["kafka-check"])
     return await KafkaCheck.RunAsync(kafka ?? throw new InvalidOperationException("Kafka__BootstrapServers is not set"), kafkaOptions,
-        MigrationSettings.Get("ConnectionStrings:StarRocksAdmin"));
+        MigrationSettings.Get("ConnectionStrings:StarRocksAdmin"), schema);
 
 var settings = MigrationSettings.FromEnvironment();
 var migrations = MigrationCatalog.Load(typeof(MigrationCatalog).Assembly);
 
-await using var pg = new NpgsqlSlimDataSourceBuilder(settings.Postgres).Build();
+var pgBuilder = new NpgsqlSlimDataSourceBuilder(settings.Postgres);
+pgBuilder.EnableTransportSecurity();
+await using var pg = pgBuilder.Build();
 await using var conn = await Retry("PostgreSQL", () => pg.OpenConnectionAsync().AsTask());
 var history = new MigrationRepository(conn);
 await history.LockAsync();
@@ -48,7 +51,10 @@ if (settings.StarRocksAdmin is { } starRocks)
         return c;
     });
     var analytics = new StarRocksMigrationRepository(sr);
-    if (await analytics.SchemaExistsAsync() && (await history.AppliedAsync(MigrationCatalog.StarRocks)).Count == 0)
+    var existingSchema = await analytics.SchemaExistsAsync();
+    if (existingSchema && (schema.ReplicationNum != StarRocksSchemaSettings.DefaultReplicationNum || schema.Buckets != StarRocksSchemaSettings.DefaultBuckets))
+        Console.WriteLine("starrocks: StarRocks__ReplicationNum/Buckets apply to new tables only; existing tables keep their settings");
+    if (existingSchema && (await history.AppliedAsync(MigrationCatalog.StarRocks)).Count == 0)
         foreach (var m in migrations.Where(m => m.Target == MigrationCatalog.StarRocks && m.Version is "0001" or "0002"))
             await history.RecordAsync(m, note: "starrocks: existing schema, marked");
     foreach (var m in MigrationCatalog.Pending(migrations, await history.AppliedAsync(MigrationCatalog.StarRocks), MigrationCatalog.StarRocks))
@@ -63,15 +69,23 @@ if (settings.StarRocksAdmin is { } starRocks)
                 Console.WriteLine($"starrocks: routine load {job.Database}.{job.Name} already exists, skipped");
                 continue;
             }
-            await analytics.ExecuteAsync(statement);
+            await analytics.ExecuteAsync(StarRocksSchema.Configure(statement, schema));
         }
         await history.RecordAsync(m);
         Console.WriteLine($"starrocks: applied {m.Version}_{m.Name}");
     }
     if (kafka is not null) await RoutineLoads.SyncAsync(sr, conn, kafka, migrations, kafkaOptions.RecreateRoutineLoads);
-    foreach (var statement in StarRocksUsers.Statements(Environment.GetEnvironmentVariable)) await analytics.ExecuteAsync(statement);
-    foreach (var statement in StarRocksSettings.Statements) await analytics.ExecuteAsync(statement);
-    Console.WriteLine("starrocks: users, grants and query queue settings are up to date");
+    if (schema.ManageUsers)
+        foreach (var statement in StarRocksUsers.Statements(Environment.GetEnvironmentVariable))
+            await analytics.ExecuteAsync(statement);
+    else
+        Console.WriteLine("starrocks: users and grants are managed outside ReapDeep (StarRocks__ManageUsers=false)");
+    if (schema.ManageSettings)
+        foreach (var statement in StarRocksSettings.Statements) await analytics.ExecuteAsync(statement);
+    else
+        Console.WriteLine("starrocks: global query queue settings are managed outside ReapDeep (StarRocks__ManageSettings=false)");
+    if (schema.ManageUsers && schema.ManageSettings)
+        Console.WriteLine("starrocks: users, grants and query queue settings are up to date");
 }
 
 await history.UnlockAsync();
@@ -86,7 +100,7 @@ static async Task<T> Retry<T>(string what, Func<Task<T>> open)
         {
             return await open();
         }
-        catch (Exception ex) when (ex is NpgsqlException or MySqlException or Confluent.Kafka.KafkaException && attempt < 60)
+        catch (Exception ex) when (!ConnectErrors.IsPermanent(ex) && attempt < 60 && ex is NpgsqlException or MySqlException or Confluent.Kafka.KafkaException)
         {
             Console.WriteLine($"{what} is not ready ({ex.Message}), retrying");
             await Task.Delay(TimeSpan.FromSeconds(2));

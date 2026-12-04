@@ -8,7 +8,7 @@ public sealed class RedisConnection : IDisposable
     readonly ILogger<RedisConnection> _log;
     DateTime _lastWarning = DateTime.MinValue;
 
-    public RedisConnection(IConfiguration cfg, ILogger<RedisConnection> log)
+    public RedisConnection(IConfiguration cfg, RedisOptions settings, ILogger<RedisConnection> log)
     {
         _log = log;
         var connection = cfg.GetConnectionString("Redis");
@@ -19,9 +19,10 @@ public sealed class RedisConnection : IDisposable
         }
         var options = ConfigurationOptions.Parse(connection);
         options.AbortOnConnectFail = false;
-        options.ConnectTimeout = 2000;
-        options.SyncTimeout = 500;
-        options.AsyncTimeout = 500;
+        options.ConnectTimeout = settings.ConnectTimeoutMilliseconds;
+        options.SyncTimeout = settings.OperationTimeoutMilliseconds;
+        options.AsyncTimeout = settings.OperationTimeoutMilliseconds;
+        if (!string.IsNullOrWhiteSpace(settings.CaFile)) options.TrustIssuer(settings.CaFile);
         _redis = ConnectionMultiplexer.Connect(options);
     }
 

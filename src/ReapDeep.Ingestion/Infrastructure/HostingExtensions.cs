@@ -32,8 +32,10 @@ public static class HostingExtensions
         });
         services.AddSingleton(forwarded);
         services.AddOptions<IngestionOptions>().BindConfiguration(IngestionOptions.Section).Validated<IngestionOptions, IngestionOptionsValidator>();
+        services.AddOptions<RedisOptions>().BindConfiguration(RedisOptions.Section).Validated<RedisOptions, RedisOptionsValidator>();
 
         var pg = new NpgsqlSlimDataSourceBuilder(cfg.GetConnectionString("Postgres"));
+        pg.EnableTransportSecurity();
         pg.EnableArrays();
         services.AddSingleton(pg.Build());
         services.AddSingleton(KafkaSettings.From(k => cfg[k]));

@@ -15,6 +15,10 @@ using ReapDeep.Recommender.Infrastructure;
 using ReapDeep.ServiceDefaults;
 using WorkerStarRocksOptions = ReapDeep.PersonWorker.Infrastructure.StarRocksOptions;
 using WorkerStarRocksOptionsValidator = ReapDeep.PersonWorker.Infrastructure.StarRocksOptionsValidator;
+using IngestionRedisOptions = ReapDeep.Ingestion.Infrastructure.RedisOptions;
+using IngestionRedisOptionsValidator = ReapDeep.Ingestion.Infrastructure.RedisOptionsValidator;
+using QueryApiRedisOptions = ReapDeep.QueryApi.Infrastructure.RedisOptions;
+using QueryApiRedisOptionsValidator = ReapDeep.QueryApi.Infrastructure.RedisOptionsValidator;
 
 namespace ReapDeep.UnitTests;
 
@@ -55,6 +59,7 @@ public class SettingsTests
     public void Every_service_starts_with_the_values_in_its_appsettings()
     {
         Valid(Ingestion, IngestionOptions.Section, new IngestionOptionsValidator());
+        Valid(Ingestion, IngestionRedisOptions.Section, new IngestionRedisOptionsValidator());
         Valid(Worker, CohortOptions.Section, new CohortOptionsValidator());
         Valid(Worker, DeletionOptions.Section, new DeletionOptionsValidator());
         Valid(Worker, ProjectDeletionOptions.Section, new ProjectDeletionOptionsValidator());
@@ -64,6 +69,7 @@ public class SettingsTests
         Valid(Worker, IdentityOptions.Section, new IdentityOptionsValidator());
         Valid(Worker, WorkerStarRocksOptions.Section, new WorkerStarRocksOptionsValidator());
         Valid(QueryApi, QueryApiOptions.Section, new QueryApiOptionsValidator());
+        Valid(QueryApi, QueryApiRedisOptions.Section, new QueryApiRedisOptionsValidator());
         Valid(QueryApi, AuthOptions.Section, new AuthOptionsValidator());
         Valid(QueryApi, AlertOptions.Section, new AlertOptionsValidator());
         Valid(QueryApi, AiOptions.Section, new AiOptionsValidator());

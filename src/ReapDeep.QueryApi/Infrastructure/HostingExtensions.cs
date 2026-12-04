@@ -39,6 +39,7 @@ public static class HostingExtensions
         services.AddProblemDetails();
 
         services.AddOptions<QueryApiOptions>().BindConfiguration(QueryApiOptions.Section).Validated<QueryApiOptions, QueryApiOptionsValidator>();
+        services.AddOptions<RedisOptions>().BindConfiguration(RedisOptions.Section).Validated<RedisOptions, RedisOptionsValidator>();
         services.AddOptions<AuthOptions>().BindConfiguration(AuthOptions.Section).Validated<AuthOptions, AuthOptionsValidator>();
         services.AddOptions<AlertOptions>().BindConfiguration(AlertOptions.Section).Validated<AlertOptions, AlertOptionsValidator>();
         services.AddOptions<AiOptions>().BindConfiguration(AiOptions.Section).Validated<AiOptions, AiOptionsValidator>();
@@ -74,6 +75,7 @@ public static class HostingExtensions
         });
 
         var pg = new NpgsqlSlimDataSourceBuilder(cfg.GetConnectionString("Postgres"));
+        pg.EnableTransportSecurity();
         pg.EnableArrays();
         services.AddSingleton(pg.Build());
         services.AddSingleton(new MySqlDataSource(cfg.GetConnectionString("StarRocks")!));
