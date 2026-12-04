@@ -1,4 +1,5 @@
 using Confluent.Kafka;
+using ReapDeep.Kafka;
 
 namespace ReapDeep.Ingestion.Kafka;
 
@@ -9,18 +10,17 @@ public sealed class EventProducer : IDisposable
     readonly IProducer<string, byte[]> _producer;
     readonly string _topic;
 
-    public EventProducer(IConfiguration cfg, ILogger<EventProducer> log)
+    public EventProducer(IConfiguration cfg, KafkaSettings kafka, ILogger<EventProducer> log)
     {
-        _topic = cfg["Kafka:Topic"] ?? "events";
+        _topic = cfg["Kafka:Topic"] ?? kafka.Topic(KafkaSettings.EventsTopic);
         _producer = new ProducerBuilder<string, byte[]>(new ProducerConfig
         {
-            BootstrapServers = cfg["Kafka:BootstrapServers"],
             Acks = Acks.All,
             EnableIdempotence = true,
             LingerMs = 5,
             CompressionType = CompressionType.Lz4,
             MessageTimeoutMs = 10_000,
-        })
+        }.Connect(kafka))
         .SetErrorHandler((_, e) => log.LogWarning("Kafka: {Reason}", e.Reason))
         .Build();
     }

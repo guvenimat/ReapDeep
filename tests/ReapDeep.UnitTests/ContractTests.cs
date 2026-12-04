@@ -21,6 +21,15 @@ public partial class ContractTests
 
     static string Source(params string[] path) => File.ReadAllText(Path.Combine([Root, .. path]));
 
+    [Theory]
+    [InlineData("ReapDeep.Ingestion")]
+    [InlineData("ReapDeep.PersonWorker")]
+    public void App_settings_leave_topic_names_and_consumer_groups_to_the_topic_prefix(string project)
+    {
+        using var doc = JsonDocument.Parse(Source("src", project, "appsettings.json"));
+        Assert.Equal(["BootstrapServers"], doc.RootElement.GetProperty("Kafka").EnumerateObject().Select(p => p.Name));
+    }
+
     static (string[] Columns, string[] Paths) RoutineLoad(string name)
     {
         var sql = string.Join("\n", Migrations.Where(m => m.Target == MigrationCatalog.StarRocks).Select(m => m.Sql));

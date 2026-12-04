@@ -1,10 +1,11 @@
 using Confluent.Kafka;
 using Dapper;
 using Npgsql;
+using ReapDeep.Kafka;
 
 namespace ReapDeep.PersonWorker.Outbox;
 
-public sealed class OutboxPublisher(NpgsqlDataSource db, IConfiguration cfg, ILogger<OutboxPublisher> log) : BackgroundService
+public sealed class OutboxPublisher(NpgsqlDataSource db, KafkaSettings kafka, ILogger<OutboxPublisher> log) : BackgroundService
 {
     const int BatchSize = 500;
     static readonly TimeSpan IdleDelay = TimeSpan.FromMilliseconds(200);
@@ -20,12 +21,11 @@ public sealed class OutboxPublisher(NpgsqlDataSource db, IConfiguration cfg, ILo
     {
         using var producer = new ProducerBuilder<string, string>(new ProducerConfig
         {
-            BootstrapServers = cfg["Kafka:BootstrapServers"],
             Acks = Acks.All,
             EnableIdempotence = true,
             LingerMs = 5,
             MessageTimeoutMs = 10_000,
-        })
+        }.Connect(kafka))
         .SetErrorHandler((_, e) => log.LogWarning("Kafka: {Reason}", e.Reason))
         .Build();
 
@@ -70,7 +70,7 @@ public sealed class OutboxPublisher(NpgsqlDataSource db, IConfiguration cfg, ILo
             new { Limit = BatchSize }, tx)).AsList();
         if (rows.Count == 0) return 0;
 
-        await Task.WhenAll(rows.Select(r => producer.ProduceAsync(r.Topic, new Message<string, string> { Key = r.Key, Value = r.Payload }, ct)));
+        await Task.WhenAll(rows.Select(r => producer.ProduceAsync(kafka.Topic(r.Topic), new Message<string, string> { Key = r.Key, Value = r.Payload }, ct)));
         await conn.ExecuteAsync("DELETE FROM person_outbox WHERE id = ANY(@Ids)", new { Ids = rows.Select(r => r.Id).ToArray() }, tx);
         await tx.CommitAsync(ct);
         return rows.Count;

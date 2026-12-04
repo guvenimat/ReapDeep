@@ -4,6 +4,7 @@ using ReapDeep.Ingestion.Capture;
 using ReapDeep.Ingestion.Definitions;
 using ReapDeep.Ingestion.Kafka;
 using ReapDeep.Ingestion.Projects;
+using ReapDeep.Kafka;
 using ReapDeep.ServiceDefaults;
 
 namespace ReapDeep.Ingestion.Infrastructure;
@@ -32,6 +33,7 @@ public static class HostingExtensions
         var pg = new NpgsqlSlimDataSourceBuilder(cfg.GetConnectionString("Postgres"));
         pg.EnableArrays();
         services.AddSingleton(pg.Build());
+        services.AddSingleton(KafkaSettings.From(k => cfg[k]));
         services.AddSingleton<EventProducer>();
         services.AddSingleton<RedisConnection>();
         services.AddSingleton<EventDeduplicator>();

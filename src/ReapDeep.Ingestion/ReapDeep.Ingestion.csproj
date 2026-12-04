@@ -20,6 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\ReapDeep.Kafka\ReapDeep.Kafka.csproj" />
     <ProjectReference Include="..\ReapDeep.ServiceDefaults\ReapDeep.ServiceDefaults.csproj" />
   </ItemGroup>
 
