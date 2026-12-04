@@ -10,6 +10,7 @@ function Initialize-LocalEnv {
         REDIS_PASSWORD           = { [guid]::NewGuid().ToString('N') }
         STARROCKS_OPS_PASSWORD   = { [guid]::NewGuid().ToString('N') }
         STARROCKS_ALERTS_PASSWORD = { [guid]::NewGuid().ToString('N') }
+        KAFKA_SASL_TEST_PASSWORD = { [guid]::NewGuid().ToString('N') }
     }
     $existing = if (Test-Path $path) { [IO.File]::ReadAllText($path) } else { "" }
     $missing = @($required.Keys | Where-Object { $existing -cnotmatch "(?m)^\s*$_\s*=" })
