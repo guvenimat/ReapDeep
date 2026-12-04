@@ -172,6 +172,8 @@ The seed creates a **Demo Shop** project with a deterministic store scenario: tr
 
 The dashboard opens in a dark theme; the light theme is one click away in the sidebar and uses its own validated color steps: [screenshot](docs/images/dashboard-light.png).
 
+`.\docs-images.ps1` (Node 22+, Chrome and ffmpeg) signs in to the dashboard, finds the Demo Shop objects by name and writes the tour GIF and `flags.png` into `docs/images` (`-Only flags` or `-Only tour` for one of them, `-OutDir` for another folder). Its AI scene writes a real strategy note, so it needs `DEEPSEEK_API_KEY`; with the fake model the scene shows the fake answer.
+
 ### Web analytics
 
 ![Web analytics on the Demo Shop, last 30 days](docs/images/web-analytics.png)
