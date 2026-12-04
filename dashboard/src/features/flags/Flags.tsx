@@ -215,7 +215,7 @@ function FlagEditor({ flag, onSaved, onCancel }: { flag?: FeatureFlag; onSaved: 
                 {isCohort(c.op)
                   ? <span className="cohort-subject">Person</span>
                   : <SuggestInput list="person-props" placeholder="property" value={c.property} onChange={(v) => setCondition(i, { property: v })} aria-label="Person property" />}
-                <select value={c.op} aria-label="Operator" className="op" onChange={(e) => {
+                <select value={c.op} aria-label="Operator" className="op fit" onChange={(e) => {
                   const op = e.target.value as FlagOp
                   setCondition(i, isCohort(op) === isCohort(c.op) ? { op } : { op, property: isCohort(op) ? '$cohort' : '', value: '' })
                 }}>
