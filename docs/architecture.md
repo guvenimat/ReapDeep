@@ -380,6 +380,22 @@ Every metric can filter its goal events by event properties only; exposure event
 | The previous period is read in the same scan as the current one and split by the session's start | a second set of queries | one query instead of two; a session counts in the period in which it started |
 | Country is stored as `$country_code` in the `events.properties` JSON, not as a column | a new `events` column with a Routine Load change | no schema or Routine Load change; flat JSON already keeps frequent keys cheap, and country is low cardinality and only read in breakdowns and filters |
 
+### Heatmaps
+
+Autocapture is an optional SDK entry point that uses only the main client's `capture()`, so identity,
+`$session_id`, super properties and batching stay on the SDK path. It sends `$autocapture` for clicks,
+form submits and changes, and `$rageclick` for a click burst. The project switch lives in
+`projects.autocapture_enabled`; ingestion loads it with the other project settings every 30 seconds and
+drops `$autocapture`/`$rageclick` before quota reservation when it is off.
+
+Heatmap SQL lives in `HeatmapSql` and uses three statements: binned points with a metadata row for
+`max_y`/`total_clicks`, the top selectors with distinct visitors, and the top pages with their host.
+Points use `$click_x_ratio` (50 x-bins) and `$click_y` (20 px y-bins below 20,000 px). The Query API
+caches the result for 45 seconds and applies the normal project quota and four-query gate. The dashboard
+draws a bin-resolution canvas over an iframe; the iframe uses `sandbox="allow-scripts"` and the CSP
+allows outbound HTTPS/localhost frames. Selector-based actions stay out of scope; use a trends filter
+on `$el_selector`.
+
 ### RFM and lifecycle
 
 RFM scores every person who bought in a 90, 180 or 365-day window on recency (time since the last
@@ -541,13 +557,14 @@ The system is verified end to end against the real stack rather than with mocks:
 | `rfm-lifecycle-test.ps1` | one customer per RFM segment with known scores (ties, merged identities, orders without `order_id`, invalid amounts), `rfm_segment` cohorts, every lifecycle state per day and the look-back |
 | `auth-test.ps1`, `settings-test.ps1` | sessions, roles, API keys, CORS, forwarded headers, StarRocks grants |
 | `web-test.ps1` | visitors, pageviews, sessions, bounces and durations against hand-built sessions (including a merged identity, a session without a pageview, a pageview without a session and an earlier custom event), local-time buckets, the previous period, entry pages, referrers, UTM values, devices, filters, cache, access and project isolation |
+| `heatmap-test.ps1` | disabled/enabled autocapture ingestion, known-answer bins, selectors/visitors, page list and host, viewport filters, rage clicks, validation, read-key access and project isolation |
 | `experiments-test.ps1` | conversion, funnel, window and revenue results against hand-built data with z, t, p and intervals from scipy, secondary metrics, sample size, result notifications, excluded persons, conversions before exposure, SRM on skewed data, the variant lock, access and project isolation |
 | `flags-test.ps1` | variant and rollout shares over 6,000 identities, stable assignment, person-property and cohort targeting, the cohort-targeting deletion guard, access, exposure events and project isolation |
 | `dashboard-test.ps1`, `insights-test.ps1` | headless Chrome over the DevTools Protocol, every tab and dashboards; funnel and property correlation |
 | `load-test.ps1` | throughput, latency, loss and freshness; the 100M-event query benchmark |
 
 Unit tests cover the pure logic: the SQL builder's mandatory filters and parameterization, the cohort rule
-compiler and its validation, the experiment statistics against scipy reference values, the RFM segment map and the RFM, lifecycle and web analytics SQL, time range
+compiler and its validation, the experiment statistics against scipy reference values, the RFM segment map and the RFM, lifecycle, web analytics and heatmap SQL, time range
 parsing and bucketing, password hashing and user agent parsing. CI builds everything and runs the SDK and
 unit tests on every push.
 

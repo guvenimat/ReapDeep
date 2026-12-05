@@ -44,7 +44,7 @@ const rd = init('pk_...', { apiHost: 'https://ingest.example.com' })
 const disable = enableAutocapture(rd, { maxEventsPerPage: 300 })
 ```
 
-It records `$autocapture` events for clicks, form submits and input changes, plus `$rageclick` for three clicks within one second and 30 pixels. It never reads input, textarea, select or contenteditable values. Elements inside `.rd-no-capture` or `[data-rd-no-capture]` and password inputs are ignored. The project must also enable autocapture in Settings; when it is off, ingestion silently drops `$autocapture` and `$rageclick` events.
+It records `$autocapture` events for clicks, form submits and input changes, plus `$rageclick` for three clicks within one second and 30 pixels. It never reads input, textarea, select or contenteditable values. Elements inside `.rd-no-capture` or `[data-rd-no-capture]` and password inputs are ignored. The project must also enable autocapture in Settings; when it is off, ingestion silently drops `$autocapture` and `$rageclick` events, keeping the rest of the batch and counting the dropped events as received, not rejected.
 
 | Option | Default | |
 |---|---|---|
