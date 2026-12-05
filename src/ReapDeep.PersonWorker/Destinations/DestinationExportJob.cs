@@ -76,6 +76,7 @@ public sealed class DestinationExportJob(
             using (var client = new DestinationS3Client(config, secrets, options.AllowPrivateTargets))
                 await client.PutFileAsync(key, temp, "application/gzip", ct);
             await repository.MarkExportDoneAsync(destination.Id, claim.Day, rows, bytes, key, ct);
+            await repository.RecordExportSucceededAsync(destination.Id, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

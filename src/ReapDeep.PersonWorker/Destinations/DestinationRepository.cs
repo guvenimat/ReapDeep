@@ -152,6 +152,16 @@ public sealed class DestinationRepository(NpgsqlDataSource db)
             """, new { Limit = limit, LeaseUntil = leaseUntil })).AsList();
     }
 
+    public async Task RecordExportSucceededAsync(long id, CancellationToken ct)
+    {
+        await using var conn = await db.OpenConnectionAsync(ct);
+        await conn.ExecuteAsync("""
+            UPDATE destinations
+            SET failing_since = NULL, last_error = NULL, last_error_at = NULL
+            WHERE id = @Id AND status = 'active'
+            """, new { Id = id });
+    }
+
     public async Task MarkExportDoneAsync(long destinationId, DateTime day, long rows, long bytes, string objectKey, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
