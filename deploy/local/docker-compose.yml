@@ -315,8 +315,11 @@ services:
       <<: *kafka-environment
       ConnectionStrings__Postgres: *postgres-connection
       ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD:?Missing REDIS_PASSWORD in .env - run run-local.ps1},abortConnect=false
+      GeoIp__DatabasePath: /geoip/dbip-country-lite.mmdb
       OTEL_EXPORTER_OTLP_ENDPOINT: *otel-endpoint
       OTEL_METRIC_EXPORT_INTERVAL: "10000"
+    volumes:
+      - ./geoip:/geoip:ro
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000 && printf 'GET /healthz HTTP/1.0\r\n\r\n' >&3 && head -1 <&3 | grep -q ' 200 '"]
       interval: 10s

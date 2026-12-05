@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Npgsql;
 using ReapDeep.Ingestion.Capture;
 using ReapDeep.Ingestion.Definitions;
+using ReapDeep.Ingestion.Geo;
 using ReapDeep.Ingestion.Kafka;
 using ReapDeep.Ingestion.Projects;
 using ReapDeep.Kafka;
@@ -33,6 +34,7 @@ public static class HostingExtensions
         services.AddSingleton(forwarded);
         services.AddOptions<IngestionOptions>().BindConfiguration(IngestionOptions.Section).Validated<IngestionOptions, IngestionOptionsValidator>();
         services.AddOptions<RedisOptions>().BindConfiguration(RedisOptions.Section).Validated<RedisOptions, RedisOptionsValidator>();
+        services.AddOptions<GeoIpOptions>().BindConfiguration(GeoIpOptions.Section).Validated<GeoIpOptions, GeoIpOptionsValidator>();
 
         var pg = new NpgsqlSlimDataSourceBuilder(cfg.GetConnectionString("Postgres"));
         pg.EnableTransportSecurity();
@@ -45,6 +47,9 @@ public static class HostingExtensions
         services.AddSingleton<IdempotencyRepository>();
         services.AddHostedService<IdempotencyCleanup>();
         services.AddSingleton<IngestionQuota>();
+        services.AddSingleton<GeoLookup>();
+        services.AddSingleton<IGeoLookup>(sp => sp.GetRequiredService<GeoLookup>());
+        services.AddHostedService<GeoIpReloader>();
         services.AddSingleton<ProjectKeyRepository>();
         services.AddSingleton<ProjectCache>();
         services.AddHostedService(sp => sp.GetRequiredService<ProjectCache>());

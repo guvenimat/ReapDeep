@@ -15,6 +15,18 @@ try {
     Step "Preparing .env"
     $null = Initialize-LocalEnv
 
+    Step "Preparing the GeoIP database"
+    $geoDatabase = Join-Path $PSScriptRoot "geoip\dbip-country-lite.mmdb"
+    if (-not (Test-Path $geoDatabase)) {
+        try {
+            & (Join-Path $PSScriptRoot "geoip-download.ps1")
+            if (-not (Test-Path $geoDatabase)) { throw "download did not produce $geoDatabase" }
+        }
+        catch {
+            Write-Host "WARNING: GeoIP database is not available; country lookups stay disabled. $_" -ForegroundColor Yellow
+        }
+    }
+
     Step "docker compose up -d (images are downloaded on first run, this can take a few minutes)"
     docker compose up -d
     if ($LASTEXITCODE -ne 0) { throw "docker compose up failed." }

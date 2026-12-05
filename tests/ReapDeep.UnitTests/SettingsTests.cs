@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
+using ReapDeep.Ingestion.Geo;
 using ReapDeep.Ingestion.Infrastructure;
 using ReapDeep.PersonWorker.Cohorts;
 using ReapDeep.PersonWorker.Deletion;
@@ -59,6 +60,7 @@ public class SettingsTests
     public void Every_service_starts_with_the_values_in_its_appsettings()
     {
         Valid(Ingestion, IngestionOptions.Section, new IngestionOptionsValidator());
+        Valid(Ingestion, GeoIpOptions.Section, new GeoIpOptionsValidator());
         Valid(Ingestion, IngestionRedisOptions.Section, new IngestionRedisOptionsValidator());
         Valid(Worker, CohortOptions.Section, new CohortOptionsValidator());
         Valid(Worker, DeletionOptions.Section, new DeletionOptionsValidator());
@@ -87,6 +89,8 @@ public class SettingsTests
         Assert.Contains(AppSettings.Failures(new AlertOptionsValidator(), port), f => f.Contains("Port"));
         var watchdog = AppSettings.Bind<RoutineLoadOptions>(AppSettings.Of(Worker, ("RoutineLoad:CheckSeconds", "2")), RoutineLoadOptions.Section);
         Assert.NotEmpty(AppSettings.Failures(new RoutineLoadOptionsValidator(), watchdog));
+        var geo = AppSettings.Bind<GeoIpOptions>(AppSettings.Of(Ingestion, ("GeoIp:ReloadSeconds", "9")), GeoIpOptions.Section);
+        Assert.Contains(AppSettings.Failures(new GeoIpOptionsValidator(), geo), f => f.Contains("ReloadSeconds"));
     }
 
     [Fact]

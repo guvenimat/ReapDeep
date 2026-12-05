@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using ReapDeep.Analytics;
 using ReapDeep.Ingestion.Definitions;
+using ReapDeep.Ingestion.Geo;
 using ReapDeep.Ingestion.Infrastructure;
 using ReapDeep.Ingestion.Kafka;
 using ReapDeep.Ingestion.Projects;
@@ -28,7 +29,7 @@ public static class CaptureEndpoint
         app.MapPost("/batch", Batch);
     }
 
-    static async Task<IResult> Capture(HttpContext ctx, ProjectCache projects, DefinitionTracker definitions, EventProducer producer, EventDeduplicator dedup,
+    static async Task<IResult> Capture(HttpContext ctx, ProjectCache projects, IGeoLookup geo, DefinitionTracker definitions, EventProducer producer, EventDeduplicator dedup,
         IngestionQuota quota, ILoggerFactory loggers)
     {
         if (await ReadAsync(ctx) is not { } req) return Error(StatusCodes.Status400BadRequest, IngestionErrors.InvalidJson);
@@ -40,19 +41,32 @@ public static class CaptureEndpoint
 
         var now = DateTime.UtcNow;
         var timestamps = EventTimestamps.For(now, req.SentAt);
-        var ip = IpAnonymizer.Format(ctx.Connection.RemoteIpAddress, project.AnonymizeIp);
+        var remoteIp = ctx.Connection.RemoteIpAddress;
+        var ip = IpAnonymizer.Format(remoteIp, project.AnonymizeIp);
         var ua = UserAgentParser.Parse(ctx.Request.Headers.UserAgent);
+        string? lookedUpCountry = null;
+        var hasLookedUp = false;
 
         var valid = new List<Accepted>(batch.Count);
         foreach (var e in batch)
         {
             if (!IsValid(e) || timestamps.Resolve(e.Timestamp) is not { } ts) continue;
-            valid.Add(new Accepted(e, ts, ClientEventId(e.EventId), ip));
+            var country = CountryCodes.FromProperties(e.Properties);
+            if (country is null)
+            {
+                if (!hasLookedUp)
+                {
+                    lookedUpCountry = remoteIp is null ? null : CountryCodes.Normalize(geo.Country(remoteIp));
+                    hasLookedUp = true;
+                }
+                country = lookedUpCountry;
+            }
+            valid.Add(new Accepted(EnrichCountry(e, country), ts, ClientEventId(e.EventId), ip));
         }
         return (await IngestAsync(ctx, project, valid, batch.Count, now, ua, definitions, producer, dedup, quota, loggers)).Result;
     }
 
-    static async Task<IResult> Batch(HttpContext ctx, ProjectCache projects, DefinitionTracker definitions, EventProducer producer, EventDeduplicator dedup,
+    static async Task<IResult> Batch(HttpContext ctx, ProjectCache projects, IGeoLookup geo, DefinitionTracker definitions, EventProducer producer, EventDeduplicator dedup,
         IngestionQuota quota, IdempotencyRepository requests, IngestionOptions options, ILoggerFactory loggers)
     {
         if (!projects.IsLoaded) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -72,7 +86,10 @@ public static class CaptureEndpoint
         foreach (var e in batch)
         {
             if (!IsValid(e) || ServerTimestamp(e.Timestamp, now) is not { } ts) continue;
-            valid.Add(new Accepted(e, ts, ClientEventId(e.EventId), EventIp(e.Properties, project.AnonymizeIp)));
+            var (address, storedIp) = TakeIp(e.Properties, project.AnonymizeIp);
+            var country = CountryCodes.FromProperties(e.Properties) ??
+                          (address is null ? null : CountryCodes.Normalize(geo.Country(address)));
+            valid.Add(new Accepted(EnrichCountry(e, country), ts, ClientEventId(e.EventId), storedIp));
         }
         if (idempotencyKey is null) return (await IngestAsync(ctx, project, valid, batch.Count, now, default, definitions, producer, dedup, quota, loggers)).Result;
 
@@ -171,10 +188,34 @@ public static class CaptureEndpoint
         return ts > now + EventTimestamps.MaxFuture || ts < now - EventTimestamps.MaxAge ? null : ts;
     }
 
-    public static string? EventIp(Dictionary<string, JsonElement>? properties, bool anonymize)
+    public static (IPAddress? Address, string? Stored) TakeIp(Dictionary<string, JsonElement>? properties, bool anonymize)
     {
-        if (properties is null || !properties.Remove(IpProperty, out var value)) return null;
-        return value.ValueKind == JsonValueKind.String && IPAddress.TryParse(value.GetString(), out var address) ? IpAnonymizer.Format(address, anonymize) : null;
+        if (properties is null || !properties.Remove(IpProperty, out var value)) return (null, null);
+        return value.ValueKind == JsonValueKind.String && IPAddress.TryParse(value.GetString(), out var address)
+            ? (address, IpAnonymizer.Format(address, anonymize))
+            : (null, null);
+    }
+
+    public static string? EventIp(Dictionary<string, JsonElement>? properties, bool anonymize) => TakeIp(properties, anonymize).Stored;
+
+    public static CaptureEvent EnrichCountry(CaptureEvent e, string? country)
+    {
+        var normalized = CountryCodes.Normalize(country);
+        var props = e.Properties;
+        if (normalized is null)
+        {
+            if (props is null || !props.ContainsKey(CountryCodes.Property)) return e;
+            var without = new Dictionary<string, JsonElement>(props);
+            without.Remove(CountryCodes.Property);
+            return e with { Properties = without };
+        }
+
+        if (props is null)
+            return e with { Properties = new Dictionary<string, JsonElement> { [CountryCodes.Property] = CountryCodes.Element(normalized) } };
+        if (props.TryGetValue(CountryCodes.Property, out var existing) && existing.ValueKind == JsonValueKind.String && existing.GetString() == normalized)
+            return e;
+        var updated = new Dictionary<string, JsonElement>(props) { [CountryCodes.Property] = CountryCodes.Element(normalized) };
+        return e with { Properties = updated };
     }
 
     public static string? ClientEventId(string? eventId) =>
