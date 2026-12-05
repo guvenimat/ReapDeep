@@ -48,8 +48,14 @@ public static class CaptureEndpoint
         var hasLookedUp = false;
 
         var valid = new List<Accepted>(batch.Count);
+        var dropped = 0;
         foreach (var e in batch)
         {
+            if (DropsAutocapture(e, project.AutocaptureEnabled))
+            {
+                dropped++;
+                continue;
+            }
             if (!IsValid(e) || timestamps.Resolve(e.Timestamp) is not { } ts) continue;
             var country = CountryCodes.FromProperties(e.Properties);
             if (country is null)
@@ -63,7 +69,7 @@ public static class CaptureEndpoint
             }
             valid.Add(new Accepted(GroupProperties.Normalize(EnrichCountry(e, country)), ts, ClientEventId(e.EventId), ip));
         }
-        return (await IngestAsync(ctx, project, valid, batch.Count, now, ua, definitions, producer, dedup, quota, loggers)).Result;
+        return (await IngestAsync(ctx, project, valid, batch.Count - dropped, now, ua, definitions, producer, dedup, quota, loggers)).Result;
     }
 
     static async Task<IResult> Batch(HttpContext ctx, ProjectCache projects, IGeoLookup geo, DefinitionTracker definitions, EventProducer producer, EventDeduplicator dedup,
@@ -83,15 +89,21 @@ public static class CaptureEndpoint
 
         var now = DateTime.UtcNow;
         var valid = new List<Accepted>(batch.Count);
+        var dropped = 0;
         foreach (var e in batch)
         {
+            if (DropsAutocapture(e, project.AutocaptureEnabled))
+            {
+                dropped++;
+                continue;
+            }
             if (!IsValid(e) || ServerTimestamp(e.Timestamp, now) is not { } ts) continue;
             var (address, storedIp) = TakeIp(e.Properties, project.AnonymizeIp);
             var country = CountryCodes.FromProperties(e.Properties) ??
                           (address is null ? null : CountryCodes.Normalize(geo.Country(address)));
             valid.Add(new Accepted(GroupProperties.Normalize(EnrichCountry(e, country)), ts, ClientEventId(e.EventId), storedIp));
         }
-        if (idempotencyKey is null) return (await IngestAsync(ctx, project, valid, batch.Count, now, default, definitions, producer, dedup, quota, loggers)).Result;
+        if (idempotencyKey is null) return (await IngestAsync(ctx, project, valid, batch.Count - dropped, now, default, definitions, producer, dedup, quota, loggers)).Result;
 
         var claim = await requests.ClaimAsync(project.Id, idempotencyKey, options.IdempotencyPendingTimeout, ctx.RequestAborted);
         if (claim.State == ClaimState.Done)
@@ -107,7 +119,7 @@ public static class CaptureEndpoint
         (IResult Result, CaptureResponse? Response) outcome;
         try
         {
-            outcome = await IngestAsync(ctx, project, valid, batch.Count, now, default, definitions, producer, dedup, quota, loggers);
+            outcome = await IngestAsync(ctx, project, valid, batch.Count - dropped, now, default, definitions, producer, dedup, quota, loggers);
         }
         catch
         {
@@ -235,6 +247,9 @@ public static class CaptureEndpoint
             return null;
         }
     }
+
+    public static bool DropsAutocapture(CaptureEvent e, bool enabled) =>
+        !enabled && e.Event is "$autocapture" or "$rageclick";
 
     static bool IsValid(CaptureEvent e) =>
         !string.IsNullOrEmpty(e.Event) && !string.IsNullOrEmpty(e.DistinctId) &&
