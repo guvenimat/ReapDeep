@@ -11,6 +11,7 @@ using ReapDeep.PersonWorker.Recommendations;
 using ReapDeep.QueryApi.Ai;
 using ReapDeep.QueryApi.Alerts;
 using ReapDeep.QueryApi.Auth;
+using ReapDeep.QueryApi.Groups;
 using ReapDeep.QueryApi.Infrastructure;
 using ReapDeep.Recommender.Infrastructure;
 using ReapDeep.ServiceDefaults;
@@ -77,6 +78,7 @@ public class SettingsTests
         Valid(Worker, IdentityOptions.Section, new IdentityOptionsValidator());
         Valid(Worker, WorkerStarRocksOptions.Section, new WorkerStarRocksOptionsValidator());
         Valid(QueryApi, QueryApiOptions.Section, new QueryApiOptionsValidator());
+        Valid(QueryApi, GroupsOptions.Section, new GroupsOptionsValidator());
         Valid(QueryApi, QueryApiRedisOptions.Section, new QueryApiRedisOptionsValidator());
         Valid(QueryApi, AuthOptions.Section, new AuthOptionsValidator());
         Valid(QueryApi, AlertOptions.Section, new AlertOptionsValidator());
