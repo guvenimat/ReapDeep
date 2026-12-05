@@ -246,9 +246,9 @@ Check "without a base currency raw amounts sum to 170 -> $($curRaw.revenue)" $ra
 try {
     $set = SetCurrency "EUR" @(@{ currency = "USD"; rate = 0.9 })
     Check "base currency EUR with a USD rate is saved -> $($set.Json.base_currency)" ($set.Status -eq 200 -and $set.Json.base_currency -eq "EUR")
-    $usdOk = WaitFor { $script:curUsd = (Rfm @{ purchase_event = $cur }).Json; $script:curUsd.revenue -eq 110 -and @($script:curUsd.unconverted_currencies).Count -eq 1 } 60
-    Check "USD converts at 0.9 and the currency-less amount stays 20 -> $($curUsd.revenue)" ($usdOk -and $curUsd.revenue -eq 110)
-    Check "the currency without a rate is reported: $($curUsd.unconverted_currencies -join ',')" (@($curUsd.unconverted_currencies) -contains "GBP")
+    $usdOk = WaitFor { $script:curUsdReport = (Rfm @{ purchase_event = $cur }).Json; $script:curUsdReport.revenue -eq 110 -and @($script:curUsdReport.unconverted_currencies).Count -eq 1 } 60
+    Check "USD converts at 0.9 and the currency-less amount stays 20 -> $($curUsdReport.revenue)" ($usdOk -and $curUsdReport.revenue -eq 110)
+    Check "the currency without a rate is reported: $($curUsdReport.unconverted_currencies -join ',')" (@($curUsdReport.unconverted_currencies) -contains "GBP")
     $personCur = (S GET "/persons/$curUsd/rfm?purchase_event=$cur").Json
     Check "person RFM is in the base currency -> $($personCur.monetary) $($personCur.base_currency)" ($personCur.monetary -eq 90 -and $personCur.base_currency -eq "EUR")
     $null = SetCurrency "EUR" @(@{ currency = "USD"; rate = 0.9 }, @{ currency = "GBP"; rate = 1.2 })
