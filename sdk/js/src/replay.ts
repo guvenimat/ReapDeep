@@ -216,26 +216,8 @@ async function encode(text: string): Promise<{ bytes: Uint8Array; encoding: 'gzi
   const source = new TextEncoder().encode(text)
   if (typeof globalThis.CompressionStream === 'undefined') return { bytes: source, encoding: 'none' }
   try {
-    const compression = new CompressionStream('gzip')
-    const writer = compression.writable.getWriter()
-    await writer.write(source)
-    await writer.close()
-    const reader = compression.readable.getReader()
-    const chunks: Uint8Array[] = []
-    let length = 0
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      chunks.push(value)
-      length += value.length
-    }
-    const bytes = new Uint8Array(length)
-    let offset = 0
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset)
-      offset += chunk.length
-    }
-    return { bytes, encoding: 'gzip' }
+    const stream = new Response(source).body!.pipeThrough(new globalThis.CompressionStream('gzip'))
+    return { bytes: new Uint8Array(await new Response(stream).arrayBuffer()), encoding: 'gzip' }
   } catch {
     return { bytes: source, encoding: 'none' }
   }
