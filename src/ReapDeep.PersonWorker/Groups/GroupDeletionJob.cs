@@ -33,7 +33,7 @@ public sealed class GroupDeletionJob(GroupRepository groups, StarRocksStore? sto
             {
                 log.LogError(ex, "Group deletion failed; retrying in the next run");
             }
-            await Task.Delay(options.DeletionPollSeconds, ct);
+            await Task.Delay(TimeSpan.FromSeconds(options.DeletionPollSeconds), ct);
         }
     }
 }

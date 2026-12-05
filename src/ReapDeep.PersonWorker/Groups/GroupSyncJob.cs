@@ -23,7 +23,7 @@ public sealed class GroupSyncJob(GroupSyncService sync, GroupsOptions options, I
             {
                 log.LogError(ex, "Group sync failed; retrying in the next run");
             }
-            await Task.Delay(options.SyncSeconds, ct);
+            await Task.Delay(TimeSpan.FromSeconds(options.SyncSeconds), ct);
         }
     }
 }
