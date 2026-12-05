@@ -35,6 +35,18 @@ public sealed class ProjectRepository(NpgsqlDataSource db)
         await conn.ExecuteAsync("UPDATE projects SET anonymize_ip = @Anonymize WHERE id = @Id", new { Id = projectId, Anonymize = anonymize });
     }
 
+    public async Task<bool?> GetAutocaptureAsync(long projectId, CancellationToken ct)
+    {
+        await using var conn = await db.OpenConnectionAsync(ct);
+        return await conn.ExecuteScalarAsync<bool?>("SELECT autocapture_enabled FROM projects WHERE id = @Id", new { Id = projectId });
+    }
+
+    public async Task SetAutocaptureEnabledAsync(long projectId, bool enabled, CancellationToken ct)
+    {
+        await using var conn = await db.OpenConnectionAsync(ct);
+        await conn.ExecuteAsync("UPDATE projects SET autocapture_enabled = @Enabled WHERE id = @Id", new { Id = projectId, Enabled = enabled });
+    }
+
     public async Task SetRecommendationSecretAsync(long projectId, string secret, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);

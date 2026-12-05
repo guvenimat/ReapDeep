@@ -16,6 +16,8 @@ public static class ProjectEndpoints
     {
         api.MapGet("/project", Current);
         api.MapPatch("/project", UpdateSettings).RequireManager();
+        api.MapGet("/project/autocapture", GetAutocapture);
+        api.MapPut("/project/autocapture", SetAutocapture).RequireManager();
         api.MapPost("/projects", Create).RequireOwner();
         api.MapDelete("/project", Delete).RequireOwner();
         api.MapPost("/project/recommendation-secret", RotateRecommendationSecret).RequireManager();
@@ -35,6 +37,21 @@ public static class ProjectEndpoints
         Ensure.That(req.AnonymizeIp is not null, OrganizationErrors.AnonymizeIpRequired);
         await projects.SetAnonymizeIpAsync(project.ProjectId, req.AnonymizeIp!.Value, ct);
         return await Current(project, projects, ai, access, ct);
+    }
+
+    static async Task<IResult> GetAutocapture(ProjectContext project, ProjectRepository projects, CancellationToken ct)
+    {
+        var enabled = await projects.GetAutocaptureAsync(project.ProjectId, ct);
+        return enabled is null
+            ? ApiResults.NotFound(OrganizationErrors.ProjectNotFound)
+            : ApiResults.Ok(new AutocaptureSettings(enabled.Value), AppJsonContext.Default.AutocaptureSettings);
+    }
+
+    static async Task<IResult> SetAutocapture(AutocaptureSettingsRequest req, ProjectContext project, ProjectRepository projects, CancellationToken ct)
+    {
+        Ensure.That(req.Enabled is not null, OrganizationErrors.AutocaptureEnabledRequired);
+        await projects.SetAutocaptureEnabledAsync(project.ProjectId, req.Enabled!.Value, ct);
+        return ApiResults.Ok(new AutocaptureSettings(req.Enabled.Value), AppJsonContext.Default.AutocaptureSettings);
     }
 
     static async Task<IResult> RotateRecommendationSecret(ProjectContext project, ProjectRepository projects, CancellationToken ct)

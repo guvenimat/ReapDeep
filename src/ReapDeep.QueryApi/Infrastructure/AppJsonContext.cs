@@ -98,6 +98,8 @@ namespace ReapDeep.QueryApi.Infrastructure;
 [JsonSerializable(typeof(CreateProjectRequest))]
 [JsonSerializable(typeof(ProjectDetail))]
 [JsonSerializable(typeof(ProjectSettingsRequest))]
+[JsonSerializable(typeof(AutocaptureSettings))]
+[JsonSerializable(typeof(AutocaptureSettingsRequest))]
 [JsonSerializable(typeof(CurrencySettings))]
 [JsonSerializable(typeof(CurrencyRate))]
 [JsonSerializable(typeof(List<CurrencyRate>))]
