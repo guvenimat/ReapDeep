@@ -212,6 +212,8 @@ The dashboard opens in a dark theme; the light theme is one click away in the si
 
 The Web analytics page (`POST /api/v1/query/web`) is built from `$pageview` events and the columns ingestion already fills: `session_id`, `pathname`, `referring_domain`, `utm_source`/`utm_medium`/`utm_campaign`, `device_type`, `browser` and `os`. It takes the date range, the project's time zone and the usual property and cohort filters, and runs four queries per load through the result cache and the per-request limit of 4 parallel StarRocks queries.
 
+The chart interval can be chosen (hour, day, week or month); without a choice the server picks it from the range length.
+
 - **Visitors** are unique persons (anonymous and identified ids merged) with a pageview; **pageviews** count `$pageview` events.
 - A **session** is the SDK's `$session_id` (30 minutes of inactivity, 24 hours at most) with at least one pageview. A **bounce** is a session with exactly one pageview, and the **session duration** runs from the session's first to its last event of any kind. Every tile is compared with the previous period of the same length; a session belongs to the period in which it started.
 - Entry page, referrer, UTM values and device are taken from each session's first pageview, so later internal pages do not count as sources. A missing referrer counts as direct, and so does a referrer from the page's own host (a new session after 30 minutes of inactivity), so the site does not appear as its own traffic source. Each table shows the top 10 values (`limit` up to 100) with sessions, visitors, bounce rate and average duration. The chart takes chart notes and the view can be saved as an insight with a CSV export.

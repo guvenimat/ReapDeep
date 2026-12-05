@@ -155,6 +155,11 @@ Check "day 1: 3 visitors, 6 pageviews (the 00:30 local pageview is 21:30 UTC the
 Check "day 2: 2 visitors, 4 pageviews -> $($s[1].visitors)/$($s[1].pageviews)" ($s[1].visitors -eq 2 -and $s[1].pageviews -eq 4)
 $hourly = (Web @{ date_from = (Ymd $day1); date_to = (Ymd $day2) } $project.id).Json
 Check "without an interval a 2-day range is hourly: 48 buckets, 10 pageviews -> $(@($hourly.series).Count)" ($hourly.interval -eq "hour" -and @($hourly.series).Count -eq 48 -and (@($hourly.series) | Measure-Object pageviews -Sum).Sum -eq 10)
+$dailyPageviews = (@($s) | Measure-Object pageviews -Sum).Sum
+$weekly = (Web @{ date_from = (Ymd $day1); date_to = (Ymd $day2); interval = "week" } $project.id).Json
+Check "week interval: $($weekly.interval), $(@($weekly.series).Count) bucket(s), $dailyPageviews pageviews" ($weekly.interval -eq "week" -and @($weekly.series).Count -ge 1 -and (@($weekly.series) | Measure-Object pageviews -Sum).Sum -eq $dailyPageviews)
+$monthly = (Web @{ date_from = (Ymd $day1); date_to = (Ymd $day2); interval = "month" } $project.id).Json
+Check "month interval: $($monthly.interval), $(@($monthly.series).Count) bucket(s), $dailyPageviews pageviews" ($monthly.interval -eq "month" -and @($monthly.series).Count -ge 1 -and (@($monthly.series) | Measure-Object pageviews -Sum).Sum -eq $dailyPageviews)
 
 Write-Host "`n4) Pages"
 Check "top pages by pageviews: / 5 (4 visitors), /pricing 3 (2), /blog/post 1, /checkout 1" (Same $r.pages @("/:5:4", "/pricing:3:2", "/blog/post:1:1", "/checkout:1:1"))
