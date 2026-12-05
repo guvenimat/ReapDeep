@@ -8,7 +8,7 @@ public static class WebSql
     public const int MaxLimit = 100;
 
     public static readonly string[] Dimensions =
-        ["entry_page", "referring_domain", "utm_source", "utm_medium", "utm_campaign", "device_type", "browser", "os"];
+        ["entry_page", "referring_domain", "utm_source", "utm_medium", "utm_campaign", "device_type", "browser", "os", "country"];
 
     public static string DefaultInterval(TimeRange range) => (range.ToUtc - range.FromUtc) switch
     {
@@ -51,8 +51,9 @@ public static class WebSql
         var referrer = $"CASE WHEN e.referring_domain IS NULL OR lower(e.referring_domain) = lower(e.host) " +
                        $"OR lower(e.referring_domain) = concat('www.', lower(e.host)) " +
                        $"OR concat('www.', lower(e.referring_domain)) = lower(e.host) THEN {b.P(Direct)} ELSE e.referring_domain END";
+        var country = ColumnMapper.Expression(b, "event", "$country_code");
         var ev = b.Select($"{b.Person()} AS person, e.session_id AS sid, e.timestamp AS ts, IF(e.event = {b.P(Pageview)}, 1, 0) AS pv, " +
-                          $"e.pathname AS entry_page, {referrer} AS referring_domain, " +
+                          $"e.pathname AS entry_page, {referrer} AS referring_domain, {country} AS country, " +
                           "e.utm_source, e.utm_medium, e.utm_campaign, e.device_type, e.browser, e.os");
         const string first = "IF(pv = 1, ts, NULL)";
         var attributes = string.Join(", ", Dimensions.Select(d => $"min_by({d}, {first}) AS {d}"));

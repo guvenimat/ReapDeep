@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bucketLabel, compact, initials, niceTicks, pct, shortId, signedPct } from '../lib/format'
+import { breakdownLabel, bucketLabel, compact, initials, niceTicks, pct, regionName, shortId, signedPct } from '../lib/format'
 
 describe('format', () => {
   it('formats buckets for each interval', () => {
@@ -29,5 +29,13 @@ describe('format', () => {
     expect(shortId('01a192fd-b28d-7ccf-afff-dfd467e52ce6')).toBe('01a192fd…2ce6')
     expect(shortId('customer-42')).toBe('customer-42')
     expect(initials('Ada Lovelace')).toBe('AL')
+  })
+
+  it('displays country codes as region names when the breakdown is country', () => {
+    expect(regionName(null)).toBe('Unknown')
+    expect(regionName('US')).toBe('United States')
+    expect(regionName('not-a-region')).toBe('not-a-region')
+    expect(breakdownLabel('TR', '$country_code')).toBe(regionName('TR'))
+    expect(breakdownLabel('desktop', '$device_type')).toBe('desktop')
   })
 })

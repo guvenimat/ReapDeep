@@ -32,7 +32,7 @@ export function InsightTile({ insight, range }: { insight: Insight; range: Range
 function TrendTile({ state, range }: { state: TrendState; range: Range }) {
   const body = JSON.stringify(trendBody(state, range))
   const q = useQuery((signal) => api.trends(JSON.parse(body), signal), [body])
-  const series = trendChartSeries(q.data)
+  const series = trendChartSeries(q.data, state.breakdown?.property)
   const current = visibleResults(q.data).filter((r) => !r.compare)
   const buckets = current[0]?.data.map((d) => d.bucket) ?? []
   const interval = trendInterval(state, range)
@@ -50,7 +50,7 @@ function TrendTile({ state, range }: { state: TrendState; range: Range }) {
 function FunnelTile({ state, range }: { state: FunnelState; range: Range }) {
   const body = JSON.stringify(funnelBody(state, range))
   const q = useQuery((signal) => api.funnels(JSON.parse(body), signal), [body])
-  const groups = funnelGroups(q.data)
+  const groups = funnelGroups(q.data, state.breakdown?.property)
   const steps = q.data?.results.length === 1 ? q.data.results[0].steps : undefined
   const last = steps?.[steps.length - 1]
   return (

@@ -2,12 +2,25 @@ import type { Interval } from '../api/types'
 
 const nf = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 const compactNf = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
+const regionNames = new Intl.DisplayNames(['en'], { type: 'region' })
 
 export const num = (n: number) => nf.format(n)
 export const ms = (n: number) => `${nf.format(Math.round(n))} ms`
 export const compact = (n: number) => (Math.abs(n) >= 1000 ? compactNf.format(n) : nf.format(n))
 export const pct = (r: number) => `${(r * 100).toLocaleString('en-US', { maximumFractionDigits: 1 })}%`
 export const signedPct = (n: number) => `${n > 0 ? '+' : ''}${nf.format(Math.round(n * 10) / 10)}%`
+
+export function regionName(code: string | null | undefined): string {
+  if (!code) return 'Unknown'
+  try {
+    return regionNames.of(code) ?? code
+  } catch {
+    return code
+  }
+}
+
+export const breakdownLabel = (value: string | null | undefined, property?: string | null) =>
+  property === '$country_code' ? regionName(value) : value ?? ''
 
 export function bucketLabel(bucket: string, interval: Interval, long = false): string {
   const [date, time] = bucket.split('T')

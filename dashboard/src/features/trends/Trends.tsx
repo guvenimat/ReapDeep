@@ -5,7 +5,7 @@ import { Legend, MAX_SERIES, seriesColor } from '../../components/charts/common'
 import { TimeChart, type ChartSeries } from '../../components/charts/TimeChart'
 import { AddButton, BreakdownEditor, completeBreakdown, completeFilters, EditorSection, FilterEditor, SuggestInput, eventOrAction } from '../../components/editors'
 import { Card, IconButton, Segmented, StatTile, Status } from '../../components/ui'
-import { bucketLabel, ms, num, pct } from '../../lib/format'
+import { breakdownLabel, bucketLabel, ms, num, pct } from '../../lib/format'
 import { useDebounced, useQuery } from '../../lib/hooks'
 import { SaveInsight } from '../insights/SaveInsight'
 import { AnnotationNotes, useAnnotations } from '../insights/Annotations'
@@ -55,11 +55,12 @@ export function trendBody(state: TrendState, range: Range) {
   }
 }
 
-export function trendLabel(r: TrendResult) {
-  if (r.metric === 'formula') return [`Formula: ${r.event}`, r.breakdown_value, r.compare && 'previous period'].filter(Boolean).join(' · ')
+export function trendLabel(r: TrendResult, breakdownProperty?: string | null) {
+  const breakdown = r.breakdown_value === null ? null : breakdownLabel(r.breakdown_value, breakdownProperty)
+  if (r.metric === 'formula') return [`Formula: ${r.event}`, breakdown, r.compare && 'previous period'].filter(Boolean).join(' · ')
   const m = METRICS.find((x) => x.id === r.metric)
   const metric = m?.property ? `${m.label} ${r.property}` : m?.label
-  return [r.event, metric, r.breakdown_value, r.compare && 'previous period'].filter(Boolean).join(' · ')
+  return [r.event, metric, breakdown, r.compare && 'previous period'].filter(Boolean).join(' · ')
 }
 
 export function visibleResults(data?: TrendResponse) {
@@ -69,11 +70,11 @@ export function visibleResults(data?: TrendResponse) {
 
 const sameSeries = (a: TrendResult, b: TrendResult) => a.series === b.series && a.breakdown_value === b.breakdown_value
 
-export function trendChartSeries(data?: TrendResponse): ChartSeries[] {
+export function trendChartSeries(data?: TrendResponse, breakdownProperty?: string | null): ChartSeries[] {
   const visible = visibleResults(data)
   const current = visible.filter((r) => !r.compare).slice(0, MAX_SERIES)
   const single = new Set(current.map((r) => `${r.event}|${r.metric}|${r.property}`)).size === 1
-  const label = (r: TrendResult) => (single && r.breakdown_value !== null ? r.breakdown_value : trendLabel(r))
+  const label = (r: TrendResult) => (single && r.breakdown_value !== null ? breakdownLabel(r.breakdown_value, breakdownProperty) : trendLabel(r, breakdownProperty))
   const series: ChartSeries[] = current.map((r, i) => ({ key: `${i}`, label: label(r), colorIndex: i, values: r.data.map((d) => d.count) }))
   visible.filter((r) => r.compare).forEach((r, k) => {
     const i = current.findIndex((c) => sameSeries(c, r))
@@ -103,7 +104,7 @@ export function Trends({ params, range, onChange, onInsight }: {
   const current = visible.filter((r) => !r.compare)
   const buckets = current[0]?.data.map((d) => d.bucket) ?? []
   const annotations = useAnnotations(buckets, interval)
-  const chartSeries = trendChartSeries(q.data)
+  const chartSeries = trendChartSeries(q.data, state.breakdown?.property)
   const previousOf = (r: TrendResult) => visible.find((p) => p.compare && sameSeries(p, r))
 
   return (
@@ -174,7 +175,7 @@ export function Trends({ params, range, onChange, onInsight }: {
                 const prev = previousOf(r)
                 const delta = prev ? change(r.total, prev.total) : null
                 return (
-                  <StatTile key={i} swatch={seriesColor(i)} label={chartSeries[i]?.label ?? trendLabel(r)} value={num(r.total)} testId={`trend-total-${i}`}
+                  <StatTile key={i} swatch={seriesColor(i)} label={chartSeries[i]?.label ?? trendLabel(r, state.breakdown?.property)} value={num(r.total)} testId={`trend-total-${i}`}
                     hint={prev
                       ? (delta === null ? `Previous period: ${num(prev.total)}` : `${delta >= 0 ? '+' : '−'}${pct(Math.abs(delta))} vs previous period (${num(prev.total)})`)
                       : peak.count > 0 ? `Peak ${num(peak.count)} · ${bucketLabel(peak.bucket, interval)}` : 'No events'} />
@@ -209,7 +210,7 @@ export function Trends({ params, range, onChange, onInsight }: {
                     <tr key={i} className={r.compare ? 'muted-row' : undefined}>
                       <td className="nowrap sticky-col">
                         {r.series && r.series !== 'formula' && <span className="series-letter sm">{r.series}</span>}
-                        {trendLabel(r)}
+                        {trendLabel(r, state.breakdown?.property)}
                       </td>
                       <td className="num strong">{num(r.total)}</td>
                       {r.data.map((d) => <td key={d.bucket} className="num">{num(d.count)}</td>)}

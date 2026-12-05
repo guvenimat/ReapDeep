@@ -95,6 +95,7 @@ do not use Dapper: their SQL and parameter lists are generated at run time by `S
 - a corrected timestamp: the client clock skew is measured from `sent_at`, future timestamps (more than
   one hour) fall back to server time, and events older than 364 days are rejected;
 - user agent parsing into browser, OS and device type;
+- GeoIP country lookup (DB-IP Lite) into `$country_code`, before the client IP is anonymized;
 - promotion of common properties (`$current_url`, `$pathname`, `utm_*`, screen size, ...) to their own
   columns, removing them from the JSON blob. A value that does not fit its column (an object, an
   array, or a non-integer screen size) stays in the JSON blob instead of being dropped;
@@ -374,7 +375,7 @@ Every metric can filter its goal events by event properties only; exposure event
 | Entry page, source and device come from the session's first pageview (`min_by(x, IF(pv = 1, ts, NULL))`) | the first event, or every event | internal pages carry the site itself as referrer and SDK events can precede the first pageview; StarRocks' `min_by` skips rows whose key is NULL, so the condition picks the first pageview in the same pass |
 | Four queries per load (overview of both periods, time series, top pages, session breakdowns as one `UNION ALL` over a shared session CTE) | one query per table and tab (11) | stays under the per-request limit of 4 parallel queries, so one page load never waits for its own queries in the StarRocks queue |
 | The previous period is read in the same scan as the current one and split by the session's start | a second set of queries | one query instead of two; a session counts in the period in which it started |
-| No country breakdown | GeoIP lookup at ingestion | needs a GeoIP database (licensing, updates) and a new column with a Routine Load and contract change; left for a separate decision |
+| Country is stored as `$country_code` in the `events.properties` JSON, not as a column | a new `events` column with a Routine Load change | no schema or Routine Load change; flat JSON already keeps frequent keys cheap, and country is low cardinality and only read in breakdowns and filters |
 
 ### RFM and lifecycle
 

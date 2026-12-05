@@ -68,7 +68,7 @@ export interface LifecycleResponse {
   event: string | null; period: 'day' | 'week' | 'month'; lookback_days: number; timezone: string
   periods: ({ start: string } & Record<LifecycleStatus, number>)[]; took_ms: number
 }
-export type WebDimension = 'entry_page' | 'referring_domain' | 'utm_source' | 'utm_medium' | 'utm_campaign' | 'device_type' | 'browser' | 'os'
+export type WebDimension = 'entry_page' | 'referring_domain' | 'utm_source' | 'utm_medium' | 'utm_campaign' | 'device_type' | 'browser' | 'os' | 'country'
 export interface WebSummary {
   visitors: number; pageviews: number; sessions: number; bounces: number; bounce_rate: number | null; avg_session_seconds: number | null
 }

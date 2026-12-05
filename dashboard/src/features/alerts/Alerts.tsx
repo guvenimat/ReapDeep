@@ -25,7 +25,7 @@ const WEB_METRICS = [
   { id: 'web:bounce_rate', label: 'Bounce rate' },
   { id: 'web:avg_session_seconds', label: 'Avg. session duration' },
 ]
-const DEFAULT_ROOT_CAUSE_DIMENSIONS = '$device_type, $browser, $os, $referring_domain, utm_source, utm_medium, utm_campaign'
+const DEFAULT_ROOT_CAUSE_DIMENSIONS = '$device_type, $browser, $os, $referring_domain, utm_source, utm_medium, utm_campaign, $country_code'
 const MAX_ROOT_CAUSE_DIMENSIONS = 5
 
 const metricLabel = (metric: string | null) => {
