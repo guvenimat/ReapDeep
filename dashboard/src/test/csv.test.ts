@@ -34,7 +34,7 @@ describe('csv', () => {
     })
     const experiment = experimentCsv({
       experiment_id: 1, metric_kind: 'conversion', test: 'two_proportion_z', control_variant: 'control',
-      date_from: '2026-11-01', date_to: '2026-11-02', excluded_persons: 0, srm: null, secondary: [], took_ms: 1,
+      date_from: '2026-11-01', date_to: '2026-11-02', excluded_persons: 0, srm: null, interval: 'day', series: [], secondary: [], took_ms: 1,
       variants: [{
         key: 'control', percentage: 50, is_control: true, persons: 10, conversions: 2, mean: 0.2, standard_deviation: null, comparison: null,
       }],
@@ -48,7 +48,7 @@ describe('csv', () => {
   it('names a filtered primary metric in the csv', () => {
     const experiment = experimentCsv({
       experiment_id: 1, metric_kind: 'conversion', test: 'two_proportion_z', control_variant: 'control',
-      date_from: '2026-11-01', date_to: '2026-11-02', excluded_persons: 0, srm: null, took_ms: 1,
+      date_from: '2026-11-01', date_to: '2026-11-02', excluded_persons: 0, srm: null, interval: 'day', series: [], took_ms: 1,
       variants: [{
         key: 'control', percentage: 50, is_control: true, persons: 10, conversions: 2, mean: 0.2, standard_deviation: null, comparison: null,
       }],
@@ -61,7 +61,7 @@ describe('csv', () => {
   it('names a filtered secondary metric in the csv', () => {
     const experiment = experimentCsv({
       experiment_id: 1, metric_kind: 'conversion', test: 'two_proportion_z', control_variant: 'control',
-      date_from: '2026-11-01', date_to: '2026-11-02', excluded_persons: 0, srm: null, took_ms: 1,
+      date_from: '2026-11-01', date_to: '2026-11-02', excluded_persons: 0, srm: null, interval: 'day', series: [], took_ms: 1,
       variants: [{
         key: 'control', percentage: 50, is_control: true, persons: 10, conversions: 2, mean: 0.2, standard_deviation: null, comparison: null,
       }],

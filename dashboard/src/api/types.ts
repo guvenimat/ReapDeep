@@ -253,9 +253,11 @@ export interface ExperimentMetricResults {
   metric_kind: MetricKind; metric: ExperimentMetric; test: 'two_proportion_z' | 'welch_t'; variants: ExperimentVariantResult[]
   excluded_persons: number; srm: ExperimentSrm | null; error?: string | null
 }
+export interface ExperimentSeries { variant: string; buckets: string[]; values: (number | null)[]; persons: number[] }
 export interface ExperimentResults {
   experiment_id: number; metric_kind: MetricKind; test: 'two_proportion_z' | 'welch_t'; control_variant: string; date_from: string; date_to: string
-  variants: ExperimentVariantResult[]; excluded_persons: number; srm: ExperimentSrm | null; secondary: ExperimentMetricResults[]; took_ms: number
+  variants: ExperimentVariantResult[]; excluded_persons: number; srm: ExperimentSrm | null; interval: Interval; series: ExperimentSeries[]
+  secondary: ExperimentMetricResults[]; took_ms: number
 }
 export interface SampleSize {
   per_variant: number; total: number; baseline_rate: number; relative_lift: number; alpha: number; power: number; variants: number

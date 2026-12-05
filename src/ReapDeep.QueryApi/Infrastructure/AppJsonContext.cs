@@ -147,6 +147,7 @@ namespace ReapDeep.QueryApi.Infrastructure;
 [JsonSerializable(typeof(ExperimentsResponse))]
 [JsonSerializable(typeof(ExperimentResultsKey))]
 [JsonSerializable(typeof(ExperimentResults))]
+[JsonSerializable(typeof(ExperimentSeries))]
 [JsonSerializable(typeof(ExperimentMetricResults))]
 [JsonSerializable(typeof(ExperimentMetric))]
 [JsonSerializable(typeof(SampleSizeRequest))]

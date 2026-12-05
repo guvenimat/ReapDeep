@@ -167,6 +167,10 @@ try {
     Check "z = 2.3094010767585025 and p = 0.020921335337794035 (pooled two-proportion z-test)" ((Near 2.3094010767585025 $t1.comparison.statistic) -and (Near 0.020921335337794035 $t1.comparison.p_value 1e-9) -and $r1.test -eq "two_proportion_z")
     Check "95% CI of the difference [0.015699, 0.184301], lift +50% [-2.32%, +102.32%], significant" ((Near 0.01569876146648773 $t1.comparison.difference_low) -and (Near 0.1843012385335122 $t1.comparison.difference_high) -and (Near 0.5 $t1.comparison.relative_lift) -and (Near -0.02316722085243128 $t1.comparison.relative_low) -and (Near 1.023167220852431 $t1.comparison.relative_high) -and $t1.comparison.significant)
     Check "balanced exposure 200/200 -> no SRM warning (chi2 0, p 1)" ($r1.srm -and -not $r1.srm.warning -and (Near 0 $r1.srm.chi_square) -and (Near 1 $r1.srm.p_value))
+    $series = @($r1.series)
+    $seriesControl = @($series | Where-Object { $_.variant -eq "control" })[0]
+    $seriesTest = @($series | Where-Object { $_.variant -eq "test" })[0]
+    Check "result series has one entry per variant and ends at the overall value" ($series.Count -eq 2 -and $seriesControl -and $seriesTest -and $r1.interval -eq "day" -and (Near ([math]::Round($c.mean * 100, 4)) $seriesControl.values[-1] 1e-9) -and (Near ([math]::Round($t1.mean * 100, 4)) $seriesTest.values[-1] 1e-9))
 
     Write-Host "`n5) Funnel and conversion window"
     $r2 = (Fresh "/experiments/$($x2.id)/results").Json

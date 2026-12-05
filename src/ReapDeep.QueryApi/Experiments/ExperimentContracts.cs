@@ -29,8 +29,11 @@ public sealed record ExperimentSrm(double ChiSquare, double PValue, bool Warning
 public sealed record ExperimentMetricResults(string MetricKind, ExperimentMetric Metric, string Test, List<ExperimentVariantResult> Variants,
     long ExcludedPersons, ExperimentSrm? Srm, string? Error = null);
 
+public sealed record ExperimentSeries(string Variant, List<string> Buckets, List<double?> Values, List<long> Persons);
+
 public sealed record ExperimentResults(
     long ExperimentId, string MetricKind, string Test, string ControlVariant, DateTime DateFrom, DateTime DateTo,
-    List<ExperimentVariantResult> Variants, long ExcludedPersons, ExperimentSrm? Srm, List<ExperimentMetricResults> Secondary, double TookMs);
+    List<ExperimentVariantResult> Variants, long ExcludedPersons, ExperimentSrm? Srm, string Interval, List<ExperimentSeries> Series,
+    List<ExperimentMetricResults> Secondary, double TookMs);
 
 public sealed record SampleSizeRequest(double? BaselineRate, double? RelativeLift, double? Alpha, double? Power, int? Variants);

@@ -9,6 +9,7 @@ namespace ReapDeep.QueryApi.Experiments;
 public sealed class ExperimentService(StarRocksClient starRocks, ILogger<ExperimentService> log)
 {
     public sealed record VariantRow(string? Variant, long Persons, long Converted, double Mean, double? Variance);
+    public sealed record SeriesRow(string? Variant, string Bucket, long Persons, double Outcome);
 
     public static ExperimentResultsKey Key(Experiment x, DateTime now)
     {
@@ -21,16 +22,58 @@ public sealed class ExperimentService(StarRocksClient starRocks, ILogger<Experim
     {
         var sw = Stopwatch.StartNew();
         var (from, to) = ExperimentRules.Range(x.StartDate, x.EndDate, DateTime.UtcNow);
+        var interval = to - from <= TimeSpan.FromDays(92) ? "day" : "week";
         using var gate = StarRocksClient.RequestGate();
         var primary = MeasureAsync(project, x, x.Metric, from, to, gate, ct);
+        var series = SeriesAsync(project, x, from, to, interval, gate, ct);
         var secondary = x.SecondaryMetrics.Select(m => SecondaryAsync(m, () => MeasureAsync(project, x, m, from, to, gate, ct), log, ct)).ToList();
         var primaryResult = await primary;
         var secondaryResults = await Task.WhenAll(secondary);
         return primaryResult with
         {
+            Interval = interval,
+            Series = await series,
             Secondary = secondaryResults.ToList(),
             TookMs = sw.Elapsed.TotalMilliseconds,
         };
+    }
+
+    async Task<List<ExperimentSeries>> SeriesAsync(ProjectContext project, Experiment x, DateTime from, DateTime to, string interval, SemaphoreSlim gate,
+        CancellationToken ct)
+    {
+        var range = TimeRange.Between(from, to, project.TimeZone);
+        var query = ExperimentSql.Series(new SqlBuilder(project.ProjectId, from, to), x.FlagKey, x.Variants.Select(v => v.Key).ToList(), x.Metric,
+            interval, range, project.TimeZoneId);
+        var rows = await starRocks.QueryAsync(query, r => new SeriesRow(
+            r.IsDBNull(0) ? null : r.GetString(0), TimeRange.Format(r.GetDateTime(1)), Convert.ToInt64(r.GetValue(2)),
+            r.IsDBNull(3) ? 0 : Convert.ToDouble(r.GetValue(3))), gate, ct);
+        return rows.Count == 0
+            ? []
+            : CumulativeSeries(range.Buckets(interval).Select(TimeRange.Format).ToList(), rows, x.Variants.Select(v => v.Key).ToList(),
+                x.Metric.Kind != MetricKinds.Revenue);
+    }
+
+    public static List<ExperimentSeries> CumulativeSeries(IReadOnlyList<string> buckets, IReadOnlyList<SeriesRow> rows, IReadOnlyList<string> variants,
+        bool percentage)
+    {
+        var byVariant = rows.Where(r => r.Variant is not null).GroupBy(r => r.Variant!).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        return variants.Select(variant =>
+        {
+            var found = byVariant.GetValueOrDefault(variant) ?? [];
+            long persons = 0;
+            double outcome = 0;
+            var values = new List<double?>();
+            var cumulativePersons = new List<long>();
+            foreach (var bucket in buckets)
+            {
+                var row = found.FirstOrDefault(r => r.Bucket == bucket);
+                persons += row?.Persons ?? 0;
+                outcome += row?.Outcome ?? 0;
+                cumulativePersons.Add(persons);
+                values.Add(persons == 0 ? null : Math.Round(percentage ? outcome / persons * 100 : outcome / persons, 4));
+            }
+            return new ExperimentSeries(variant, buckets.ToList(), values, cumulativePersons);
+        }).ToList();
     }
 
     public static async Task<ExperimentMetricResults> SecondaryAsync(ExperimentMetric metric, Func<Task<ExperimentResults>> measure, ILogger log,
@@ -82,7 +125,8 @@ public sealed class ExperimentService(StarRocksClient starRocks, ILogger<Experim
 
         var srm = ExperimentStats.SampleRatioMismatch(x.Variants.Select(v => ((byKey.GetValueOrDefault(v.Key) ?? empty).Persons, v.Percentage)).ToList());
         return new ExperimentResults(x.Id, x.Metric.Kind ?? MetricKinds.Conversion, revenue ? "welch_t" : "two_proportion_z", x.ControlVariant,
-            from, to, variants, excluded, srm is null ? null : new ExperimentSrm(srm.ChiSquare, srm.PValue, srm.Mismatch, ExperimentStats.SrmAlpha), [], 0);
+            from, to, variants, excluded, srm is null ? null : new ExperimentSrm(srm.ChiSquare, srm.PValue, srm.Mismatch, ExperimentStats.SrmAlpha),
+            "", [], [], 0);
     }
 
     static ExperimentComparison? Compare(bool revenue, VariantRow control, VariantRow row)

@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { api, errorMessage } from '../../api/client'
-import type { Experiment, ExperimentComparison, ExperimentInput, ExperimentMetric, ExperimentStatus, ExperimentVariantResult, Filter, MetricKind, SampleSize } from '../../api/types'
+import type { Experiment, ExperimentComparison, ExperimentInput, ExperimentMetric, ExperimentResults, ExperimentStatus, ExperimentVariantResult, Filter, MetricKind, SampleSize } from '../../api/types'
+import { Legend } from '../../components/charts/common'
+import { TimeChart, type ChartSeries } from '../../components/charts/TimeChart'
 import { FilterEditor, SuggestInput } from '../../components/editors'
 import { Icon } from '../../components/icons'
 import { Badge, Card, FormMessage, IconButton, Segmented, StatTile, Status } from '../../components/ui'
@@ -8,6 +10,7 @@ import { downloadCsv, experimentCsv } from '../../lib/csv'
 import { ago, dateTime, duration, num } from '../../lib/format'
 import { useQuery } from '../../lib/hooks'
 import { ExplainCard } from '../ai/AiAnswer'
+import { AnnotationNotes, useAnnotations } from '../insights/Annotations'
 
 const KINDS: { id: MetricKind; label: string }[] = [
   { id: 'conversion', label: 'Conversion' },
@@ -258,6 +261,7 @@ function ExperimentResultsCard({ experiment, version }: { experiment: Experiment
               <StatTile label="Sample ratio" value={r.srm ? (r.srm.warning ? 'Mismatch' : 'OK') : '—'} hint={r.srm ? `p = ${pValue(r.srm.p_value)}` : 'Needs exposures'} />
               <StatTile label="Goal" value={revenue ? 'Revenue' : experiment.metric.kind === 'funnel' ? 'Funnel' : 'Conversion'} hint={describeMetric(experiment.metric)} />
             </div>
+            {r.series.length > 0 && <ExperimentChart results={r} metric={experiment.metric} />}
             <ResultsTable variants={r.variants} revenue={revenue} />
             {r.secondary.map((s, i) => (
               <div className="editor-block" key={i} data-testid="secondary-result">
@@ -270,6 +274,24 @@ function ExperimentResultsCard({ experiment, version }: { experiment: Experiment
           </div>
         )}
       </Status>
+    </Card>
+  )
+}
+
+function ExperimentChart({ results, metric }: { results: ExperimentResults; metric: ExperimentMetric }) {
+  const buckets = results.series[0]?.buckets ?? []
+  const annotations = useAnnotations(buckets, results.interval)
+  const series: ChartSeries[] = results.series.map((s, i) => ({
+    key: s.variant, label: s.variant, colorIndex: i, values: s.values.map((v) => v ?? 0),
+  }))
+  const title = metric.kind === 'revenue' ? 'Cumulative revenue per person by exposure date'
+    : metric.kind === 'funnel' ? 'Cumulative funnel conversion by exposure date'
+      : 'Cumulative conversion rate by exposure date'
+  return (
+    <Card testId="experiment-chart" title={title} meta={describeMetric(metric)}>
+      <Legend items={series.map((s) => ({ label: s.label, colorIndex: s.colorIndex }))} />
+      <TimeChart buckets={buckets} interval={results.interval} series={series} mode="line" notes={annotations.notes} />
+      <AnnotationNotes notes={annotations.notes} from={annotations.from} to={annotations.to} onChange={annotations.reload} />
     </Card>
   )
 }
