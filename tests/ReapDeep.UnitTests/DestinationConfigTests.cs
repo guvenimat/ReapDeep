@@ -39,6 +39,39 @@ public class DestinationConfigTests
     }
 
     [Fact]
+    public void ClickHouse_config_defaults_prefix_and_reads_backfill()
+    {
+        var config = DestinationConfigParser.ParseClickHouse(Json("""
+            {"url":"https://clickhouse.example.com:8443","database":"analytics_sink","backfill_days":3}
+            """));
+        Assert.Equal("reapdeep_", config.TablePrefix);
+        Assert.Equal(3, config.BackfillDays);
+        Assert.Throws<FormatException>(() => DestinationConfigParser.ParseClickHouse(Json("""{"database":"db"}""")));
+    }
+
+    [Fact]
+    public void BigQuery_config_reads_optional_location_and_endpoint()
+    {
+        var config = DestinationConfigParser.ParseBigQuery(Json("""
+            {"project_id":"reapdeep-local","dataset":"analytics_sink","location":"EU","endpoint":"http://bigquery-emulator:9050","backfill_days":2}
+            """));
+        Assert.Equal("reapdeep_", config.TablePrefix);
+        Assert.Equal("EU", config.Location);
+        Assert.Equal(2, config.BackfillDays);
+    }
+
+    [Fact]
+    public void Warehouse_secrets_are_read_from_the_same_object()
+    {
+        var secrets = DestinationConfigParser.ParseSecrets(Json("""
+            {"clickhouse_username":"u","clickhouse_password":"p","service_account_json":"{}"}
+            """));
+        Assert.Equal("u", secrets.ClickHouseUsername);
+        Assert.Equal("p", secrets.ClickHousePassword);
+        Assert.Equal("{}", secrets.ServiceAccountJson);
+    }
+
+    [Fact]
     public void Secrets_are_read_separately_from_config()
     {
         var secrets = DestinationConfigParser.ParseSecrets(Json("""

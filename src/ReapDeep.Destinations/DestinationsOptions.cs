@@ -23,6 +23,11 @@ public sealed class DestinationsOptions
     [Range(1, 3600)] public int ExportPollSeconds { get; set; }
     [Range(1, 1440)] public int ExportLeaseMinutes { get; set; }
     [Range(1, 20)] public int ExportMaxAttempts { get; set; }
+    [Range(1, 168)] public int WarehousePersonsSyncHours { get; set; }
+    [Range(100, 100_000)] public int WarehousePersonPageRows { get; set; }
+    [Range(1, 30)] public int WarehouseJobPollSeconds { get; set; }
+    [Range(30, 3600)] public int WarehouseJobTimeoutSeconds { get; set; }
+    [Range(5, 600)] public int WarehouseHttpTimeoutSeconds { get; set; }
     public string ExportFormat { get; set; } = "ndjson.gz";
     public string EncryptionKey { get; set; } = "";
 
