@@ -95,6 +95,34 @@ flowchart LR
 - **Settings.** Each service reads typed settings (`*Options` classes next to the feature that uses them) from its `appsettings.json`, where every default lives; environment variables override them as `Section__Key` (for example `Cohorts__PollSeconds`). The values are validated when the service starts, so a missing or out-of-range setting stops it with a message such as `SessionDays: The field AuthOptions.SessionDays must be between 1 and 365` instead of running with a silent fallback. Product rules that the API and the dashboard share (at most 8 funnel steps, 5 filters per condition and so on) stay constants in code.
 - **Your own Kafka.** The services, the migrations and the StarRocks routine loads read one set of settings (`KAFKA_*` in `deploy/local/.env`, `Kafka__*` for the containers): brokers, `plaintext`, `ssl`, `sasl_plaintext` or `sasl_ssl`, SASL `PLAIN`, `SCRAM-SHA-256` or `SCRAM-SHA-512` with a username and password, a CA file and a topic prefix such as `reapdeep.` for a shared cluster (it also prefixes the consumer groups). The migrate step creates the four topics when they are missing (`KAFKA_CREATE_TOPICS=false` only lists them, for clusters where ReapDeep may not create topics) and creates or updates the routine loads from the same settings; it remembers a hash of each job's connection settings in PostgreSQL, so a new password or broker list pauses, alters and resumes the job once, and an unchanged one is left alone. A routine load cannot change its topic, so a new prefix stops the migration with instructions instead of re-reading data. StarRocks must reach the brokers too (`KAFKA_STARROCKS_BROKER_LIST` when it sees them under another address; a private CA is registered with `CREATE FILE` and named in `KAFKA_STARROCKS_SSL_CA_FILE`). `docker compose run --rm migrate kafka-check` tests the settings before a switch: it checks the topics, sends a message and reads it back, and lets StarRocks load it through a temporary routine load. OAUTHBEARER (for example AWS MSK IAM) is not supported.
 - **Your own databases.** PostgreSQL TLS comes entirely from the connection string (`SSL Mode=VerifyFull;Root Certificate=/path/ca.crt`); the migration role needs to create tables and functions in the schema, not superuser rights. Migration `0001` seeds a local organization and project with the public key `pk_dev_local`; rotate or delete that key on a real installation. StarRocks takes `STARROCKS_REPLICATION_NUM` (1-5), `STARROCKS_BUCKETS` (1-1024), `STARROCKS_MANAGE_USERS` and `STARROCKS_MANAGE_SETTINGS` for the migrate step; the first two change only new tables (existing tables keep their settings) and the switches skip user/grant and `SET GLOBAL` statements on managed clusters. StarRocks TLS uses MySqlConnector `SslMode` and `SslCa` in its connection strings. Redis TLS is `ssl=true` in its connection string plus `Redis__CaFile` for a private CA.
+- **Secrets from files.** Every environment setting can also be supplied as a file: set `<NAME>_FILE` to a readable file path and leave `<NAME>` unset, for example `ConnectionStrings__Postgres_FILE=/run/secrets/postgres`. The file content is used as-is except for trailing CR/LF characters. Setting both the value and its file stops startup with an error naming both keys. This works for the services and for the migrations step. Compose example:
+
+```yaml
+services:
+  query-api:
+    environment:
+      ConnectionStrings__Postgres_FILE: /run/secrets/postgres_url
+    secrets: [postgres_url]
+secrets:
+  postgres_url:
+    file: ./secrets/postgres_url
+```
+
+  The containers run as the unprivileged `app` user, so the mounted file must be readable by it. Only names ending in `_FILE` are treated this way; `Kafka__StarRocksSslCaFile` is a normal StarRocks file name and keeps working as before.
+
+### Rotating secrets
+
+| Secret | How to rotate | Restart |
+|---|---|---|
+| PostgreSQL password | Run `ALTER ROLE reapdeep PASSWORD '...'`, then update `ConnectionStrings__Postgres` or its `_FILE` value. The `postgres` container's `POSTGRES_PASSWORD` only applies on first init; an existing volume keeps the old password. | services that use PostgreSQL |
+| StarRocks role passwords | Change the matching `STARROCKS_*_PASSWORD` value or file. The migrate step runs `ALTER USER` every time, so it updates the database roles; update the connection strings too. | query-api, alert-runner and person-worker |
+| Redis password | Change `REDIS_PASSWORD` in the Redis configuration and in `ConnectionStrings__Redis` (or its `_FILE`). | Redis and every service that uses Redis |
+| Kafka SASL password | Change `Kafka__SaslPassword` or its `_FILE` value and restart the clients. The migrate step compares the stored settings hash and pauses, alters and resumes the routine loads once. | ingestion, person-worker, migrate and alert-runner |
+| SMTP password and AI provider key | Change `Alerts__Smtp__Password` or `Ai__ApiKey`, or their `_FILE` values. | query-api and alert-runner |
+| Bootstrap admin password | `Auth__BootstrapPassword` is only used when the users table is empty. After the first start, change the password in Settings; changing the setting later has no effect. | none |
+| API keys | Create a new key in Settings, update the client, then revoke the old key. | none |
+| Recommendation signing secret | Call `POST /api/v1/project/recommendation-secret`; update the store's server-side configuration. | none |
+| Alert webhook secret | There is no rotation endpoint; delete and recreate the alert, then update the receiver. | none |
 
 ![ReapDeep overview dashboard in Grafana](docs/images/grafana-overview.png)
 

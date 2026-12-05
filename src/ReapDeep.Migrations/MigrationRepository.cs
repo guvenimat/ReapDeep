@@ -103,7 +103,11 @@ public sealed class StarRocksMigrationRepository(MySqlConnection conn)
 
 public sealed record MigrationSettings(string Postgres, string? StarRocksAdmin, string? ReadApiKey)
 {
-    public static string? Get(string key) => Environment.GetEnvironmentVariable(key.Replace(":", "__"));
+    static Func<string, string?> _lookup = key => Environment.GetEnvironmentVariable(key.Replace(":", "__"));
+
+    public static void Use(Func<string, string?> lookup) => _lookup = lookup;
+
+    public static string? Get(string key) => _lookup(key.Replace(":", "__"));
 
     public static MigrationSettings FromEnvironment() => new(
         Get("ConnectionStrings:Postgres") ?? throw new InvalidOperationException("ConnectionStrings__Postgres is not set"),
