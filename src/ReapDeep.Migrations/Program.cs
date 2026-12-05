@@ -2,6 +2,7 @@ using MySqlConnector;
 using Npgsql;
 using ReapDeep.Kafka;
 using ReapDeep.Migrations;
+using ReapDeep.ServiceDefaults;
 
 AppDomain.CurrentDomain.UnhandledException += (_, e) =>
 {
@@ -9,6 +10,8 @@ AppDomain.CurrentDomain.UnhandledException += (_, e) =>
     Environment.Exit(1);
 };
 
+var env = SecretFiles.Lookup(SecretFiles.Environment(), File.ReadAllText);
+MigrationSettings.Use(env);
 var kafka = KafkaSettings.TryFrom(MigrationSettings.Get);
 var kafkaOptions = KafkaSetupOptions.From(MigrationSettings.Get);
 var schema = StarRocksSchemaSettings.FromEnvironment();
@@ -76,7 +79,7 @@ if (settings.StarRocksAdmin is { } starRocks)
     }
     if (kafka is not null) await RoutineLoads.SyncAsync(sr, conn, kafka, migrations, kafkaOptions.RecreateRoutineLoads);
     if (schema.ManageUsers)
-        foreach (var statement in StarRocksUsers.Statements(Environment.GetEnvironmentVariable))
+        foreach (var statement in StarRocksUsers.Statements(env))
             await analytics.ExecuteAsync(statement);
     else
         Console.WriteLine("starrocks: users and grants are managed outside ReapDeep (StarRocks__ManageUsers=false)");

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { change, pointChange, valueLabel } from '../features/web/Web'
+import type { Range } from '../app/route'
+import { change, pointChange, valueLabel, webBody, WEB_DEFAULT } from '../features/web/Web'
 
 describe('web analytics helpers', () => {
   it('compares a metric with the previous period', () => {
@@ -13,6 +14,12 @@ describe('web analytics helpers', () => {
     expect(pointChange(0.5, 0.4)).toBe('+10 pp')
     expect(pointChange(0.25, 0.375)).toBe('−12.5 pp')
     expect(pointChange(null, 0.4)).toBe('—')
+  })
+
+  it('sends the chosen interval and omits it when unset', () => {
+    const range: Range = { preset: '7d' }
+    expect(webBody({ ...WEB_DEFAULT, interval: 'week' }, range).interval).toBe('week')
+    expect(webBody(WEB_DEFAULT, range)).not.toHaveProperty('interval')
   })
 
   it('labels missing values and direct traffic', () => {

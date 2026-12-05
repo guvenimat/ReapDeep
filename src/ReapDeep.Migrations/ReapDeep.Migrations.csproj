@@ -12,6 +12,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\ReapDeep.ServiceDefaults\SecretFiles.cs" Link="SecretFiles.cs" />
     <EmbeddedResource Include="Postgres\*.sql" LogicalName="Postgres/%(Filename)%(Extension)" />
     <EmbeddedResource Include="StarRocks\*.sql" LogicalName="StarRocks/%(Filename)%(Extension)" />
   </ItemGroup>

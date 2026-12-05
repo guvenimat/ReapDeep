@@ -1,4 +1,4 @@
-import type { Filter, WebAnalyticsResponse, WebBreakdownRow, WebDimension, WebSummary } from '../../api/types'
+import type { Filter, Interval, WebAnalyticsResponse, WebBreakdownRow, WebDimension, WebSummary } from '../../api/types'
 import { api } from '../../api/client'
 import { readState, toDateRange, type Range } from '../../app/route'
 import { Legend } from '../../components/charts/common'
@@ -14,7 +14,7 @@ import { SaveInsight } from '../insights/SaveInsight'
 type PagesView = 'top' | 'entry'
 type SourceView = 'referring_domain' | 'utm_source' | 'utm_medium' | 'utm_campaign'
 type DeviceView = 'device_type' | 'browser' | 'os'
-export interface WebState { filters: Filter[]; pages: PagesView; sources: SourceView; devices: DeviceView }
+export interface WebState { filters: Filter[]; interval?: Interval; pages: PagesView; sources: SourceView; devices: DeviceView }
 
 export const WEB_DEFAULT: WebState = { filters: [], pages: 'top', sources: 'referring_domain', devices: 'device_type' }
 
@@ -29,9 +29,12 @@ const DEVICE_VIEWS: { id: DeviceView; label: string }[] = [
   { id: 'browser', label: 'Browser' },
   { id: 'os', label: 'OS' },
 ]
+const INTERVALS: { id: Interval; label: string }[] = [
+  { id: 'hour', label: 'Hour' }, { id: 'day', label: 'Day' }, { id: 'week', label: 'Week' }, { id: 'month', label: 'Month' },
+]
 
 export function webBody(state: WebState, range: Range) {
-  return { filters: completeFilters(state.filters), ...toDateRange(range) }
+  return { filters: completeFilters(state.filters), ...(state.interval ? { interval: state.interval } : {}), ...toDateRange(range) }
 }
 
 export function change(current: number, previous: number): string {
@@ -94,7 +97,9 @@ function WebReport({ d, state, set }: { d: WebAnalyticsResponse; state: WebState
         <StatTile label="Session duration" value={c.avg_session_seconds === null ? '—' : duration(c.avg_session_seconds)}
           hint={`${p.avg_session_seconds === null || c.avg_session_seconds === null ? '—' : change(c.avg_session_seconds, p.avg_session_seconds)} ${vs}`} testId="web-duration" />
       </div>
-      <Card testId="web-chart" title="Visitors and pageviews" meta={`${d.timezone} · ${ms(d.took_ms)}`}>
+      <Card testId="web-chart" title="Visitors and pageviews" meta={`${d.timezone} · ${ms(d.took_ms)}`} actions={
+        <Segmented<Interval> size="sm" label="Interval" value={state.interval ?? d.interval} options={INTERVALS} onChange={(interval) => set({ interval })} />
+      }>
         <Legend items={[{ label: 'Visitors', colorIndex: 0 }, { label: 'Pageviews', colorIndex: 1 }]} />
         <TimeChart buckets={d.series.map((s) => s.bucket)} interval={d.interval} mode="line" notes={annotations.notes} series={[
           { key: 'visitors', label: 'Visitors', colorIndex: 0, values: d.series.map((s) => s.visitors) },
