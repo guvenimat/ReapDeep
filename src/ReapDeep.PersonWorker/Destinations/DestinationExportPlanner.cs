@@ -14,8 +14,7 @@ public static class DestinationExportPlanner
     public static IReadOnlyList<DateOnly> DueDays(DestinationRepository.DestinationRecord destination, DateTime now, DestinationsOptions options)
     {
         var config = JsonDocument.Parse(destination.ConfigJson).RootElement;
-        var s3 = DestinationConfigParser.ParseS3(config);
-        var start = StartDay(destination.CreatedAt, s3.BackfillDays);
+        var start = StartDay(destination.CreatedAt, DestinationConfigParser.ParseBackfillDays(config));
         var yesterday = DateOnly.FromDateTime(now).AddDays(-1);
         var days = new List<DateOnly>();
         for (var day = start; day <= yesterday; day = day.AddDays(1))
@@ -29,4 +28,7 @@ public static class DestinationExportPlanner
         var minutes = Math.Min(60, Math.Pow(2, Math.Max(1, attempts)) * 5);
         return now.AddMinutes(minutes);
     }
+
+    public static bool PersonsSyncDue(DateTime? syncedAt, DateTime now, int hours) =>
+        syncedAt is null || syncedAt < now.AddHours(-hours);
 }

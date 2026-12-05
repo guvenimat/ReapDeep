@@ -20,13 +20,15 @@ public sealed class DestinationRepository(NpgsqlDataSource db)
         string? LastTestResult,
         DateTime? LastTestAt,
         DateTime CreatedAt,
-        DateTime UpdatedAt);
+        DateTime UpdatedAt,
+        DateTime? PersonsSyncedAt = null);
 
-    public sealed record ExportClaim(long DestinationId, DateTime Day, int Attempts);
+    public sealed record ExportClaim(long DestinationId, DateTime Day, int Attempts, bool Manual);
 
     const string Select = """
         SELECT id, project_id, name, type, status, config::text AS config_json, secret_ciphertext,
-               event_names, failing_since, last_error, test_requested_at, last_test_result, last_test_at, created_at, updated_at
+               event_names, failing_since, last_error, test_requested_at, last_test_result, last_test_at, created_at, updated_at,
+               persons_synced_at
         FROM destinations
         """;
 
@@ -36,10 +38,10 @@ public sealed class DestinationRepository(NpgsqlDataSource db)
         return (await conn.QueryAsync<DestinationRecord>(Select + " ORDER BY created_at, id", null)).AsList();
     }
 
-    public async Task<List<DestinationRecord>> ListActiveS3Async(CancellationToken ct)
+    public async Task<List<DestinationRecord>> ListActiveBatchAsync(CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
-        return (await conn.QueryAsync<DestinationRecord>(Select + " WHERE type = 's3' AND status = 'active' ORDER BY id", null)).AsList();
+        return (await conn.QueryAsync<DestinationRecord>(Select + " WHERE type IN ('s3', 'clickhouse', 'bigquery') AND status = 'active' ORDER BY id", null)).AsList();
     }
 
     public async Task<DestinationRecord?> GetAsync(long id, CancellationToken ct)
@@ -119,8 +121,8 @@ public sealed class DestinationRepository(NpgsqlDataSource db)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         await conn.ExecuteAsync("""
-            INSERT INTO destination_exports (destination_id, day, status)
-            VALUES (@DestinationId, @Day::date, 'pending')
+            INSERT INTO destination_exports (destination_id, day, status, manual)
+            VALUES (@DestinationId, @Day::date, 'pending', false)
             ON CONFLICT (destination_id, day) DO NOTHING
             """, new { DestinationId = destinationId, Day = day });
     }
@@ -133,7 +135,7 @@ public sealed class DestinationRepository(NpgsqlDataSource db)
                 SELECT e.destination_id, e.day
                 FROM destination_exports e
                 JOIN destinations d ON d.id = e.destination_id
-                WHERE d.status = 'active' AND d.type = 's3'
+                WHERE d.status = 'active' AND d.type IN ('s3', 'clickhouse', 'bigquery')
                   AND (
                     (e.status = 'pending' AND (e.next_attempt_at IS NULL OR e.next_attempt_at <= now()))
                     OR (e.status = 'failed' AND e.next_attempt_at IS NOT NULL AND e.next_attempt_at <= now())
@@ -148,8 +150,14 @@ public sealed class DestinationRepository(NpgsqlDataSource db)
                 lease_until = @LeaseUntil, error = NULL, finished_at = NULL
             FROM due
             WHERE e.destination_id = due.destination_id AND e.day = due.day
-            RETURNING e.destination_id, e.day, e.attempts
+            RETURNING e.destination_id, e.day, e.attempts, e.manual
             """, new { Limit = limit, LeaseUntil = leaseUntil })).AsList();
+    }
+
+    public async Task MarkPersonsSyncedAsync(long id, DateTime now, CancellationToken ct)
+    {
+        await using var conn = await db.OpenConnectionAsync(ct);
+        await conn.ExecuteAsync("UPDATE destinations SET persons_synced_at = @Now WHERE id = @Id", new { Id = id, Now = now });
     }
 
     public async Task RecordExportSucceededAsync(long id, CancellationToken ct)

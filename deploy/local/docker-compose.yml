@@ -251,6 +251,57 @@ services:
       start_period: 10s
     restart: "no"
 
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8.54.12
+    container_name: reapdeep-clickhouse
+    profiles: ["warehouse"]
+    mem_limit: 768m
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    ports:
+      - "127.0.0.1:8123:8123"
+    environment:
+      CLICKHOUSE_USER: reapdeep
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Missing CLICKHOUSE_PASSWORD in .env - run run-local.ps1}
+      CLICKHOUSE_DB: analytics_sink
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    volumes:
+      - ./clickhouse/low-memory.xml:/etc/clickhouse-server/config.d/low-memory.xml:ro
+      - ./clickhouse/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user reapdeep --password \"$$CLICKHOUSE_PASSWORD\" --query 'SELECT 1' >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+
+  clickhouse-init:
+    image: clickhouse/clickhouse-server:26.8.54.12
+    container_name: reapdeep-clickhouse-init
+    profiles: ["warehouse"]
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    environment:
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Missing CLICKHOUSE_PASSWORD in .env - run run-local.ps1}
+    volumes:
+      - ./clickhouse/init.sql:/init.sql:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["clickhouse-client --host clickhouse --user reapdeep --password \"$$CLICKHOUSE_PASSWORD\" --multiquery < /init.sql"]
+    restart: "no"
+
+  bigquery-emulator:
+    image: ghcr.io/goccy/bigquery-emulator:0.8.1
+    container_name: reapdeep-bigquery-emulator
+    profiles: ["warehouse"]
+    mem_limit: 512m
+    command: ["--project=reapdeep-local", "--dataset=analytics_sink", "--log-level=error"]
+    ports:
+      - "127.0.0.1:9050:9050"
+    restart: "no"
+
   starrocks:
     image: starrocks/allin1-ubuntu:4.0.8
     container_name: reapdeep-starrocks

@@ -301,6 +301,7 @@ $html = Dom "#/destinations" "document.querySelector('[data-testid=destinations-
 Check "Destinations tab renders with a New destination action" ($html -match 'data-testid="destinations-card"' -and $html -match 'data-testid="new-destination"')
 $html = Dom "#/destinations" "(function(){const b=document.querySelector('[data-testid=new-destination]');if(b&&!window.__nd){window.__nd=1;b.click()}return false})() || document.querySelector('[data-testid=destination-editor]')"
 Check "the destination editor has a name, type and event picker" ($html -match 'data-testid="destination-editor"' -and $html -match '>Create destination<' -and $html -match 'destination-event')
+Check "the destination type select offers ClickHouse and BigQuery" ($html -match '<option value="clickhouse">' -and $html -match '<option value="bigquery">')
 
 Write-Host "`n8) Sign-out"
 $html = Dom "#/trends" "(function(){const b=document.querySelector('[data-testid=logout]');if(b&&!window.__out){window.__out=1;b.click()}return false})() || document.querySelector('[data-testid=login-form]')"

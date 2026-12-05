@@ -45,6 +45,14 @@ public class DestinationExportPlannerTests
         Assert.Null(DestinationExportPlanner.NextAttempt(3, Now, options));
     }
 
+
+    [Fact]
+    public void Persons_sync_is_due_after_the_configured_hours()
+    {
+        Assert.True(DestinationExportPlanner.PersonsSyncDue(null, Now, 24));
+        Assert.False(DestinationExportPlanner.PersonsSyncDue(Now.AddHours(-23), Now, 24));
+        Assert.True(DestinationExportPlanner.PersonsSyncDue(Now.AddHours(-25), Now, 24));
+    }
     [Fact]
     public void Manual_today_is_not_planned_automatically()
     {

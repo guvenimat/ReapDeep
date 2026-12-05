@@ -46,7 +46,8 @@ public static class HostingExtensions
         services.AddSingleton<DestinationRepository>();
         services.AddSingleton<DestinationSettingsReader>();
         services.AddSingleton(sp => new DestinationExportRepository(sp.GetService<StarRocksStore>()));
-        services.AddSingleton<EventFileWriterFactory>();
+        services.AddSingleton<WarehousePersonRepository>();
+        services.AddSingleton<BatchExporterFactory>();
         services.AddSingleton<DestinationExportJob>();
         services.AddSingleton<DestinationTestJob>();
         services.AddSingleton<DestinationSupervisor>();

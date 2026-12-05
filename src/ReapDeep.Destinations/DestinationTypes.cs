@@ -5,9 +5,16 @@ public static class DestinationTypes
     public const string Webhook = "webhook";
     public const string Kafka = "kafka";
     public const string S3 = "s3";
+    public const string ClickHouse = "clickhouse";
+    public const string BigQuery = "bigquery";
 
-    public static readonly string[] All = [Webhook, Kafka, S3];
+    public static readonly string[] All = [Webhook, Kafka, S3, ClickHouse, BigQuery];
     public static readonly string[] Streaming = [Webhook, Kafka];
+    public static readonly string[] Batch = [S3, ClickHouse, BigQuery];
+    public static readonly string[] Warehouse = [ClickHouse, BigQuery];
+
+    public static bool IsBatch(string type) => Batch.Contains(type);
+    public static bool IsWarehouse(string type) => Warehouse.Contains(type);
 }
 
 public static class DestinationStatuses

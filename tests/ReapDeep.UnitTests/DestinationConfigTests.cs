@@ -39,6 +39,39 @@ public class DestinationConfigTests
     }
 
     [Fact]
+    public void ClickHouse_config_defaults_prefix_and_reads_backfill()
+    {
+        var config = DestinationConfigParser.ParseClickHouse(Json("""
+            {"url":"https://clickhouse.example.com:8443","database":"analytics_sink","backfill_days":3}
+            """));
+        Assert.Equal("reapdeep_", config.TablePrefix);
+        Assert.Equal(3, config.BackfillDays);
+        Assert.Throws<FormatException>(() => DestinationConfigParser.ParseClickHouse(Json("""{"database":"db"}""")));
+    }
+
+    [Fact]
+    public void BigQuery_config_reads_optional_location_and_endpoint()
+    {
+        var config = DestinationConfigParser.ParseBigQuery(Json("""
+            {"project_id":"reapdeep-local","dataset":"analytics_sink","location":"EU","endpoint":"http://bigquery-emulator:9050","backfill_days":2}
+            """));
+        Assert.Equal("reapdeep_", config.TablePrefix);
+        Assert.Equal("EU", config.Location);
+        Assert.Equal(2, config.BackfillDays);
+    }
+
+    [Fact]
+    public void Warehouse_secrets_are_read_from_the_same_object()
+    {
+        var secrets = DestinationConfigParser.ParseSecrets(Json("""
+            {"clickhouse_username":"u","clickhouse_password":"p","service_account_json":"{}"}
+            """));
+        Assert.Equal("u", secrets.ClickHouseUsername);
+        Assert.Equal("p", secrets.ClickHousePassword);
+        Assert.Equal("{}", secrets.ServiceAccountJson);
+    }
+
+    [Fact]
     public void Secrets_are_read_separately_from_config()
     {
         var secrets = DestinationConfigParser.ParseSecrets(Json("""
@@ -103,4 +136,54 @@ public class DestinationS3ValidationTests
         Assert.Equal("destination.s3_private_address", error.Error.Code);
         await ReapDeep.QueryApi.Destinations.DestinationService.ValidateS3Async(s3, secrets, allowPrivateTargets: true, CancellationToken.None);
     }
+
+public class WarehouseDestinationValidationTests
+{
+    static DestinationSecrets Secrets(string? user = "u", string? password = "p", string? serviceAccount = null) =>
+        new(null, null, null, null, null, null, user, password, serviceAccount);
+
+    [Fact]
+    public async Task ClickHouse_requires_https_unless_private_targets_are_allowed()
+    {
+        var config = new ClickHouseConfig("http://127.0.0.1:8123", "analytics_sink", "reapdeep_", 0);
+        var error = await Assert.ThrowsAsync<ReapDeep.Analytics.ValidationException>(() =>
+            ReapDeep.QueryApi.Destinations.DestinationService.ValidateClickHouseAsync(config, Secrets(), allowPrivateTargets: false, CancellationToken.None));
+        Assert.Equal("destination.invalid_config", error.Error.Code);
+        await ReapDeep.QueryApi.Destinations.DestinationService.ValidateClickHouseAsync(config, Secrets(), allowPrivateTargets: true, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ClickHouse_url_rejects_a_path_or_query()
+    {
+        var config = new ClickHouseConfig("https://example.com/path?x=1", "analytics_sink", "reapdeep_", 0);
+        var error = await Assert.ThrowsAsync<ReapDeep.Analytics.ValidationException>(() =>
+            ReapDeep.QueryApi.Destinations.DestinationService.ValidateClickHouseAsync(config, Secrets(), allowPrivateTargets: false, CancellationToken.None));
+        Assert.Equal("destination.clickhouse_url_invalid", error.Error.Code);
+    }
+
+    [Fact]
+    public async Task ClickHouse_requires_username_and_password()
+    {
+        var config = new ClickHouseConfig("https://example.com", "analytics_sink", "reapdeep_", 0);
+        var error = await Assert.ThrowsAsync<ReapDeep.Analytics.ValidationException>(() =>
+            ReapDeep.QueryApi.Destinations.DestinationService.ValidateClickHouseAsync(config, Secrets(null, null), allowPrivateTargets: false, CancellationToken.None));
+        Assert.Equal("destination.clickhouse_credentials_required", error.Error.Code);
+    }
+
+    [Fact]
+    public async Task BigQuery_requires_a_service_account_without_a_custom_endpoint()
+    {
+        var config = new BigQueryConfig("reapdeep-local", "analytics_sink", null, "reapdeep_", null, 0);
+        var error = await Assert.ThrowsAsync<ReapDeep.Analytics.ValidationException>(() =>
+            ReapDeep.QueryApi.Destinations.DestinationService.ValidateBigQueryAsync(config, Secrets(), allowPrivateTargets: false, CancellationToken.None));
+        Assert.Equal("destination.bigquery_service_account_required", error.Error.Code);
+    }
+
+    [Fact]
+    public async Task BigQuery_accepts_a_custom_endpoint_without_a_key()
+    {
+        var config = new BigQueryConfig("reapdeep-local", "analytics_sink", null, "reapdeep_", "http://127.0.0.1:9050", 0);
+        await ReapDeep.QueryApi.Destinations.DestinationService.ValidateBigQueryAsync(config, Secrets(), allowPrivateTargets: true, CancellationToken.None);
+    }
+}
 }

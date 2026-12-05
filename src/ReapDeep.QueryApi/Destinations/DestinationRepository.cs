@@ -146,10 +146,10 @@ public sealed class DestinationRepository(NpgsqlDataSource db)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         return await conn.ExecuteScalarAsync<string?>("""
-            INSERT INTO destination_exports (destination_id, day, status)
-            SELECT d.id, @Day::date, 'pending'
+            INSERT INTO destination_exports (destination_id, day, status, manual)
+            SELECT d.id, @Day::date, 'pending', true
             FROM destinations d
-            WHERE d.id = @DestinationId AND d.project_id = @ProjectId AND d.type = 's3'
+            WHERE d.id = @DestinationId AND d.project_id = @ProjectId AND d.type IN ('s3', 'clickhouse', 'bigquery')
             ON CONFLICT (destination_id, day) DO UPDATE
             SET status = CASE WHEN destination_exports.status = 'running' THEN 'running' ELSE 'pending' END,
                 error = CASE WHEN destination_exports.status = 'running' THEN destination_exports.error ELSE NULL END,
