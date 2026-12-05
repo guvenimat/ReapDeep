@@ -34,7 +34,7 @@ describe('csv', () => {
     })
     const experiment = experimentCsv({
       experiment_id: 1, metric_kind: 'conversion', analysis: { mode: 'fixed', correction: 'none', minimum_effect: 0.1 }, test: 'two_proportion_z', control_variant: 'control',
-      date_from: '2026-11-01', date_to: '2026-11-02', excluded_persons: 0, srm: null, interval: 'day', series: [], secondary: [], took_ms: 1,
+      date_from: '2026-11-01', date_to: '2026-11-02', excluded_persons: 0, srm: null, interval: 'day', series: [], secondary: [], took_ms: 1, base_currency: null,
       variants: [{
         key: 'control', percentage: 50, is_control: true, persons: 10, conversions: 2, mean: 0.2, standard_deviation: null, comparison: null, probability_to_be_best: null,
       }],
@@ -53,6 +53,7 @@ describe('csv', () => {
         key: 'control', percentage: 50, is_control: true, persons: 10, conversions: 2, mean: 0.2, standard_deviation: null, comparison: null, probability_to_be_best: null,
       }],
       secondary: [],
+      base_currency: null,
     }, { kind: 'conversion', event: 'purchase', filters: [{ scope: 'event', property: 'source', op: 'eq', value: 'banner' }] })
 
     expect(experiment.rows[0][0]).toBe('primary where source eq banner')
@@ -72,6 +73,7 @@ describe('csv', () => {
           key: 'test', percentage: 50, is_control: false, persons: 10, conversions: 3, mean: 0.3, standard_deviation: null, comparison: null, probability_to_be_best: null,
         }],
       }],
+      base_currency: null,
     })
 
     expect(experiment.rows.map((row) => row[0])).toEqual(['primary', 'conversion:exp_cart where source eq banner'])

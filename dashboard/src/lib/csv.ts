@@ -83,8 +83,8 @@ export function lifecycleCsv(data: LifecycleResponse): CsvTable {
 export function rfmCsv(data: RfmResponse): CsvTable {
   return {
     name: 'rfm-segments',
-    headers: ['segment', 'persons', 'share', 'avg_recency_days', 'avg_frequency', 'avg_monetary', 'revenue', 'revenue_share'],
-    rows: data.segments.map((s) => [s.name, s.persons, s.share, s.avg_recency_days, s.avg_frequency, s.avg_monetary, s.revenue, s.revenue_share]),
+    headers: ['segment', 'persons', 'share', 'avg_recency_days', 'avg_frequency', 'avg_monetary', 'revenue', 'revenue_share', 'currency'],
+    rows: data.segments.map((s) => [s.name, s.persons, s.share, s.avg_recency_days, s.avg_frequency, s.avg_monetary, s.revenue, s.revenue_share, data.base_currency ?? '']),
   }
 }
 

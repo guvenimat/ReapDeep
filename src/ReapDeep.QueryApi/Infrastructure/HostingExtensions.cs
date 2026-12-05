@@ -11,6 +11,7 @@ using ReapDeep.QueryApi.Analytics;
 using ReapDeep.QueryApi.Auth;
 using ReapDeep.QueryApi.Catalog;
 using ReapDeep.QueryApi.Cohorts;
+using ReapDeep.QueryApi.Currency;
 using ReapDeep.QueryApi.Deletion;
 using ReapDeep.QueryApi.Experiments;
 using ReapDeep.QueryApi.Flags;
@@ -110,6 +111,7 @@ public static class HostingExtensions
         services.AddSingleton<MemberRepository>();
         services.AddSingleton<ApiKeyRepository>();
         services.AddSingleton<ProjectRepository>();
+        services.AddSingleton<CurrencyRepository>();
         services.AddSingleton<DeletionRequestRepository>();
         services.AddSingleton<CohortRepository>();
         services.AddSingleton<CohortService>();

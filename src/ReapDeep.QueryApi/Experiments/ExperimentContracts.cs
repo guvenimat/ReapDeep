@@ -15,7 +15,7 @@ public sealed record Experiment(
 public sealed record ExperimentsResponse(List<Experiment> Experiments);
 
 public sealed record ExperimentResultsKey(long Id, string FlagKey, List<FlagVariant> Variants, string ControlVariant, ExperimentMetric Metric,
-    List<ExperimentMetric> SecondaryMetrics, ExperimentAnalysis Analysis, DateTime From, DateTime? To);
+    List<ExperimentMetric> SecondaryMetrics, ExperimentAnalysis Analysis, DateTime From, DateTime? To, string? Currency);
 
 public sealed record ExperimentComparison(
     double Difference, double? DifferenceLow, double? DifferenceHigh, double? RelativeLift, double? RelativeLow, double? RelativeHigh,
@@ -36,6 +36,6 @@ public sealed record ExperimentSeries(string Variant, List<string> Buckets, List
 public sealed record ExperimentResults(
     long ExperimentId, string MetricKind, ExperimentAnalysis Analysis, string Test, string ControlVariant, DateTime DateFrom, DateTime DateTo,
     List<ExperimentVariantResult> Variants, long ExcludedPersons, ExperimentSrm? Srm, string Interval, List<ExperimentSeries> Series,
-    List<ExperimentMetricResults> Secondary, double TookMs);
+    List<ExperimentMetricResults> Secondary, double TookMs, string? BaseCurrency);
 
 public sealed record SampleSizeRequest(double? BaselineRate, double? RelativeLift, double? Alpha, double? Power, int? Variants);

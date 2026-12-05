@@ -119,6 +119,17 @@ while (-not $accepted -and (Get-Date) -lt $deadline) {
 }
 Check "ingestion accepts the new public key within 45 s" $accepted
 
+Write-Host "`n7b) Currency settings"
+$r = Send $owner PUT "/project/currency" '{"base_currency":"eur","rates":[{"currency":" usd ","rate":0.9}]}'
+Check "currency settings round-trip normalized -> $($r.Json.base_currency) $($r.Json.rates[0].currency)" ($r.Status -eq 200 -and $r.Json.base_currency -eq "EUR" -and $r.Json.rates[0].currency -eq "USD")
+$readCurrency = Send $keyClient GET "/project/currency" -headers @{ Authorization = "Bearer $readKey" }
+Check "a read key can read currency settings" ($readCurrency.Status -eq 200 -and $readCurrency.Json.base_currency -eq "EUR")
+Check "a read key cannot change currency settings -> 403" ((Send $keyClient PUT "/project/currency" '{"base_currency":null,"rates":[]}' -headers @{ Authorization = "Bearer $readKey" }).Status -eq 403)
+$bad = Send $owner PUT "/project/currency" '{"base_currency":"EUR","rates":[{"currency":"EURO","rate":1}]}'
+Check "an invalid currency code is rejected with its catalog code -> $($bad.Json.code)" ($bad.Status -eq 400 -and $bad.Json.code -eq "currency.invalid_currency")
+$restore = Send $owner PUT "/project/currency" '{"base_currency":null,"rates":[]}'
+Check "currency settings are restored" ($restore.Status -eq 200 -and $null -eq $restore.Json.base_currency -and @($restore.Json.rates).Count -eq 0)
+
 Write-Host "`n8) Visitor IP privacy"
 function Sr($sql) {
     $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"

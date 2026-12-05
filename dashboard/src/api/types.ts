@@ -43,7 +43,8 @@ export interface RfmSegmentResult {
 export interface RfmScoreRange { score: number; min: number | null; max: number | null }
 export interface RfmResponse {
   window_days: number; purchase_event: string; amount_property: string; calculated_at: string; customers: number; revenue: number
-  currencies: string[]; grid: { r: number; f: number; persons: number; segment: RfmSegmentKey }[]; segments: RfmSegmentResult[]
+  base_currency: string | null; currencies: string[]; unconverted_currencies: string[]
+  grid: { r: number; f: number; persons: number; segment: RfmSegmentKey }[]; segments: RfmSegmentResult[]
   thresholds: { recency: RfmScoreRange[]; frequency: RfmScoreRange[] }; took_ms: number
 }
 export interface RfmMigrationResponse {
@@ -60,7 +61,7 @@ export interface PersonCohortsResponse {
 
 export interface RfmPerson {
   window_days: number; segment: RfmSegmentKey | null; segment_name: string | null; r: number | null; f: number | null
-  recency_days: number | null; orders: number | null; monetary: number | null
+  recency_days: number | null; orders: number | null; monetary: number | null; base_currency: string | null
 }
 export type LifecycleStatus = 'new' | 'returning' | 'resurrecting' | 'dormant'
 export interface LifecycleResponse {
@@ -262,8 +263,11 @@ export interface ExperimentResults {
   experiment_id: number; metric_kind: MetricKind; analysis: ExperimentAnalysis
   test: 'two_proportion_z' | 'welch_t' | 'two_proportion_z_sequential' | 'welch_t_sequential'; control_variant: string; date_from: string; date_to: string
   variants: ExperimentVariantResult[]; excluded_persons: number; srm: ExperimentSrm | null; interval: Interval; series: ExperimentSeries[]
-  secondary: ExperimentMetricResults[]; took_ms: number
+  secondary: ExperimentMetricResults[]; took_ms: number; base_currency: string | null
 }
+export interface CurrencyRate { currency: string; rate: number }
+export interface CurrencySettings { base_currency: string | null; rates: CurrencyRate[] }
+
 export interface SampleSize {
   per_variant: number; total: number; baseline_rate: number; relative_lift: number; alpha: number; power: number; variants: number
 }

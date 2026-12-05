@@ -141,7 +141,7 @@ function PersonDetail({ id, onClose, canManage, onDeletionRequested }: {
                   <>
                     <Badge tone="accent">{rfm.data.segment_name}</Badge>
                     <span className="small">R{rfm.data.r} · F{rfm.data.f}</span>
-                    <span className="small muted">last purchase {num(rfm.data.recency_days ?? 0)} days ago · {num(rfm.data.orders ?? 0)} order{rfm.data.orders === 1 ? '' : 's'} · {num(rfm.data.monetary ?? 0)} spent</span>
+                    <span className="small muted">last purchase {num(rfm.data.recency_days ?? 0)} days ago · {num(rfm.data.orders ?? 0)} order{rfm.data.orders === 1 ? '' : 's'} · {num(rfm.data.monetary ?? 0)}{rfm.data.base_currency ? ` ${rfm.data.base_currency}` : ''} spent</span>
                   </>
                 )}
             </div>

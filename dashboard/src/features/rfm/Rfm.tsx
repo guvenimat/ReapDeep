@@ -10,6 +10,7 @@ import { useDebounced, useQuery } from '../../lib/hooks'
 import { SaveInsight } from '../insights/SaveInsight'
 import { rfmCsv } from '../../lib/csv'
 import { RFM_SEGMENT_NAMES, RFM_WINDOWS } from './segments'
+import { rfmCurrencyNotice, rfmMoney } from './display'
 
 export interface RfmState { window_days: number; purchase_event: string; amount_property: string; filters: Filter[] }
 
@@ -22,11 +23,6 @@ export function rfmBody(state: RfmState) {
     amount_property: state.amount_property.trim() || undefined,
     filters: completeFilters(state.filters),
   }
-}
-
-const money = (n: number, currencies: string[]) => {
-  const text = n >= 10_000 ? compact(n) : n.toLocaleString('en-US', { maximumFractionDigits: 2 })
-  return currencies.length === 1 ? `${text} ${currencies[0]}` : text
 }
 
 const heatClass = (ratio: number) => (ratio <= 0 ? 'heat-0' : `heat-${Math.min(6, Math.ceil(ratio * 6))}`)
@@ -82,6 +78,7 @@ export function Rfm({ params, onChange, onInsight, onCohortCreated }: {
 
   const filtered = completeFilters(state.filters).length > 0
   const d = q.data
+  const notice = d && rfmCurrencyNotice(d.base_currency, d.currencies, d.unconverted_currencies)
   const champions = d?.segments.find((s) => s.key === 'champions')
   const atRisk = d?.segments.filter((s) => s.key === 'at_risk' || s.key === 'cant_lose')
 
@@ -127,15 +124,15 @@ export function Rfm({ params, onChange, onInsight, onCohortCreated }: {
         <Status state={q} empty={d?.customers === 0} emptyTitle="No purchases in this window" emptyText="Send purchase events with an amount, or choose a longer window.">
           {d && (
             <>
-              {d.currencies.length > 1 && (
-                <div className="notice warn" role="status">Purchases use {d.currencies.length > 10 ? 'more than 10' : d.currencies.length} currencies ({d.currencies.slice(0, 10).join(', ')}); monetary values are summed without conversion.</div>
+              {notice && (
+                <div className="notice warn" role="status">{notice}</div>
               )}
               <div className="stats">
                 <StatTile label="Customers" value={num(d.customers)} hint={`last ${d.window_days} days`} testId="rfm-customers" />
-                <StatTile label="Revenue" value={money(d.revenue, d.currencies)} hint={`${money(d.customers ? d.revenue / d.customers : 0, d.currencies)} per customer`} />
+                <StatTile label="Revenue" value={rfmMoney(d.revenue, d.base_currency)} hint={`${rfmMoney(d.customers ? d.revenue / d.customers : 0, d.base_currency)} per customer`} />
                 {champions && <StatTile label="Champions" value={pct(champions.share)} hint={`${pct(champions.revenue_share)} of revenue`} />}
                 {atRisk && <StatTile label="At risk + can't lose" value={num(atRisk.reduce((s, x) => s + x.persons, 0))}
-                  hint={`${money(atRisk.reduce((s, x) => s + x.revenue, 0), d.currencies)} revenue`} />}
+                  hint={`${rfmMoney(atRisk.reduce((s, x) => s + x.revenue, 0), d.base_currency)} revenue`} />}
               </div>
               <div className="rfm-cards">
                 <Card testId="rfm-grid-card" title="Recency × frequency" meta={`${num(d.customers)} customers · ${ms(d.took_ms)}`}>
@@ -179,7 +176,7 @@ export function Rfm({ params, onChange, onInsight, onCohortCreated }: {
                             <td className="num"><span className="strong">{num(s.persons)}</span><span className="cell-sub">{pct(s.share)}</span></td>
                             <td className="num muted">{s.avg_recency_days === null ? '—' : `${num(Math.round(s.avg_recency_days))} d`}</td>
                             <td className="num muted">{s.avg_frequency === null ? '—' : s.avg_frequency.toFixed(1)}</td>
-                            <td className="num muted nowrap">{s.avg_monetary === null ? '—' : money(Math.round(s.avg_monetary), d.currencies)}</td>
+                            <td className="num muted nowrap">{s.avg_monetary === null ? '—' : rfmMoney(Math.round(s.avg_monetary), d.base_currency)}</td>
                             <td className="num">{pct(s.revenue_share)}</td>
                           </tr>
                         ))}

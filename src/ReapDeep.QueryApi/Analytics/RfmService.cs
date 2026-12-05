@@ -4,25 +4,29 @@ using ReapDeep.Analytics.Rfm;
 using ReapDeep.Analytics.Sql;
 using ReapDeep.QueryApi.Auth;
 using ReapDeep.QueryApi.Cohorts;
+using ReapDeep.QueryApi.Currency;
 using ReapDeep.QueryApi.Infrastructure;
 
 namespace ReapDeep.QueryApi.Analytics;
 
-public sealed class RfmService(StarRocksClient starRocks, CohortService cohorts)
+public sealed class RfmService(StarRocksClient starRocks, CohortService cohorts, CurrencyRepository currencies)
 {
     const int MaxCurrencies = 10;
 
-    sealed record Plan(int WindowDays, string Event, string Amount, DateTime NowUtc, SqlQuery Report, SqlQuery Currencies);
+    sealed record Plan(int WindowDays, string Event, string Amount, DateTime NowUtc, CurrencyConversion? Conversion, SqlQuery Report, SqlQuery Currencies);
     readonly record struct Cell(int R, int F, long Persons, long SumRecency, long MinRecency, long MaxRecency,
         long SumFrequency, long MinFrequency, long MaxFrequency, double Revenue);
 
     public async Task<ExplainResponse> ExplainAsync(ProjectContext project, RfmRequest req, CancellationToken ct) =>
-        await starRocks.ExplainAsync([(await BuildPlanAsync(project, req, ct)).Report], ct);
+        await starRocks.ExplainAsync([(await BuildPlanAsync(project, req, await currencies.GetAsync(project.ProjectId, ct), ct)).Report], ct);
 
-    public async Task<RfmResponse> RunAsync(ProjectContext project, RfmRequest req, CancellationToken ct)
+    public Task<RfmResponse> RunAsync(ProjectContext project, RfmRequest req, CancellationToken ct) =>
+        RunAsync(project, req, null, ct);
+
+    public async Task<RfmResponse> RunAsync(ProjectContext project, RfmRequest req, CurrencySettings? settings, CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
-        var plan = await BuildPlanAsync(project, req, ct);
+        var plan = await BuildPlanAsync(project, req, settings ?? await currencies.GetAsync(project.ProjectId, ct), ct);
         var cellsTask = starRocks.QueryAsync(plan.Report, r => new Cell(
             Convert.ToInt32(r.GetValue(0)), Convert.ToInt32(r.GetValue(1)), Convert.ToInt64(r.GetValue(2)),
             Convert.ToInt64(r.GetValue(3)), Convert.ToInt64(r.GetValue(4)), Convert.ToInt64(r.GetValue(5)),
@@ -34,7 +38,9 @@ public sealed class RfmService(StarRocksClient starRocks, CohortService cohorts)
         var cells = cellsTask.Result;
         var customers = cells.Sum(c => c.Persons);
         var revenue = Math.Round(cells.Sum(c => c.Revenue), 2);
-        return new RfmResponse(plan.WindowDays, plan.Event, plan.Amount, plan.NowUtc, customers, revenue, currenciesTask.Result,
+        var rawCurrencies = currenciesTask.Result;
+        return new RfmResponse(plan.WindowDays, plan.Event, plan.Amount, plan.NowUtc, customers, revenue,
+            plan.Conversion?.BaseCurrency, rawCurrencies, plan.Conversion?.Unconverted(rawCurrencies) ?? [],
             Grid(cells), Segments(cells, customers, revenue), Thresholds(cells), sw.Elapsed.TotalMilliseconds);
     }
 
@@ -59,13 +65,16 @@ public sealed class RfmService(StarRocksClient starRocks, CohortService cohorts)
     public async Task<RfmPersonResponse> PersonAsync(ProjectContext project, string person, int? windowDays, string? purchaseEvent, CancellationToken ct)
     {
         var window = Window(windowDays);
-        var query = RfmSql.Person(project.ProjectId, Event(purchaseEvent), RfmSql.DefaultAmountProperty, window, DateTime.UtcNow, Ensure.NotBlank(person, "person_id"));
+        var conversion = CurrencyRules.Conversion(await currencies.GetAsync(project.ProjectId, ct));
+        var query = RfmSql.Person(project.ProjectId, Event(purchaseEvent), RfmSql.DefaultAmountProperty, window, DateTime.UtcNow,
+            Ensure.NotBlank(person, "person_id"), conversion);
         var rows = await starRocks.QueryAsync(query, r => (R: Convert.ToInt32(r.GetValue(0)), F: Convert.ToInt32(r.GetValue(1)),
             Recency: Convert.ToInt64(r.GetValue(2)), Orders: Convert.ToInt64(r.GetValue(3)), Monetary: Math.Round(Convert.ToDouble(r.GetValue(4)), 2)), ct);
-        if (rows.Count == 0) return new RfmPersonResponse(window, null, null, null, null, null, null, null);
+        if (rows.Count == 0) return new RfmPersonResponse(window, null, null, null, null, null, null, null, conversion?.BaseCurrency);
         var x = rows[0];
         var segment = RfmSegments.Of(x.R, x.F);
-        return new RfmPersonResponse(window, segment, RfmSegments.All.First(s => s.Key == segment).Name, x.R, x.F, x.Recency, x.Orders, x.Monetary);
+        return new RfmPersonResponse(window, segment, RfmSegments.All.First(s => s.Key == segment).Name, x.R, x.F, x.Recency, x.Orders, x.Monetary,
+            conversion?.BaseCurrency);
     }
 
     static string Segment(MySqlConnector.MySqlDataReader r, int i) =>
@@ -81,11 +90,12 @@ public sealed class RfmService(StarRocksClient starRocks, CohortService cohorts)
     static string Event(string? requested) =>
         string.IsNullOrWhiteSpace(requested) ? RfmSql.DefaultEvent : Ensure.NotBlank(requested, "purchase_event");
 
-    async Task<Plan> BuildPlanAsync(ProjectContext project, RfmRequest req, CancellationToken ct)
+    async Task<Plan> BuildPlanAsync(ProjectContext project, RfmRequest req, CurrencySettings? settings, CancellationToken ct)
     {
         var window = Window(req.WindowDays);
         var purchaseEvent = Event(req.PurchaseEvent);
         var amount = ColumnMapper.Validate(string.IsNullOrWhiteSpace(req.AmountProperty) ? RfmSql.DefaultAmountProperty : req.AmountProperty.Trim());
+        var conversion = CurrencyRules.Conversion(settings);
         var now = DateTime.UtcNow;
         var refs = await cohorts.ResolveAsync(project, req.Filters, null, ct);
 
@@ -96,7 +106,8 @@ public sealed class RfmService(StarRocksClient starRocks, CohortService cohorts)
             return b;
         }
 
-        return new Plan(window, purchaseEvent, amount, now, RfmSql.Report(NewBuilder(), purchaseEvent, amount, now),
+        return new Plan(window, purchaseEvent, amount, now, conversion,
+            RfmSql.Report(NewBuilder(), purchaseEvent, amount, now, conversion),
             RfmSql.Currencies(NewBuilder(), purchaseEvent, MaxCurrencies + 1));
     }
 

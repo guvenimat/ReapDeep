@@ -3,6 +3,7 @@ using ReapDeep.Analytics.Experiments;
 using ReapDeep.Analytics.Sql;
 using ReapDeep.QueryApi.Analytics;
 using ReapDeep.QueryApi.Auth;
+using ReapDeep.QueryApi.Currency;
 using ReapDeep.QueryApi.Flags;
 using ReapDeep.QueryApi.Infrastructure;
 using ReapDeep.QueryApi.Notifications;
@@ -36,13 +37,14 @@ public static class ExperimentEndpoints
             ? ApiResults.Ok(x, AppJsonContext.Default.Experiment)
             : ApiResults.NotFound(ExperimentErrors.ExperimentNotFound);
 
-    static async Task<IResult> GetResults(long id, ProjectContext project, ExperimentRepository experiments, ExperimentService service, AnalyticsCache cache,
-        HttpContext http, CancellationToken ct)
+    static async Task<IResult> GetResults(long id, ProjectContext project, ExperimentRepository experiments, ExperimentService service,
+        CurrencyRepository currencies, AnalyticsCache cache, HttpContext http, CancellationToken ct)
     {
         if (await experiments.GetAsync(project.ProjectId, id, ct) is not { } x) return ApiResults.NotFound(ExperimentErrors.ExperimentNotFound);
-        var key = ExperimentService.Key(x, DateTime.UtcNow);
+        var currency = await currencies.GetAsync(project.ProjectId, ct);
+        var key = ExperimentService.Key(x, DateTime.UtcNow, CurrencyRules.CacheKey(currency));
         return ApiResults.Ok(await cache.GetOrRunAsync(http, project, "experiments", key, AppJsonContext.Default.ExperimentResultsKey, null, null,
-            AppJsonContext.Default.ExperimentResults, () => service.RunAsync(project, x, ct), (r, ms) => r with { TookMs = ms }, ct),
+            AppJsonContext.Default.ExperimentResults, () => service.RunAsync(project, x, currency, ct), (r, ms) => r with { TookMs = ms }, ct),
             AppJsonContext.Default.ExperimentResults);
     }
 
