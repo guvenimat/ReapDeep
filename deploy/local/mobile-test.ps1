@@ -7,6 +7,8 @@ $envValues = Initialize-LocalEnv
 $api = "http://localhost:8001/api/v1"
 $ingestion = "http://localhost:8000"
 $reco = "http://localhost:8002"
+$ingestionContainer = "http://ingestion:8000"
+$recommenderContainer = "http://recommender:8002"
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $tag = "m" + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 $projectName = "Mobile Test $tag"
@@ -99,28 +101,37 @@ try {
     Check "the recommender serves the flag" $flagsReady
 
     Write-Host "`n2) Swift sample"
+    $previousErrorAction = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     $swiftOut = docker run --rm --network reapdeep_default --memory 2g `
-        -e "REAPDEEP_API_KEY=$pk" -e "REAPDEEP_HOST=$ingestion" -e "REAPDEEP_RECOMMENDER_HOST=$reco" `
+        -e "REAPDEEP_API_KEY=$pk" -e "REAPDEEP_HOST=$ingestionContainer" -e "REAPDEEP_RECOMMENDER_HOST=$recommenderContainer" `
         -e "REAPDEEP_TAG=$tag" -e "REAPDEEP_FLAG_KEY=$flagKey" `
         -v "${repo}/sdk:/sdk" -v reapdeep-swift-build:/sdk/ios/.build -v reapdeep-swiftpm:/sdk/ios/.swiftpm `
         -w /sdk/ios swift:6.0-noble swift run ReapDeepSample 2>&1
     $swiftCode = $LASTEXITCODE
+    $ErrorActionPreference = $previousErrorAction
     $swiftLine = @($swiftOut | Where-Object { $_ -like '{*' })[-1]
     $swiftResult = if ($swiftLine) { $swiftLine | ConvertFrom-Json } else { $null }
     Check "the Swift sample completed -> $swiftLine" ($swiftCode -eq 0 -and $swiftResult -and $swiftResult.lib -eq "reapdeep-ios" -and $swiftResult.tag -eq $tag)
 
     Write-Host "`n3) Kotlin sample"
+    $previousErrorAction = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     $kotlinOut = docker run --rm --network reapdeep_default --memory 1536m -e "GRADLE_OPTS=-Xmx768m" `
-        -e "REAPDEEP_API_KEY=$pk" -e "REAPDEEP_HOST=$ingestion" -e "REAPDEEP_RECOMMENDER_HOST=$reco" `
+        -e "REAPDEEP_API_KEY=$pk" -e "REAPDEEP_HOST=$ingestionContainer" -e "REAPDEEP_RECOMMENDER_HOST=$recommenderContainer" `
         -e "REAPDEEP_TAG=$tag" -e "REAPDEEP_FLAG_KEY=$flagKey" `
         -v "${repo}/sdk:/sdk" -v reapdeep-gradle-home:/home/gradle/.gradle -w /sdk/android `
         gradle:8.10.2-jdk17 gradle :sample:run --no-daemon --console=plain 2>&1
     $kotlinCode = $LASTEXITCODE
+    $ErrorActionPreference = $previousErrorAction
     $kotlinLine = @($kotlinOut | Where-Object { $_ -like '{*' })[-1]
     $kotlinResult = if ($kotlinLine) { $kotlinLine | ConvertFrom-Json } else { $null }
     Check "the Kotlin sample completed -> $kotlinLine" ($kotlinCode -eq 0 -and $kotlinResult -and $kotlinResult.lib -eq "reapdeep-android" -and $kotlinResult.tag -eq $tag)
 
     Write-Host "`n4) Ingested events"
+    $firstReady = WaitFor { (Total "mobile_e2e_1" $tagFilter $from $to) -eq 2 } 90
+    $identifyReady = WaitFor { (Total '$identify' @() $from $to) -eq 2 } 60
+    Check "both samples' events reached StarRocks" ($firstReady -and $identifyReady)
     $eventCount = 0
     foreach ($index in 1..5) { $eventCount += Total "mobile_e2e_$index" $tagFilter $from $to }
     $eventCount += Total '$screen' $tagFilter $from $to
@@ -135,16 +146,16 @@ try {
 
     $iosOs = Total "mobile_e2e_1" (@($tagFilter) + @(@{ property = '$os'; op = "eq"; value = "iOS" })) $from $to
     $androidOs = Total "mobile_e2e_1" (@($tagFilter) + @(@{ property = '$os'; op = "eq"; value = "Android" })) $from $to
-    $iosDevice = Total "mobile_e2e_1" (@($tagFilter) + @(@{ property = '$device_type'; op = "eq"; value = "Mobile" })) $from $to
-    $androidDevice = Total "mobile_e2e_1" (@($tagFilter) + @(@{ property = '$device_type'; op = "eq"; value = "Mobile" })) $from $to
+    $iosDevice = Total "mobile_e2e_1" (@($tagFilter) + @(@{ property = '$lib'; op = "eq"; value = "reapdeep-ios" }) + @(@{ property = '$device_type'; op = "eq"; value = "Mobile" })) $from $to
+    $androidDevice = Total "mobile_e2e_1" (@($tagFilter) + @(@{ property = '$lib'; op = "eq"; value = "reapdeep-android" }) + @(@{ property = '$device_type'; op = "eq"; value = "Mobile" })) $from $to
     Check "os and device columns are filled -> iOS $iosOs / Android $androidOs / Mobile $iosDevice-$androidDevice" ($iosOs -eq 1 -and $androidOs -eq 1 -and $iosDevice -eq 1 -and $androidDevice -eq 1)
 
     $merged = WaitFor { (Unique "mobile_e2e_1" $tagFilter $from $to) -eq 1 } 90
     Check "anonymous and identified events merge into one person" $merged
 
-    $iosExposure = Total '$feature_flag_called' (@(@{ property = '$feature_flag'; op = "eq"; value = $flagKey }) + @(@{ property = '$lib'; op = "eq"; value = "reapdeep-ios" })) $from $to
-    $androidExposure = Total '$feature_flag_called' (@(@{ property = '$feature_flag'; op = "eq"; value = $flagKey }) + @(@{ property = '$lib'; op = "eq"; value = "reapdeep-android" })) $from $to
-    Check "one exposure per sample -> iOS $iosExposure / Android $androidExposure" ($iosExposure -eq 1 -and $androidExposure -eq 1)
+    $iosExposure = WaitFor { (Total '$feature_flag_called' (@(@{ property = '$feature_flag'; op = "eq"; value = $flagKey }) + @(@{ property = '$lib'; op = "eq"; value = "reapdeep-ios" })) $from $to) -eq 1 } 60
+    $androidExposure = WaitFor { (Total '$feature_flag_called' (@(@{ property = '$feature_flag'; op = "eq"; value = $flagKey }) + @(@{ property = '$lib'; op = "eq"; value = "reapdeep-android" })) $from $to) -eq 1 } 60
+    Check "one exposure per sample -> iOS $iosExposure / Android $androidExposure" ($iosExposure -and $androidExposure)
 }
 finally {
     if ($null -ne $created -and $script:projectId -gt 1) {
