@@ -63,6 +63,8 @@ if ((Send $owner POST "$api/auth/login" @{ email = $envValues.ADMIN_EMAIL; passw
 $project = (Send $owner POST "$api/projects" @{ name = "Heatmap $tag"; timezone = "Europe/Istanbul" } @{ "X-Project-Id" = "1" }).Json
 if (-not $project.id) { throw "could not create the test project" }
 $np = @{ "X-Project-Id" = "$($project.id)" }
+$projectReadKey = (Send $owner POST "$api/api-keys" @{ name = "heatmap read $tag"; scope = 'read' } $np).Json.key
+if (-not $projectReadKey) { throw "could not create the test read key" }
 $now = [DateTime]::UtcNow
 $ts = $now.AddMinutes(-5).ToString("o")
 $from = $now.AddHours(-2).ToString("o")
@@ -87,7 +89,13 @@ function Hit([string]$event, [string]$id, [string]$selector, [string]$tagName, [
     @{ event = $event; distinct_id = $id; timestamp = $ts; properties = $props }
 }
 function Batch($events) {
-    Send $plain POST $capture @{ api_key = $project.public_key; batch = @($events) }
+    $response = $null
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        $response = Send $plain POST $capture @{ api_key = $project.public_key; batch = @($events) }
+        if ($response.Status -ne 401) { return $response }
+        Start-Sleep 2
+    }
+    return $response
 }
 
 Write-Host "`n1) Disabled switch drops autocapture"
@@ -159,7 +167,7 @@ Check "an invalid event -> 400" ((Heatmap @{ date_from = $from; date_to = $to; p
 Check "an invalid viewport -> 400" ((Heatmap @{ date_from = $from; date_to = $to; pathname = '/pricing'; viewport = 'wide'; filters = @() } -Fresh).Status -eq 400)
 Check "a person filter -> 400 analysis.heatmap_event_filters_only" ((Heatmap @{ date_from = $from; date_to = $to; pathname = '/pricing'; filters = @(@{ scope = 'person'; property = 'plan'; op = 'eq'; value = 'pro' }) } -Fresh).Status -eq 400)
 $readBody = @{ date_from = $from; date_to = $to; pathname = '/pricing'; event = '$autocapture'; viewport = 'all'; filters = @() }
-$readHeaders = @{ Authorization = "Bearer $readKey"; "X-Project-Id" = "$($project.id)"; "Cache-Control" = "no-cache" }
+$readHeaders = @{ Authorization = "Bearer $projectReadKey"; "X-Project-Id" = "$($project.id)"; "Cache-Control" = "no-cache" }
 Check "a read key can query the heatmap" ((Send $plain POST "$api/query/heatmap" $readBody $readHeaders).Status -eq 200)
 Check "a read key cannot change the switch -> 403" ((Send $plain PUT "$api/project/autocapture" @{ enabled = $false } $readHeaders).Status -eq 403)
 
