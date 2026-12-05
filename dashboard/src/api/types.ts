@@ -245,13 +245,14 @@ export interface AlertInput {
   channel: AlertChannel; webhook_url?: string; email_to?: string[]; root_cause_dimensions?: RootCauseDimension[]
 }
 
-export type DestinationType = 'webhook' | 'kafka' | 's3'
+export type DestinationType = 'webhook' | 'kafka' | 's3' | 'clickhouse' | 'bigquery'
 export type DestinationStatus = 'active' | 'paused' | 'failing'
 export type DestinationExportStatus = 'pending' | 'running' | 'done' | 'failed'
 export interface DestinationRow {
   id: number; name: string; type: DestinationType; status: DestinationStatus; event_names: string[] | null
   config: Record<string, unknown>; has_webhook_secret: boolean; has_sasl_username: boolean; has_sasl_password: boolean
-  has_ca_pem: boolean; has_access_key: boolean; has_secret_key: boolean; last_error: string | null; last_error_at: string | null
+  has_ca_pem: boolean; has_access_key: boolean; has_secret_key: boolean; has_clickhouse_username: boolean; has_clickhouse_password: boolean
+  has_service_account_json: boolean; last_error: string | null; last_error_at: string | null
   last_delivered_at: string | null; delivered_events: number; failing_since: string | null
   last_test_result: string | null; last_test_at: string | null; created_by: string | null
   created_at: string; updated_at: string

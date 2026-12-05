@@ -44,4 +44,13 @@ describe('destination helpers', () => {
     expect(statusLabel('failing')).toBe('Failing')
     expect(exportDayText('2026-12-05')).toBe('2026-12-05')
   })
+
+  it('validates warehouse fields', () => {
+    const clickhouse = { ...base, type: 'clickhouse' as const, clickhouseUrl: 'http://clickhouse:8123', clickhouseDatabase: 'analytics_sink', clickhouseTablePrefix: 'reapdeep_' }
+    expect(validateDestinationForm(clickhouse)).toEqual([])
+    expect(validateDestinationForm({ ...clickhouse, clickhouseDatabase: 'bad-name' })).toContain('ClickHouse database is invalid')
+    const bigquery = { ...base, type: 'bigquery' as const, bigqueryProjectId: 'reapdeep-local', bigqueryDataset: 'analytics_sink', bigqueryTablePrefix: 'reapdeep_', bigqueryEndpoint: 'http://bigquery-emulator:9050' }
+    expect(validateDestinationForm(bigquery)).toEqual([])
+    expect(validateDestinationForm({ ...bigquery, bigqueryProjectId: 'bad project' })).toContain('BigQuery project id is invalid')
+  })
 })

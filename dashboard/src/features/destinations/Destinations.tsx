@@ -4,7 +4,7 @@ import type { DestinationRow, DestinationType } from '../../api/types'
 import { SuggestInput } from '../../components/editors'
 import { Badge, Card, FormMessage, IconButton, Status } from '../../components/ui'
 import { useQuery } from '../../lib/hooks'
-import { exportDayText, secretPatch, statusLabel, validateDestinationForm } from './destinationModel'
+import { exportDayText, isBatchType, secretPatch, statusLabel, validateDestinationForm, type DestinationFormType } from './destinationModel'
 
 const STATUS: Record<DestinationRow['status'], { tone: 'good' | 'danger' | 'muted'; label: string }> = {
   active: { tone: 'good', label: 'Active' },
@@ -12,7 +12,7 @@ const STATUS: Record<DestinationRow['status'], { tone: 'good' | 'danger' | 'mute
   failing: { tone: 'danger', label: 'Failing' },
 }
 
-const TYPE_LABEL: Record<DestinationType, string> = { webhook: 'Webhook', kafka: 'Kafka', s3: 'S3 export' }
+const TYPE_LABEL: Record<DestinationType, string> = { webhook: 'Webhook', kafka: 'Kafka', s3: 'S3 export', clickhouse: 'ClickHouse', bigquery: 'BigQuery' }
 
 function str(config: Record<string, unknown>, key: string): string {
   const value = config[key]
@@ -142,7 +142,7 @@ export function Destinations({ canManage }: { canManage: boolean }) {
           </div>
         </Status>
       </Card>
-      {current && current.type === 's3' && <DestinationExports destination={current} canManage={canManage} />}
+      {current && isBatchType(current.type) && <DestinationExports destination={current} canManage={canManage} />}
     </div>
   )
 }
@@ -153,7 +153,7 @@ function DestinationEditor({ destination, onCancel, onSaved }: {
   onSaved: (destination: DestinationRow, webhookSecret?: string) => void
 }) {
   const config = destination?.config ?? {}
-  const [type, setType] = useState<DestinationType>(destination?.type ?? 'webhook')
+  const [type, setType] = useState<DestinationFormType>(destination?.type ?? 'webhook')
   const [name, setName] = useState(destination?.name ?? '')
   const [eventNames, setEventNames] = useState<string[]>(destination?.event_names ?? [])
   const [eventInput, setEventInput] = useState('')
@@ -173,6 +173,17 @@ function DestinationEditor({ destination, onCancel, onSaved }: {
   const [backfillDays, setBackfillDays] = useState(number(config, 'backfill_days'))
   const [accessKey, setAccessKey] = useState('')
   const [secretKey, setSecretKey] = useState('')
+  const [clickhouseUrl, setClickhouseUrl] = useState(str(config, 'url'))
+  const [clickhouseDatabase, setClickhouseDatabase] = useState(str(config, 'database'))
+  const [clickhousePrefix, setClickhousePrefix] = useState(str(config, 'table_prefix') || 'reapdeep_')
+  const [clickhouseUsername, setClickhouseUsername] = useState('')
+  const [clickhousePassword, setClickhousePassword] = useState('')
+  const [bigqueryProjectId, setBigqueryProjectId] = useState(str(config, 'project_id'))
+  const [bigqueryDataset, setBigqueryDataset] = useState(str(config, 'dataset'))
+  const [bigqueryLocation, setBigqueryLocation] = useState(str(config, 'location'))
+  const [bigqueryPrefix, setBigqueryPrefix] = useState(str(config, 'table_prefix') || 'reapdeep_')
+  const [bigqueryEndpoint, setBigqueryEndpoint] = useState(str(config, 'endpoint'))
+  const [serviceAccount, setServiceAccount] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [testResult, setTestResult] = useState<string>()
@@ -185,22 +196,30 @@ function DestinationEditor({ destination, onCancel, onSaved }: {
   }
 
   const alive = destination?.has_webhook_secret || destination?.has_sasl_username || destination?.has_sasl_password || destination?.has_ca_pem ||
-    destination?.has_access_key || destination?.has_secret_key
+    destination?.has_access_key || destination?.has_secret_key || destination?.has_clickhouse_username ||
+    destination?.has_clickhouse_password || destination?.has_service_account_json
 
   const body = () => {
     const errors = validateDestinationForm({
       type, url, bootstrapServers, topic, protocol, saslMechanism: mechanism, username, password, bucket, region, backfillDays, eventNames,
-      allowPrivateTargets: false,
+      allowPrivateTargets: false, clickhouseUrl, clickhouseDatabase, clickhouseTablePrefix: clickhousePrefix,
+      bigqueryProjectId, bigqueryDataset, bigqueryTablePrefix: bigqueryPrefix, bigqueryEndpoint,
     })
     if (errors.length > 0) throw new Error(errors[0])
     const secrets = type === 'kafka'
       ? secretPatch({ sasl_username: username, sasl_password: password, ca_pem: caPem })
-      : type === 's3' ? secretPatch({ access_key: accessKey, secret_key: secretKey }) : undefined
+      : type === 's3' ? secretPatch({ access_key: accessKey, secret_key: secretKey })
+        : type === 'clickhouse' ? secretPatch({ clickhouse_username: clickhouseUsername, clickhouse_password: clickhousePassword })
+          : type === 'bigquery' ? secretPatch({ service_account_json: serviceAccount }) : undefined
     const cfg = type === 'webhook'
       ? { url: url.trim() }
       : type === 'kafka'
         ? { bootstrap_servers: bootstrapServers.trim(), topic: topic.trim(), security_protocol: protocol, sasl_mechanism: mechanism }
-        : { endpoint: endpoint.trim() || null, region: region.trim(), bucket: bucket.trim(), prefix: prefix.trim(), force_path_style: forcePathStyle, backfill_days: backfillDays }
+        : type === 's3'
+          ? { endpoint: endpoint.trim() || null, region: region.trim(), bucket: bucket.trim(), prefix: prefix.trim(), force_path_style: forcePathStyle, backfill_days: backfillDays }
+          : type === 'clickhouse'
+            ? { url: clickhouseUrl.trim(), database: clickhouseDatabase.trim(), table_prefix: clickhousePrefix.trim(), backfill_days: backfillDays }
+            : { project_id: bigqueryProjectId.trim(), dataset: bigqueryDataset.trim(), location: bigqueryLocation.trim() || null, endpoint: bigqueryEndpoint.trim() || null, table_prefix: bigqueryPrefix.trim(), backfill_days: backfillDays }
     return { name: name.trim(), type, event_names: eventNames, config: cfg, secrets }
   }
 
@@ -265,6 +284,8 @@ function DestinationEditor({ destination, onCancel, onSaved }: {
               <option value="webhook">Webhook</option>
               <option value="kafka">Kafka</option>
               <option value="s3">S3 export</option>
+              <option value="clickhouse">ClickHouse</option>
+              <option value="bigquery">BigQuery</option>
             </select>
           </label>
         </div>
@@ -358,6 +379,65 @@ function DestinationEditor({ destination, onCancel, onSaved }: {
                 <input id="destination-secret" type="password" value={secretKey} onChange={(event) => setSecretKey(event.target.value)} placeholder={destination?.has_secret_key ? 'leave empty to keep' : ''} />
               </label>
             </div>
+          </>
+        )}
+        {type === 'clickhouse' && (
+          <>
+            <div className="field-pair">
+              <label className="field" htmlFor="destination-clickhouse-url"><span>URL</span>
+                <input id="destination-clickhouse-url" value={clickhouseUrl} onChange={(event) => setClickhouseUrl(event.target.value)} placeholder="https://clickhouse.example.com:8443" />
+              </label>
+              <label className="field" htmlFor="destination-clickhouse-database"><span>Database</span>
+                <input id="destination-clickhouse-database" value={clickhouseDatabase} onChange={(event) => setClickhouseDatabase(event.target.value)} placeholder="analytics_sink" />
+              </label>
+            </div>
+            <div className="field-pair">
+              <label className="field" htmlFor="destination-clickhouse-prefix"><span>Table prefix</span>
+                <input id="destination-clickhouse-prefix" value={clickhousePrefix} onChange={(event) => setClickhousePrefix(event.target.value)} />
+              </label>
+              <label className="field" htmlFor="destination-clickhouse-backfill"><span>Backfill days</span>
+                <input id="destination-clickhouse-backfill" type="number" min={0} max={30} value={backfillDays} onChange={(event) => setBackfillDays(Number(event.target.value))} />
+              </label>
+            </div>
+            <div className="field-pair">
+              <label className="field" htmlFor="destination-clickhouse-username"><span>Username</span>
+                <input id="destination-clickhouse-username" type="password" value={clickhouseUsername} onChange={(event) => setClickhouseUsername(event.target.value)} placeholder={destination?.has_clickhouse_username ? 'leave empty to keep' : ''} />
+              </label>
+              <label className="field" htmlFor="destination-clickhouse-password"><span>Password</span>
+                <input id="destination-clickhouse-password" type="password" value={clickhousePassword} onChange={(event) => setClickhousePassword(event.target.value)} placeholder={destination?.has_clickhouse_password ? 'leave empty to keep' : ''} />
+              </label>
+            </div>
+          </>
+        )}
+        {type === 'bigquery' && (
+          <>
+            <div className="field-pair">
+              <label className="field" htmlFor="destination-bigquery-project"><span>Project ID</span>
+                <input id="destination-bigquery-project" value={bigqueryProjectId} onChange={(event) => setBigqueryProjectId(event.target.value)} placeholder="customer-project" />
+              </label>
+              <label className="field" htmlFor="destination-bigquery-dataset"><span>Dataset</span>
+                <input id="destination-bigquery-dataset" value={bigqueryDataset} onChange={(event) => setBigqueryDataset(event.target.value)} placeholder="analytics_sink" />
+              </label>
+            </div>
+            <div className="field-pair">
+              <label className="field" htmlFor="destination-bigquery-location"><span>Location</span>
+                <input id="destination-bigquery-location" value={bigqueryLocation} onChange={(event) => setBigqueryLocation(event.target.value)} placeholder="EU" />
+              </label>
+              <label className="field" htmlFor="destination-bigquery-prefix"><span>Table prefix</span>
+                <input id="destination-bigquery-prefix" value={bigqueryPrefix} onChange={(event) => setBigqueryPrefix(event.target.value)} />
+              </label>
+            </div>
+            <div className="field-pair">
+              <label className="field" htmlFor="destination-bigquery-endpoint"><span>Endpoint (optional)</span>
+                <input id="destination-bigquery-endpoint" value={bigqueryEndpoint} onChange={(event) => setBigqueryEndpoint(event.target.value)} placeholder="https://bigquery.googleapis.com" />
+              </label>
+              <label className="field" htmlFor="destination-bigquery-backfill"><span>Backfill days</span>
+                <input id="destination-bigquery-backfill" type="number" min={0} max={30} value={backfillDays} onChange={(event) => setBackfillDays(Number(event.target.value))} />
+              </label>
+            </div>
+            <label className="field" htmlFor="destination-bigquery-service-account"><span>Service account JSON</span>
+              <textarea id="destination-bigquery-service-account" value={serviceAccount} onChange={(event) => setServiceAccount(event.target.value)} placeholder={destination?.has_service_account_json ? 'leave empty to keep' : '{"type":"service_account",...}'} rows={5} />
+            </label>
           </>
         )}
         {type === 'webhook' && destination && (
