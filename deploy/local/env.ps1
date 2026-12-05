@@ -1,4 +1,4 @@
-function Initialize-LocalEnv {
+﻿function Initialize-LocalEnv {
     $path = Join-Path $PSScriptRoot ".env"
     $required = [ordered]@{
         POSTGRES_PASSWORD        = { [guid]::NewGuid().ToString('N') }
