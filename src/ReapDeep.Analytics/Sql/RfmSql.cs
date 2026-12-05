@@ -12,10 +12,10 @@ public static class RfmSql
     public static readonly int[] WindowDays = [90, 180, 365];
     const string Pdi = "analytics.person_distinct_ids";
 
-    public static SqlQuery Report(SqlBuilder b, string purchaseEvent, string amountProperty, DateTime nowUtc)
+    public static SqlQuery Report(SqlBuilder b, string purchaseEvent, string amountProperty, DateTime nowUtc, CurrencyConversion? conversion = null)
     {
         b.Where($"e.event IN ({b.P(purchaseEvent)}, {b.P(RefundEvent)})");
-        var orders = b.EventsOnly(OrderColumns(b, purchaseEvent, amountProperty), "1, 2, 3");
+        var orders = b.EventsOnly(OrderColumns(b, purchaseEvent, amountProperty, conversion), "1, 2, 3");
         var scored = Scored(b, $"({orders}) o{b.PersonJoins("o")}{b.PersonWhere()}", nowUtc);
         return b.Build(
             $"WITH s AS ({scored}) SELECT s.r, s.fs, COUNT(*) AS n, SUM(s.rd), MIN(s.rd), MAX(s.rd), SUM(s.f), MIN(s.f), MAX(s.f), SUM(s.m) " +
@@ -36,10 +36,11 @@ public static class RfmSql
         return $"SELECT s.person FROM ({AllCustomers(b, project, purchaseEvent, null, windowDays, nowUtc)}) s WHERE s.r * 10 + s.fs IN ({string.Join(", ", cells)})";
     }
 
-    public static SqlQuery Person(long projectId, string purchaseEvent, string amountProperty, int windowDays, DateTime nowUtc, string person)
+    public static SqlQuery Person(long projectId, string purchaseEvent, string amountProperty, int windowDays, DateTime nowUtc, string person,
+        CurrencyConversion? conversion = null)
     {
         var b = new SqlBuilder(projectId, nowUtc.AddDays(-windowDays), nowUtc);
-        var all = AllCustomers(b, b.P(projectId), purchaseEvent, amountProperty, windowDays, nowUtc);
+        var all = AllCustomers(b, b.P(projectId), purchaseEvent, amountProperty, windowDays, nowUtc, conversion);
         return b.Build($"SELECT s.r, s.fs, s.rd, s.f, s.m FROM ({all}) s WHERE s.person = {b.P(person)}");
     }
 
@@ -52,21 +53,27 @@ public static class RfmSql
         return b.Build($"SELECT p.r, p.fs, c.r, c.fs, COUNT(*) FROM ({past}) p FULL OUTER JOIN ({now}) c ON p.person = c.person GROUP BY 1, 2, 3, 4");
     }
 
-    static string AllCustomers(SqlBuilder b, string project, string purchaseEvent, string? amountProperty, int windowDays, DateTime asOfUtc)
+    static string AllCustomers(SqlBuilder b, string project, string purchaseEvent, string? amountProperty, int windowDays, DateTime asOfUtc,
+        CurrencyConversion? conversion = null)
     {
-        var orders = $"SELECT {OrderColumns(b, purchaseEvent, amountProperty)} FROM analytics.events e WHERE e.project_id = {project} " +
+        var orders = $"SELECT {OrderColumns(b, purchaseEvent, amountProperty, conversion)} FROM analytics.events e WHERE e.project_id = {project} " +
                      $"AND e.timestamp >= {b.P(asOfUtc.AddDays(-windowDays))} AND e.timestamp < {b.P(asOfUtc)} " +
                      $"AND e.event IN ({b.P(purchaseEvent)}, {b.P(RefundEvent)}) GROUP BY 1, 2, 3";
         var from = $"({orders}) o LEFT JOIN {Pdi} pdi ON o.project_id = pdi.project_id AND o.distinct_id = pdi.distinct_id AND pdi.is_deleted = 0";
         return Scored(b, from, asOfUtc);
     }
 
-    static string OrderColumns(SqlBuilder b, string purchaseEvent, string? amountProperty)
+    static string OrderColumns(SqlBuilder b, string purchaseEvent, string? amountProperty, CurrencyConversion? conversion)
     {
         var order = ColumnMapper.Expression(b, "event", OrderProperty);
         var isPurchase = $"e.event = {b.P(purchaseEvent)}";
         var amount = amountProperty is null ? "0" : $"CAST({ColumnMapper.Expression(b, "event", amountProperty)} AS DOUBLE)";
-        var money = amountProperty is null ? "0" : $"SUM(IF({amount} > 0, IF({isPurchase}, {amount}, -{amount}), 0))";
+        var money = "0";
+        if (amountProperty is not null)
+        {
+            var value = conversion is null ? amount : $"({amount} * {CurrencySql.Factor(b, conversion)})";
+            money = $"SUM(IF({amount} > 0, IF({isPurchase}, {value}, -{value}), 0))";
+        }
         return $"e.project_id, e.distinct_id, COALESCE(NULLIF({order}, ''), e.event_id) AS ok, MAX(IF({isPurchase}, e.timestamp, NULL)) AS ts, {money} AS m";
     }
 
