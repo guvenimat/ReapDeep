@@ -51,6 +51,11 @@ jobs:
           size=$(gzip -9 -c dist/reapdeep-autocapture.min.js | wc -c)
           echo "reapdeep-autocapture.min.js: $size bytes gzip"
           test "$size" -le 3072
+      - name: Replay size budget (26 KB gzip)
+        run: |
+          size=$(gzip -9 -c dist/reapdeep-replay.min.js | wc -c)
+          echo "reapdeep-replay.min.js: $size bytes gzip"
+          test "$size" -le 26624
 
   dashboard:
     name: Dashboard lint, tests and build

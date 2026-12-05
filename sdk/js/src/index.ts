@@ -226,6 +226,22 @@ export class ReapDeep {
     return this.state.distinctId
   }
 
+  getApiKey(): string {
+    return this.apiKey
+  }
+
+  getApiHost(): string {
+    return this.url.slice(0, -'/capture'.length)
+  }
+
+  peekSessionId(): string {
+    return this.state.sessionId
+  }
+
+  touchSession(): string {
+    return this.sessionId()
+  }
+
   async flush(): Promise<void> {
     if (this.sending || this.queue.length === 0) return
     this.sending = true

@@ -134,3 +134,28 @@ npm run build            # dist/reapdeep.esm.js, dist/reapdeep.min.js, dist/auto
 node demo/serve.mjs      # demo page at http://localhost:5500
 .\demo\e2e.ps1           # headless Chrome -> ingestion -> Kafka -> StarRocks
 ```
+
+### Session replay
+
+Replay is a separate entry point so the main SDK keeps its size budget. It uses the same client, so identity and `$session_id` stay on the SDK path:
+
+```html
+<script src="https://cdn.example.com/reapdeep.min.js"></script>
+<script src="https://cdn.example.com/reapdeep-replay.min.js"></script>
+<script>
+  const rd = reapdeep.init('pk_...', { apiHost: 'https://ingest.example.com' })
+  const disable = ReapDeepReplay.enable(rd, { sampleRate: 1 })
+</script>
+```
+
+```js
+import { init } from '@reapdeep/js'
+import { enableReplay } from '@reapdeep/js/replay'
+
+const rd = init('pk_...', { apiHost: 'https://ingest.example.com' })
+const disable = enableReplay(rd, { sampleRate: 1, maskAllText: false })
+```
+
+Input values are always masked. Elements with `.rd-no-capture`, `[data-rd-no-capture]` or a custom `blockSelector` are not recorded. Text is masked with `.rd-mask`/`[data-rd-mask]`; set `maskAllText: true` to mask every text node. Canvas, cross-origin iframes and fonts are not recorded.
+
+The recorder buffers events and flushes every 10 seconds or at 512 KB as gzip-compressed NDJSON. Sampling is deterministic per session id. A failed upload is retried once and then dropped. The page must also enable replay in Settings; ingestion drops chunks for disabled or unsampled projects. Recordings are kept for the project retention period and are removed with person and project deletion.
