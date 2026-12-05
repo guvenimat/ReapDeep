@@ -282,6 +282,7 @@ Check "the owner manages the recommendation secret on the project card" ((Sectio
 $html = Dom "#/settings" "document.querySelector('[data-testid=autocapture-settings] .switch')"
 Check "autocapture card shows the toggle and the SDK snippet" ((Section $html "autocapture-settings") -match 'Collect autocapture events' -and (Section $html "autocapture-settings") -match 'ReapDeepAutocapture.enable')
 
+Start-Sleep -Seconds 30
 Write-Host "`n7b) Heatmaps"
 $html = Dom "#/heatmaps?range=24h" "document.querySelector('[data-testid=heatmaps]') && (document.querySelector('.empty-title') || document.querySelector('[data-testid=heatmap-chart]'))"
 Check "Heatmaps opens and shows the empty state without autocapture data" ((Section $html "heatmaps") -match 'No clicks in this range' -or (Section $html "heatmaps") -match 'heatmap-canvas')
