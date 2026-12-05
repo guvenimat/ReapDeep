@@ -26,3 +26,11 @@ deploy/local/geoip/*
 !deploy/local/geoip/.gitkeep
 CLAUDE.md
 ILERLEME.md
+
+.build/
+.swiftpm/
+.gradle/
+local.properties
+sdk/android/**/build/
+sdk/ios/.build/
+sdk/ios/.swiftpm/
