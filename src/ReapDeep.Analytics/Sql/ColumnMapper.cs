@@ -19,9 +19,11 @@ public static partial class ColumnMapper
     [GeneratedRegex(@"^[\p{L}\p{N}_$][\p{L}\p{N}_$\-. ]{0,199}$")]
     private static partial Regex KeyPattern();
 
+    public static bool IsValid(string property) => !string.IsNullOrEmpty(property) && KeyPattern().IsMatch(property);
+
     public static string Validate(string property)
     {
-        if (string.IsNullOrEmpty(property) || !KeyPattern().IsMatch(property))
+        if (!IsValid(property))
             throw new ValidationException(QueryErrors.InvalidPropertyName(property));
         return property;
     }

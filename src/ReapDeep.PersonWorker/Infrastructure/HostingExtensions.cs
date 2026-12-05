@@ -3,6 +3,7 @@ using Npgsql;
 using ReapDeep.Kafka;
 using ReapDeep.PersonWorker.Cohorts;
 using ReapDeep.PersonWorker.Deletion;
+using ReapDeep.PersonWorker.Groups;
 using ReapDeep.PersonWorker.Identity;
 using ReapDeep.PersonWorker.Operations;
 using ReapDeep.PersonWorker.Outbox;
@@ -33,7 +34,21 @@ public static class HostingExtensions
         services.AddOptions<ProjectDeletionOptions>().BindConfiguration(ProjectDeletionOptions.Section).Validated<ProjectDeletionOptions, ProjectDeletionOptionsValidator>();
         services.AddOptions<CohortOptions>().BindConfiguration(CohortOptions.Section).Validated<CohortOptions, CohortOptionsValidator>();
         services.AddOptions<RecommendationOptions>().BindConfiguration(RecommendationOptions.Section).Validated<RecommendationOptions, RecommendationOptionsValidator>();
+        services.AddOptions<GroupsOptions>().BindConfiguration(GroupsOptions.Section).Validated<GroupsOptions, GroupsOptionsValidator>();
         services.AddSingleton<IdentityResolver>();
+        services.AddSingleton<GroupRepository>();
+        services.AddSingleton(sp => new GroupSyncService(
+            sp.GetRequiredService<GroupRepository>(),
+            sp.GetService<StarRocksStore>(),
+            sp.GetRequiredService<GroupsOptions>(),
+            sp.GetRequiredService<ILogger<GroupSyncService>>()));
+        services.AddSingleton<GroupResolver>();
+        services.AddHostedService<GroupSyncJob>();
+        services.AddHostedService(sp => new GroupDeletionJob(
+            sp.GetRequiredService<GroupRepository>(),
+            sp.GetService<StarRocksStore>(),
+            sp.GetRequiredService<GroupsOptions>(),
+            sp.GetRequiredService<ILogger<GroupDeletionJob>>()));
         services.AddSingleton<DeadLetterProducer>();
         services.AddHostedService<EventConsumer>();
         services.AddHostedService<RoutineLoadWatchdog>();

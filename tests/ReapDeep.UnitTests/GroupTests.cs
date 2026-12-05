@@ -1,8 +1,11 @@
-using System.Text.Json;
+﻿using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using ReapDeep.Analytics.Groups;
+using ReapDeep.Analytics.Sql;
 using ReapDeep.Ingestion.Capture;
 using ReapDeep.Ingestion.Definitions;
+using ReapDeep.PersonWorker.Groups;
 
 namespace ReapDeep.UnitTests;
 
@@ -75,6 +78,105 @@ public class GroupPropertiesTests
         var json = """{"$groups":{"a":"1","b":"2","c":"3","d":"4","e":"5","f":"6"}}""";
         var normalized = GroupProperties.Normalize(Props(json))!;
         Assert.Equal(5, normalized["$groups"].EnumerateObject().Count());
+    }
+}
+
+public class GroupPropertyRulesTests
+{
+    [Fact]
+    public void Set_once_only_sets_missing_keys()
+    {
+        var change = GroupPropertyRules.Apply("""{"plan":"pro"}""", """{"plan":10}""",
+            """{"industry":"retail"}""", """{"plan":"free","industry":"software"}""", null, 20);
+        var props = JsonNode.Parse(change.PropertiesJson)!;
+        Assert.Equal("retail", props["industry"]!.GetValue<string>());
+        Assert.Equal("pro", props["plan"]!.GetValue<string>());
+        Assert.True(change.Changed);
+    }
+
+    [Fact]
+    public void Set_overwrites_and_unset_removes()
+    {
+        var change = GroupPropertyRules.Apply("""{"plan":"pro","industry":"retail"}""", """{"plan":10}""",
+            """{"plan":"enterprise"}""", null, """["industry"]""", 20);
+        var props = (JsonObject)JsonNode.Parse(change.PropertiesJson)!;
+        Assert.Equal("enterprise", props["plan"]!.GetValue<string>());
+        Assert.False(props.ContainsKey("industry"));
+    }
+
+    [Fact]
+    public void An_older_event_cannot_overwrite_a_newer_value()
+    {
+        var change = GroupPropertyRules.Apply("""{"plan":"pro"}""", """{"plan":20}""",
+            """{"plan":"free"}""", null, null, 10);
+        var props = JsonNode.Parse(change.PropertiesJson)!;
+        Assert.Equal("pro", props["plan"]!.GetValue<string>());
+        Assert.False(change.Changed);
+    }
+
+    [Fact]
+    public void An_older_unset_cannot_remove_a_newer_value()
+    {
+        var change = GroupPropertyRules.Apply("""{"plan":"pro"}""", """{"plan":20}""",
+            null, null, """["plan"]""", 10);
+        var props = JsonNode.Parse(change.PropertiesJson)!;
+        Assert.Equal("pro", props["plan"]!.GetValue<string>());
+        Assert.False(change.Changed);
+    }
+
+    [Fact]
+    public void Invalid_group_property_names_are_ignored()
+    {
+        var change = GroupPropertyRules.Apply("{}", "{}", """{"bad/name":"x"}""", null, null, 20);
+        Assert.Equal("{}", change.PropertiesJson);
+        Assert.False(change.Changed);
+    }
+}
+
+public class GroupIdentifyEventTests
+{
+    static byte[] Message(string json) => System.Text.Encoding.UTF8.GetBytes(json);
+
+    [Fact]
+    public void Group_identify_parses_type_key_and_changes()
+    {
+        var e = GroupIdentifyEvent.Parse(Message("""
+            {"project_id":1,"event":"$groupidentify","distinct_id":"u","timestamp":"2026-11-06 10:00:00.123456","properties":{"$group_type":"company","$group_key":"acme","$group_set":{"plan":"pro"},"$group_unset":["trial"]}}
+            """));
+        Assert.NotNull(e);
+        Assert.Equal("company", e.GroupType);
+        Assert.Equal("acme", e.GroupKey);
+        Assert.Equal("""{"plan":"pro"}""", e.Changes.Set);
+        Assert.Equal("""["trial"]""", e.Changes.Unset);
+    }
+
+    [Theory]
+    [InlineData("""{"project_id":1,"event":"$groupidentify","distinct_id":"u","properties":{"$group_type":"Company","$group_key":"acme"}}""")]
+    [InlineData("""{"project_id":1,"event":"$groupidentify","distinct_id":"u","properties":{"$group_type":"company"}}""")]
+    [InlineData("""{"project_id":1,"event":"$pageview","distinct_id":"u","properties":{"$group_type":"company","$group_key":"acme"}}""")]
+    public void Malformed_group_identify_is_rejected(string json) =>
+        Assert.Null(GroupIdentifyEvent.Parse(Message(json)));
+}
+
+public class GroupSqlTests
+{
+    [Fact]
+    public void Group_sync_upsert_uses_the_group_columns_and_parameters()
+    {
+        var at = new DateTime(2026, 12, 5, 10, 0, 0, DateTimeKind.Utc);
+        var query = GroupSql.Upsert(7, "company", "acme", """{"plan":"pro"}""", at);
+        Assert.Contains("INSERT INTO analytics.groups (project_id, group_type, group_key, properties, updated_at)", query.Sql);
+        Assert.DoesNotContain("acme", query.Sql);
+        Assert.Contains(query.Parameters, p => p.Value as string == "acme");
+    }
+
+    [Fact]
+    public void Group_delete_is_parameterized_and_can_delete_a_type()
+    {
+        var query = GroupSql.Delete(7, "company", null);
+        Assert.Equal("DELETE FROM analytics.groups WHERE project_id = @p3 AND group_type = @p4", query.Sql);
+        Assert.DoesNotContain("company", query.Sql);
+        Assert.Contains(query.Parameters, p => p.Value as string == "company");
     }
 }
 
