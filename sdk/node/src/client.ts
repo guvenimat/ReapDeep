@@ -18,6 +18,7 @@ export interface ReapDeepOptions {
   maxQueueSize?: number
   flagRefreshInterval?: number
   maxAttempts?: number
+  requestTimeout?: number
   sendFlagExposures?: boolean
   onError?: (error: unknown) => void
 }
@@ -178,9 +179,11 @@ export class ReapDeep {
     const batchSize = options.batchSize ?? 500
     const maxQueueSize = options.maxQueueSize ?? 10_000
     const maxAttempts = options.maxAttempts ?? 4
+    const requestTimeout = options.requestTimeout ?? 30_000
     if (batchSize < 1 || batchSize > MAX_IMPORT_BATCH) throw new Error(`batchSize must be between 1 and ${MAX_IMPORT_BATCH}`)
     if (maxQueueSize < batchSize) throw new Error('maxQueueSize must be at least batchSize')
     if (maxAttempts < 1) throw new Error('maxAttempts must be at least 1')
+    if (requestTimeout < 1) throw new Error('requestTimeout must be at least 1')
     this.options = {
       serverKey: options.serverKey,
       ingestionUrl: options.ingestionUrl ?? 'http://localhost:8000',
@@ -190,6 +193,7 @@ export class ReapDeep {
       maxQueueSize,
       flagRefreshInterval: options.flagRefreshInterval ?? 30_000,
       maxAttempts,
+      requestTimeout,
       sendFlagExposures: options.sendFlagExposures ?? true,
       onError: options.onError,
     }
@@ -316,15 +320,21 @@ export class ReapDeep {
   }
 
   async loadFlags(): Promise<void> {
-    const response = await fetch(this.flagsUrl, {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${this.options.serverKey}` },
-    })
-    const text = await response.text()
-    if (!response.ok) throw new ReapDeepError(`Loading feature flags failed: ${response.status} ${short(text)}`, response.status)
-    const document = JSON.parse(text) as FlagDefinitions
-    this.flags = new Map(LocalFlag.parseDefinitions(document).map((flag) => [flag.key, flag]))
-    this.scheduleFlagRefresh()
+    try {
+      const response = await fetch(this.flagsUrl, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${this.options.serverKey}` },
+        signal: AbortSignal.timeout(this.options.requestTimeout),
+      })
+      const text = await response.text()
+      if (!response.ok) throw new ReapDeepError(`Loading feature flags failed: ${response.status} ${short(text)}`, response.status)
+      const document = JSON.parse(text) as FlagDefinitions
+      this.flags = new Map(LocalFlag.parseDefinitions(document).map((flag) => [flag.key, flag]))
+      this.scheduleFlagRefresh()
+    } catch (error) {
+      if (error instanceof ReapDeepError) throw error
+      throw new ReapDeepError(`Loading feature flags failed: ${error instanceof Error ? error.message : String(error)}`)
+    }
   }
 
   getFlag(key: string, distinctId: string, personProperties?: Record<string, unknown>): FlagValue | null {
@@ -389,6 +399,7 @@ export class ReapDeep {
             [IDEMPOTENCY_HEADER]: key,
           },
           body,
+          signal: AbortSignal.timeout(this.options.requestTimeout),
         })
         if (response.ok) {
           const document = await response.json() as { accepted: number; rejected: number; duplicates: number }

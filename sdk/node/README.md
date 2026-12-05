@@ -36,6 +36,19 @@ await client.shutdown()
 
 `capture` only queues. The queue is sent every `flushInterval` (5000 ms) or when `batchSize` (500) events are waiting, through `POST /batch`. Retries use the same body and idempotency key, honour `Retry-After`, back off exponentially, and stop after `maxAttempts` (4). A rejected batch is not retried. When the queue is full, the newest event is dropped and counted in `droppedEvents`.
 
+| Option | Default | |
+|---|---|---|
+| `ingestionUrl` | `http://localhost:8000` | Ingestion API URL |
+| `recommenderUrl` | `http://localhost:8002` | Recommender URL, needed for `loadFlags` |
+| `flushInterval` | `5000` | Queue flush interval in milliseconds |
+| `batchSize` | `500` | Flush immediately when the queue reaches this size |
+| `maxQueueSize` | `10000` | Queue limit; the newest event is dropped beyond it |
+| `flagRefreshInterval` | `30000` | Flag definition refresh interval in milliseconds |
+| `maxAttempts` | `4` | Delivery attempts per batch |
+| `requestTimeout` | `30000` | Timeout per HTTP request in milliseconds |
+| `sendFlagExposures` | `true` | Send `$feature_flag_called` on flag reads |
+| `onError` | | Receives background send and refresh errors |
+
 The server takes no IP address or user agent from these requests. Pass `$ip` to attribute an event to a visitor's address.
 
 ## Events

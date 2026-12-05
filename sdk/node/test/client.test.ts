@@ -51,6 +51,21 @@ function bodyOf(call: Call): { batch: Array<Record<string, unknown>> } {
   return JSON.parse(String(call.init.body)) as { batch: Array<Record<string, unknown>> }
 }
 
+function stubHangingFetch(): void {
+  vi.stubGlobal('fetch', vi.fn((input: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(input), init: init ?? {} })
+    return new Promise<Response>((_, reject) => {
+      const signal = init?.signal
+      const abort = () => reject(new DOMException('The operation was aborted.', 'AbortError'))
+      if (signal?.aborted) {
+        abort()
+        return
+      }
+      signal?.addEventListener('abort', abort, { once: true })
+    })
+  }))
+}
+
 function client(overrides: Partial<ReapDeepOptions> = {}): ReapDeep {
   const result = new ReapDeep({
     serverKey: 'sk_test',
@@ -179,6 +194,25 @@ describe('client', () => {
     expect(retryDelay('1', 3)).toBe(1000)
     expect(retryDelay(null, 3)).toBe(2000)
     expect(retryDelay(null, 12)).toBe(30000)
+  })
+
+  it('retries request timeouts and gives up with ReapDeepError', async () => {
+    stubHangingFetch()
+    const instance = client({ requestTimeout: 20, maxAttempts: 2 })
+    instance.capture('view', 'u1')
+    await expect(instance.flush()).rejects.toBeInstanceOf(ReapDeepError)
+    expect(calls).toHaveLength(2)
+  })
+
+  it('turns a flag request timeout into ReapDeepError', async () => {
+    stubHangingFetch()
+    const instance = client({ requestTimeout: 20 })
+    await expect(instance.loadFlags()).rejects.toBeInstanceOf(ReapDeepError)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('validates the request timeout', () => {
+    expect(() => client({ requestTimeout: 0 })).toThrow('requestTimeout must be at least 1')
   })
 
   it('imports in chunks of 5000 with event ids and sums results', async () => {
