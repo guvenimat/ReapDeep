@@ -237,6 +237,22 @@ describe('replay', () => {
     expect(fetchMock.mock.calls[0][1].keepalive).toBe(true)
   })
 
+
+  it('disable during an in-flight flush still sends the remaining buffer', async () => {
+    let resolveFirst: ((value: { ok: boolean; status: number }) => void) | undefined
+    const first = new Promise<{ ok: boolean; status: number }>((resolve) => { resolveFirst = resolve })
+    fetchMock.mockReturnValueOnce(first).mockResolvedValue({ ok: true, status: 204 })
+    disable = enableReplay(client)
+    emit({ type: 2, timestamp: 1000, data: {} })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    emit({ type: 2, timestamp: 1100, data: {} })
+    disable()
+    resolveFirst!({ ok: true, status: 204 })
+    for (let i = 0; i < 10; i++) await Promise.resolve()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
   it('stops recording and flushes on disable', async () => {
     disable = enableReplay(client)
     emit({ type: 2, timestamp: 1000, data: {} })

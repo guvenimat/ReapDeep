@@ -103,7 +103,10 @@ export function enableReplay(
 
   async function flush(ignoreStopped = false): Promise<void> {
     if ((stopped && !ignoreStopped) || flushing) {
-      if (flushing) flushAgain = true
+      if (flushing) {
+        flushAgain = true
+        if (ignoreStopped) flushAgainIgnoreStopped = true
+      }
       return
     }
     flushing = true
@@ -130,8 +133,10 @@ export function enableReplay(
     } finally {
       flushing = false
       if (flushAgain) {
+        const ignore = flushAgainIgnoreStopped
         flushAgain = false
-        void flush()
+        flushAgainIgnoreStopped = false
+        void flush(ignore)
       }
     }
   }
