@@ -66,6 +66,7 @@ namespace ReapDeep.QueryApi.Infrastructure;
 [JsonSerializable(typeof(List<Filter>))]
 [JsonSerializable(typeof(WebAnalyticsRequest))]
 [JsonSerializable(typeof(WebAnalyticsResponse))]
+[JsonSerializable(typeof(WebInsightQuery))]
 [JsonSerializable(typeof(EventsResponse))]
 [JsonSerializable(typeof(PersonRow))]
 [JsonSerializable(typeof(PersonsResponse))]

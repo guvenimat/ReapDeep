@@ -31,11 +31,16 @@ public static class AlertErrors
 
     public static readonly ApiError RfmAlertsSupportAboveBelowConditions = new("alert.rfm_alerts_support_above_below_conditions", "RFM alerts support above and below conditions");
 
-    public static readonly ApiError AlertsWatchSavedTrendFunnelRfm = new("alert.alerts_watch_saved_trend_funnel_rfm", "Alerts watch a saved trend, funnel or RFM insight");
+    public static readonly ApiError AlertsWatchSavedTrendFunnelRfm = new("alert.alerts_watch_saved_trend_funnel_rfm",
+        "Alerts watch a saved trend, funnel, RFM or web analytics insight");
+
+    public static ApiError UnknownWebMetric(object? metric) =>
+        new("alert.unknown_web_metric", $"Unknown web metric: {metric}");
 
     public static readonly ApiError InsightMissing = new("alert.insight_missing", "The insight is missing");
 
-    public static readonly ApiError InsightTrendFunnelRfmAnalysis = new("alert.insight_trend_funnel_rfm_analysis", "The insight is not a trend, funnel or RFM analysis");
+    public static readonly ApiError InsightTrendFunnelRfmAnalysis = new("alert.insight_trend_funnel_rfm_analysis",
+        "The insight is not a trend, funnel, RFM or web analytics analysis");
 
     public static readonly ApiError InsightQuery = new("alert.insight_query", "The insight has no query");
 

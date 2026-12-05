@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.Extensions.Configuration;
 using ReapDeep.Analytics;
 using ReapDeep.QueryApi.Alerts;
+using ReapDeep.QueryApi.Analytics;
 
 namespace ReapDeep.UnitTests;
 
@@ -156,4 +157,22 @@ public class AlertTests
     [Fact]
     public void Email_subjects_are_one_line() =>
         Assert.Equal("Alert fired Bcc: x@example.com", EmailSender.OneLine("Alert fired\r\nBcc: x@example.com\n"));
+
+    [Fact]
+    public void Web_alert_metrics_have_a_default_and_reject_unknown_names()
+    {
+        Assert.Equal(WebAlertMetrics.Visitors, WebAlertMetrics.Normalize(null));
+        Assert.Equal(WebAlertMetrics.BounceRate, WebAlertMetrics.Normalize(" web:bounce_rate "));
+        Assert.Throws<ValidationException>(() => WebAlertMetrics.Normalize("web:nope"));
+    }
+
+    [Fact]
+    public void Web_alert_values_turn_missing_rates_into_zero()
+    {
+        var summary = new WebSummary(4, 10, 3, 1, null, null);
+        Assert.Equal(4, WebAlertMetrics.Value(WebAlertMetrics.Visitors, summary));
+        Assert.Equal(10, WebAlertMetrics.Value(WebAlertMetrics.Pageviews, summary));
+        Assert.Equal(0, WebAlertMetrics.Value(WebAlertMetrics.BounceRate, summary));
+        Assert.Equal(0, WebAlertMetrics.Value(WebAlertMetrics.AvgSessionSeconds, summary));
+    }
 }
