@@ -46,12 +46,14 @@ public sealed class DefinitionRepository(NpgsqlDataSource db, GroupsOptions opti
                 Columns = properties.Select(p => p.Column).ToArray(),
             }, tx);
 
+        var groupProjects = groupTypes.Select(d => d.Key.ProjectId)
+            .Concat(groups.Select(g => g.ProjectId)).Distinct().Order().ToList();
+        foreach (var projectId in groupProjects)
+            await conn.ExecuteAsync("SELECT pg_advisory_xact_lock(hashtextextended(@Key, 0))",
+                new { Key = $"group-types:{projectId}" }, tx);
+
         if (groupTypes.Count > 0)
         {
-            foreach (var projectId in groupTypes.Select(d => d.Key.ProjectId).Distinct())
-                await conn.ExecuteAsync("SELECT pg_advisory_xact_lock(hashtextextended(@Key, 0))",
-                    new { Key = $"group-types:{projectId}" }, tx);
-
             await conn.ExecuteAsync("""
                 WITH candidates AS (
                     SELECT DISTINCT u.p, u.n
@@ -76,10 +78,6 @@ public sealed class DefinitionRepository(NpgsqlDataSource db, GroupsOptions opti
 
         if (groups.Count > 0)
         {
-            foreach (var projectId in groups.Select(g => g.ProjectId).Distinct())
-                await conn.ExecuteAsync("SELECT pg_advisory_xact_lock(hashtextextended(@Key, 0))",
-                    new { Key = $"group-types:{projectId}" }, tx);
-
             await conn.ExecuteAsync("""
                 INSERT INTO groups (project_id, group_type, group_key, properties, property_times, created_at, updated_at, last_seen_at, synced_at)
                 SELECT p, t, k, '{}'::jsonb, '{}'::jsonb, @Now, @Now, @Now, NULL
