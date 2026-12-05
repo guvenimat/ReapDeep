@@ -121,6 +121,9 @@ $search = (Send $owner GET "/api/v1/groups?type=company&search=example-co-02" -h
 Check "group key search finds one group" (@($search).Count -eq 1 -and $search[0].group_key -eq 'example-co-02')
 $propertySearch = (Send $owner GET "/api/v1/groups?type=company&search=software" -headers $headers).Json.groups
 Check "property value search finds the software company" (@($propertySearch).Count -eq 1 -and $propertySearch[0].group_key -eq 'example-co-01')
+$meta = (Send $owner GET "/api/v1/metadata" -headers $headers).Json
+$metaCompany = @($meta.group_types | Where-Object { $_.name -eq 'company' })[0]
+Check "metadata exposes group properties for suggestions" ($metaCompany -and (@($metaCompany.properties) -contains 'plan') -and (@($metaCompany.properties) -contains 'industry'))
 
 $detailReady = WaitFor "group detail is populated" {
     $d = Send $owner GET "/api/v1/groups/detail?type=company&key=example-co-01" -headers $headers
