@@ -36,25 +36,22 @@ public sealed class ReplayService(ReplayRepository recordings, EventService even
         CancellationToken ct)
     {
         if (await recordings.GetAsync(project.ProjectId, sessionId, ct) is null) return null;
-        var chunks = await recordings.ChunksAsync(project.ProjectId, sessionId, windowId, fromSeq, 1000, ct);
+        var chunks = await recordings.ChunksAsync(project.ProjectId, sessionId, windowId, fromSeq, options.BatchMaxChunks + 1, ct);
         if (chunks.Count == 0) return null;
         var limit = Math.Clamp(maxBytes ?? options.BatchMaxBytes, 1, options.BatchMaxBytes);
+        var selection = ReplayBatch.Select(chunks, limit, options.BatchMaxChunks);
         var selected = new List<(ReplayRepository.ReplayChunkRecord Chunk, byte[] Data)>();
-        var total = 0L;
-        foreach (var chunk in chunks)
+        foreach (var chunk in selection.Selected)
         {
-            if (selected.Count > 0 && total + chunk.SizeBytes > limit) break;
             if (store is null) return null;
             var value = await store.GetAsync(ReplayObjectKey.Chunk(project.ProjectId, sessionId, windowId, chunk.Seq), ct);
             if (value is null) return null;
             selected.Add((chunk, value.Data));
-            total += chunk.SizeBytes;
         }
-        var next = chunks.Count > selected.Count ? chunks[selected.Count].Seq : (int?)null;
         return new ReplayChunksResponse(
             selected.Select(item => new ReplayChunkData(item.Chunk.Seq, item.Chunk.Encoding, item.Chunk.FirstTimestamp, item.Chunk.LastTimestamp,
                 Convert.ToBase64String(item.Data))).ToList(),
-            next);
+            selection.NextSeq);
     }
 
     public async Task<ReapDeep.QueryApi.Analytics.EventsResponse?> EventsAsync(ProjectContext project, string sessionId, CancellationToken ct)

@@ -9,6 +9,7 @@ public sealed class ReplayOptions
 
     [Range(1, 3650)] public int RetentionDays { get; set; }
     [Range(1, 8_000_000)] public int BatchMaxBytes { get; set; }
+    [Range(1, 10_000)] public int BatchMaxChunks { get; set; }
 }
 
 [OptionsValidator]
