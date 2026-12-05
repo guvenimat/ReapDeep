@@ -8,6 +8,8 @@ using ReapDeep.PersonWorker.Identity;
 using ReapDeep.PersonWorker.Operations;
 using ReapDeep.PersonWorker.Outbox;
 using ReapDeep.PersonWorker.Recommendations;
+using ReapDeep.PersonWorker.Replay;
+using ReapDeep.Replay;
 using ReapDeep.ServiceDefaults;
 
 namespace ReapDeep.PersonWorker.Infrastructure;
@@ -35,6 +37,10 @@ public static class HostingExtensions
         services.AddOptions<CohortOptions>().BindConfiguration(CohortOptions.Section).Validated<CohortOptions, CohortOptionsValidator>();
         services.AddOptions<RecommendationOptions>().BindConfiguration(RecommendationOptions.Section).Validated<RecommendationOptions, RecommendationOptionsValidator>();
         services.AddOptions<GroupsOptions>().BindConfiguration(GroupsOptions.Section).Validated<GroupsOptions, GroupsOptionsValidator>();
+        services.AddOptions<ReplayOptions>().BindConfiguration(ReplayOptions.Section).Validated<ReplayOptions, ReplayOptionsValidator>();
+        services.AddOptions<ObjectStoreOptions>().BindConfiguration(ObjectStoreOptions.Section).Validated<ObjectStoreOptions, ObjectStoreOptionsValidator>();
+        var objectStore = cfg.GetSection(ObjectStoreOptions.Section).Get<ObjectStoreOptions>();
+        if (objectStore is { IsConfigured: true }) services.AddSingleton<IObjectStore>(new S3ObjectStore(objectStore));
         services.AddSingleton<IdentityResolver>();
         services.AddSingleton<GroupRepository>();
         services.AddSingleton(sp => new GroupSyncService(
@@ -69,9 +75,16 @@ public static class HostingExtensions
             sp.GetRequiredService<DeletionOptions>(),
             sp.GetRequiredService<ILogger<DeletionJob>>()));
 
+        services.AddSingleton<ReplayCleanupRepository>();
+        services.AddHostedService(sp => new ReplayCleanupJob(
+            sp.GetRequiredService<ReplayCleanupRepository>(),
+            sp.GetService<IObjectStore>(),
+            sp.GetRequiredService<ReplayOptions>(),
+            sp.GetRequiredService<ILogger<ReplayCleanupJob>>()));
         services.AddHostedService(sp => new ProjectDeletionJob(
             sp.GetRequiredService<DeletionRepository>(),
             sp.GetService<StarRocksDeleter>(),
+            sp.GetService<IObjectStore>(),
             sp.GetRequiredService<ProjectDeletionOptions>(),
             sp.GetRequiredService<ILogger<ProjectDeletionJob>>()));
 
