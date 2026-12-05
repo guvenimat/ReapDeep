@@ -10,6 +10,7 @@ using ReapDeep.QueryApi.Analytics;
 using ReapDeep.QueryApi.Auth;
 using ReapDeep.QueryApi.Catalog;
 using ReapDeep.QueryApi.Cohorts;
+using ReapDeep.QueryApi.Currency;
 using ReapDeep.QueryApi.Deletion;
 using ReapDeep.QueryApi.Experiments;
 using ReapDeep.QueryApi.Flags;
@@ -89,6 +90,9 @@ namespace ReapDeep.QueryApi.Infrastructure;
 [JsonSerializable(typeof(CreateProjectRequest))]
 [JsonSerializable(typeof(ProjectDetail))]
 [JsonSerializable(typeof(ProjectSettingsRequest))]
+[JsonSerializable(typeof(CurrencySettings))]
+[JsonSerializable(typeof(CurrencyRate))]
+[JsonSerializable(typeof(List<CurrencyRate>))]
 [JsonSerializable(typeof(RecommendationSecretResponse))]
 [JsonSerializable(typeof(InsightBody))]
 [JsonSerializable(typeof(AnnotationBody))]

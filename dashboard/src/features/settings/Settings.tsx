@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { api } from '../../api/client'
-import type { KeyScope, Me, Member, Project, Role, MemberLink } from '../../api/types'
+import type { CurrencyRate, KeyScope, Me, Member, Project, Role, MemberLink } from '../../api/types'
 import { Icon } from '../../components/icons'
-import { Badge, Card, FormMessage, Status } from '../../components/ui'
+import { Badge, Card, FormMessage, IconButton, Status } from '../../components/ui'
 import { dateTime, initials, num } from '../../lib/format'
 import { useAction, useQuery } from '../../lib/hooks'
 import { AiSettingsCard } from '../ai/AiAccess'
@@ -14,6 +14,7 @@ export function Settings({ me, project, onAccessChanged }: { me: Me; project: Pr
   return (
     <div className="settings">
       <ProjectInfo project={project} onAccessChanged={onAccessChanged} />
+      <CurrencyCard canManage={canManage} />
       <AiSettingsCard canManage={project.role === 'owner' || project.role === 'admin'} />
       <Members me={me} project={project} canManage={canManage} onAccessChanged={onAccessChanged} />
       {canManage && <ApiKeys />}
@@ -132,6 +133,74 @@ function ProjectInfo({ project, onAccessChanged }: { project: Project; onAccessC
           <FormMessage error={deleteAction.error} />
         </div>
       )}
+    </Card>
+  )
+}
+
+function CurrencyCard({ canManage }: { canManage: boolean }) {
+  const [version, setVersion] = useState(0)
+  const currency = useQuery((signal) => api.currency(signal), [version])
+  const [base, setBase] = useState('')
+  const [rates, setRates] = useState<CurrencyRate[]>([])
+  const action = useAction()
+
+  useEffect(() => {
+    if (!currency.data) return
+    setBase(currency.data.base_currency ?? '')
+    setRates(currency.data.rates)
+  }, [currency.data])
+
+  const update = (index: number, patch: Partial<CurrencyRate>) =>
+    setRates((current) => current.map((r, i) => (i === index ? { ...r, ...patch } : r)))
+  const remove = (index: number) => setRates((current) => current.filter((_, i) => i !== index))
+  const save = async () => {
+    await action.run(async () => {
+      const saved = await api.updateCurrency({
+        base_currency: base.trim() ? base.trim().toUpperCase() : null,
+        rates: rates.map((r) => ({ currency: r.currency.trim().toUpperCase(), rate: r.rate })),
+      })
+      setBase(saved.base_currency ?? '')
+      setRates(saved.rates)
+      setVersion((v) => v + 1)
+    })
+  }
+
+  return (
+    <Card title={<><Icon name="settings" />Currency</>} meta="RFM monetary values and experiment revenue convert to the project base currency">
+      <Status state={currency}>
+        <div className="settings-form" data-testid="currency-settings">
+          <label className="field" htmlFor="currency-base">
+            <span>Base currency</span>
+            <input id="currency-base" maxLength={3} placeholder="EUR (empty = no conversion)" value={base} disabled={!canManage}
+              onChange={(e) => setBase(e.target.value)} aria-label="Base currency" />
+          </label>
+          <div className="editor-title">Rates</div>
+          {rates.map((r, i) => (
+            <div className="row" key={i}>
+              <label className="field" htmlFor={`currency-code-${i}`}>
+                <span>Currency</span>
+                <input id={`currency-code-${i}`} maxLength={3} placeholder="USD" value={r.currency} disabled={!canManage}
+                  onChange={(e) => update(i, { currency: e.target.value })} aria-label={`Rate ${i + 1} currency`} />
+              </label>
+              <label className="field" htmlFor={`currency-rate-${i}`}>
+                <span>Rate</span>
+                <input id={`currency-rate-${i}`} type="number" min={0} step="any" placeholder="0.9" value={r.rate} disabled={!canManage}
+                  onChange={(e) => update(i, { rate: Number(e.target.value) })} aria-label={`Rate ${i + 1} value`} />
+              </label>
+              {canManage && <IconButton icon="close" label={`Remove rate ${i + 1}`} onClick={() => remove(i)} />}
+            </div>
+          ))}
+          {rates.length === 0 && <span className="muted small">No rates yet.</span>}
+          {canManage && (
+            <div className="row">
+              <button type="button" onClick={() => setRates((current) => [...current, { currency: '', rate: 1 }])}><Icon name="plus" />Add rate</button>
+              <button type="button" className="primary" onClick={() => void save()} disabled={action.busy}>Save currency</button>
+            </div>
+          )}
+          <p className="editor-hint">1 unit of the currency = rate × base currency. Purchases in currencies without a rate count as 0 revenue.</p>
+          <FormMessage error={action.error} />
+        </div>
+      </Status>
     </Card>
   )
 }

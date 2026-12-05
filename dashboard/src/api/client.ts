@@ -1,7 +1,7 @@
 import type { FunnelCorrelationResponse, FunnelPropertyResponse, SampleSize, StickinessResponse, NotificationItem, NotificationPreference, MemberLink, PlatformAuditEntry, AiNote, DigestSchedule, DigestFrequency, AiAccess, AiFeature, PlatformOrganization, AiAnswer, AiQueryAnswer, ActionDef, Annotation,
   Alert, AlertEvent, AlertInput, AlertTestInput, AlertTestResult, RootCauseResponse, AuthTokenInfo, Experiment, ExperimentInput, ExperimentResults, FeatureFlag, FlagInput,
   ApiKey, CatalogItem, CatalogItemDetail, CatalogItemInput, Cohort, CohortDefinition, CohortKind, CohortPerson, Dashboard, DashboardSummary, DateRange, DeletionRequest, EventRow, FunnelPersonsResponse, FunnelRequest, FunnelResponse, Insight, InsightKind,
-  HitRate, KeyScope, Me, Member, Metadata, ModelRun, LifecycleResponse, PathsResponse, WebAnalyticsResponse, Person, PersonCohortsResponse, RecommendationPerformanceResponse, RetentionResponse, RfmMigrationResponse, RfmPerson, RfmResponse, Role, TrendRequest, TrendResponse, ProjectDetail,
+  HitRate, KeyScope, Me, Member, Metadata, ModelRun, LifecycleResponse, PathsResponse, WebAnalyticsResponse, Person, PersonCohortsResponse, RecommendationPerformanceResponse, RetentionResponse, RfmMigrationResponse, RfmPerson, RfmResponse, Role, TrendRequest, TrendResponse, ProjectDetail, CurrencySettings,
 } from './types'
 
 const PROJECT_STORAGE = 'reapdeep.projectId'
@@ -109,6 +109,8 @@ export const api = {
   revokeApiKey: (id: number) => request<void>('DELETE', `/api/v1/api-keys/${id}`),
   project: (signal?: AbortSignal) => request<ProjectDetail>('GET', '/api/v1/project', undefined, signal),
   updateProject: (settings: { anonymize_ip: boolean }) => request<ProjectDetail>('PATCH', '/api/v1/project', settings),
+  currency: (signal?: AbortSignal) => request<CurrencySettings>('GET', '/api/v1/project/currency', undefined, signal),
+  updateCurrency: (settings: CurrencySettings) => request<CurrencySettings>('PUT', '/api/v1/project/currency', settings),
   aiAccess: (signal?: AbortSignal) => request<AiAccess>('GET', '/api/v1/organization/ai', undefined, signal),
   setAiAccess: (body: { enabled?: boolean; features?: AiFeature[] }) => request<AiAccess>('PUT', '/api/v1/organization/ai', body),
   platformOrganizations: (signal?: AbortSignal) =>
