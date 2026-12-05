@@ -2,7 +2,7 @@ using ReapDeep.Destinations;
 
 namespace ReapDeep.PersonWorker.Destinations;
 
-public sealed record DestinationDeliveryResult(bool Success, bool Retryable, string? Error);
+public sealed record DestinationDeliveryResult(bool Success, bool Retryable, string? Error, TimeSpan? RetryAfter = null);
 
 public interface IDestinationDelivery : IAsyncDisposable
 {
@@ -55,7 +55,7 @@ public sealed class WebhookDestinationDelivery : IDestinationDelivery
             ["X-ReapDeep-Delivery"] = deliveryId,
             ["X-ReapDeep-Attempt"] = attempt.ToString(System.Globalization.CultureInfo.InvariantCulture),
         }, _options.WebhookTimeout, ct);
-        return new DestinationDeliveryResult(result.Error is null, result.Retryable, result.Error);
+        return new DestinationDeliveryResult(result.Error is null, result.Retryable, result.Error, result.RetryAfter);
     }
 
     public ValueTask DisposeAsync()

@@ -170,7 +170,7 @@ public sealed class StreamingDestinationRunner : IDestinationRunner
             }
 
             await _repository.RecordTransientAsync(_destination.Id, outcome.Error ?? "Destination delivery failed", _firstFailure.Value, now, ct);
-            var delay = TimeSpan.FromSeconds(Math.Min(_options.RetryMaxSeconds, Math.Pow(2, attempt)));
+            var delay = DestinationRetry.Delay(attempt, outcome.RetryAfter, _options.RetryMaxSeconds);
             _log.LogWarning("Destination {Destination}: delivery failed ({Error}); retrying in {Delay}s", _destination.Id, outcome.Error,
                 delay.TotalSeconds);
             if (_consumer!.Assignment.Count > 0) _consumer.Pause(_consumer.Assignment);
