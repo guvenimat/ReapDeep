@@ -157,7 +157,14 @@ static class Demo
         public string? UserId { get; set; }
         public DateTime? FirstPurchase { get; set; }
         public string Variant { get; } = Fnv(anonId) % 2 == 0 ? ControlVariant : TestVariant;
+        public string Country { get; } = CountryOf(anonId);
         public string DistinctId => UserId ?? AnonId;
+
+        static string CountryOf(string id)
+        {
+            var r = Fnv(id) % 100;
+            return r < 40 ? "TR" : r < 60 ? "DE" : r < 75 ? "US" : r < 85 ? "GB" : r < 95 ? "NL" : "FR";
+        }
     }
 
     static void AddSession(Random rng, List<(Device, List<Ev>)> sessions, Visitor v, DateTime day, DateTime now, bool first)
@@ -175,6 +182,7 @@ static class Demo
                 ["$host"] = "demo-shop.example",
                 ["$pathname"] = path,
                 ["$session_id"] = sessionId,
+                ["$country_code"] = v.Country,
                 ["$screen_width"] = v.Device.Width,
                 ["$screen_height"] = v.Device.Height,
                 ["$lib"] = "web",
@@ -321,6 +329,7 @@ static class Demo
         ["$host"] = "demo-shop.example",
         ["$pathname"] = path,
         ["$session_id"] = sessionId,
+        ["$country_code"] = v.Country,
         ["$screen_width"] = v.Device.Width,
         ["$screen_height"] = v.Device.Height,
         ["$lib"] = "web",
