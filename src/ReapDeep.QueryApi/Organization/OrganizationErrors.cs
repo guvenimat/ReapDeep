@@ -38,6 +38,8 @@ public static class OrganizationErrors
 
     public static readonly ApiError AnonymizeIpRequired = new("organization.anonymize_ip_required", "anonymize_ip is required");
 
+    public static readonly ApiError AutocaptureEnabledRequired = new("organization.autocapture_enabled_required", "enabled is required");
+
     public static readonly ApiError ConfirmMustProjectName = new("organization.confirm_must_project_name", "confirm must be the project's name");
 
     public static ApiError UnknownTimezone(object? timezone) =>

@@ -15,6 +15,16 @@
   "main": "dist/reapdeep.esm.js",
   "module": "dist/reapdeep.esm.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/reapdeep.esm.js"
+    },
+    "./autocapture": {
+      "types": "./dist/autocapture.d.ts",
+      "import": "./dist/autocapture.js"
+    }
+  },
   "files": ["dist"],
   "sideEffects": false,
   "scripts": {

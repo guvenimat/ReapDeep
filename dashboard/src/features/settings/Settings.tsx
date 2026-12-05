@@ -6,6 +6,7 @@ import { Badge, Card, FormMessage, IconButton, Status } from '../../components/u
 import { dateTime, initials, num } from '../../lib/format'
 import { useAction, useQuery } from '../../lib/hooks'
 import { AiSettingsCard } from '../ai/AiAccess'
+import { AutocaptureCard } from './Autocapture'
 
 const ROLES: Role[] = ['owner', 'admin', 'member']
 
@@ -14,6 +15,7 @@ export function Settings({ me, project, onAccessChanged }: { me: Me; project: Pr
   return (
     <div className="settings">
       <ProjectInfo project={project} onAccessChanged={onAccessChanged} />
+      <AutocaptureCard project={project} canManage={canManage} />
       <CurrencyCard canManage={canManage} />
       <AiSettingsCard canManage={project.role === 'owner' || project.role === 'admin'} />
       <Members me={me} project={project} canManage={canManage} onAccessChanged={onAccessChanged} />

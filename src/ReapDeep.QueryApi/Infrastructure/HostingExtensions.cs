@@ -101,6 +101,7 @@ public static class HostingExtensions
         services.AddSingleton<LifecycleService>();
         services.AddSingleton<StickinessService>();
         services.AddSingleton<WebAnalyticsService>();
+        services.AddSingleton<HeatmapService>();
         services.AddSingleton<EventService>();
         services.AddSingleton<AnalyticsCache>();
 

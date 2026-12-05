@@ -65,6 +65,9 @@ jobs:
       - name: Web analytics
         run: pwsh -NoProfile -File deploy/local/web-test.ps1
 
+      - name: Heatmaps
+        run: pwsh -NoProfile -File deploy/local/heatmap-test.ps1
+
       - name: Cohorts
         run: pwsh -NoProfile -File deploy/local/cohort-test.ps1
 

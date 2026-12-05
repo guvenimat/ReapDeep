@@ -1,7 +1,7 @@
 import type { FunnelCorrelationResponse, FunnelPropertyResponse, SampleSize, StickinessResponse, NotificationItem, NotificationPreference, MemberLink, PlatformAuditEntry, AiNote, DigestSchedule, DigestFrequency, AiAccess, AiFeature, PlatformOrganization, AiAnswer, AiQueryAnswer, ActionDef, Annotation,
   Alert, AlertEvent, AlertInput, AlertTestInput, AlertTestResult, RootCauseResponse, AuthTokenInfo, Experiment, ExperimentInput, ExperimentResults, FeatureFlag, FlagInput,
   ApiKey, CatalogItem, CatalogItemDetail, CatalogItemInput, Cohort, CohortDefinition, CohortKind, CohortPerson, Dashboard, DashboardSummary, DateRange, DeletionRequest, EventRow, FunnelPersonsResponse, FunnelRequest, FunnelResponse, Insight, InsightKind,
-  HitRate, KeyScope, Me, Member, Metadata, ModelRun, LifecycleResponse, PathsResponse, WebAnalyticsResponse, Person, PersonCohortsResponse, RecommendationPerformanceResponse, RetentionResponse, RfmMigrationResponse, RfmPerson, RfmResponse, Role, TrendRequest, TrendResponse, ProjectDetail, CurrencySettings, GroupDetail, GroupTypesResponse, GroupsResponse,
+  HitRate, KeyScope, Me, Member, Metadata, ModelRun, LifecycleResponse, PathsResponse, WebAnalyticsResponse, HeatmapRequest, HeatmapResponse, AutocaptureSettings, Person, PersonCohortsResponse, RecommendationPerformanceResponse, RetentionResponse, RfmMigrationResponse, RfmPerson, RfmResponse, Role, TrendRequest, TrendResponse, ProjectDetail, CurrencySettings, GroupDetail, GroupTypesResponse, GroupsResponse,
 } from './types'
 
 const PROJECT_STORAGE = 'reapdeep.projectId'
@@ -91,6 +91,7 @@ export const api = {
   personCohorts: (id: string, signal?: AbortSignal) => request<PersonCohortsResponse>('GET', `/api/v1/persons/${encodeURIComponent(id)}/cohorts`, undefined, signal),
   lifecycle: (body: object, signal?: AbortSignal) => request<LifecycleResponse>('POST', '/api/v1/query/lifecycle', body, signal),
   web: (body: object, signal?: AbortSignal) => request<WebAnalyticsResponse>('POST', '/api/v1/query/web', body, signal),
+  heatmap: (body: HeatmapRequest, signal?: AbortSignal) => request<HeatmapResponse>('POST', '/api/v1/query/heatmap', body, signal),
 
   events: (params: { event?: string; distinct_id?: string; person_id?: string; limit?: number } & DateRange, signal?: AbortSignal) =>
     request<{ events: EventRow[]; took_ms: number }>('GET', `/api/v1/events?${qs(params)}`, undefined, signal),
@@ -117,6 +118,8 @@ export const api = {
   revokeApiKey: (id: number) => request<void>('DELETE', `/api/v1/api-keys/${id}`),
   project: (signal?: AbortSignal) => request<ProjectDetail>('GET', '/api/v1/project', undefined, signal),
   updateProject: (settings: { anonymize_ip: boolean }) => request<ProjectDetail>('PATCH', '/api/v1/project', settings),
+  autocapture: (signal?: AbortSignal) => request<AutocaptureSettings>('GET', '/api/v1/project/autocapture', undefined, signal),
+  setAutocapture: (enabled: boolean) => request<AutocaptureSettings>('PUT', '/api/v1/project/autocapture', { enabled }),
   currency: (signal?: AbortSignal) => request<CurrencySettings>('GET', '/api/v1/project/currency', undefined, signal),
   updateCurrency: (settings: CurrencySettings) => request<CurrencySettings>('PUT', '/api/v1/project/currency', settings),
   aiAccess: (signal?: AbortSignal) => request<AiAccess>('GET', '/api/v1/organization/ai', undefined, signal),
