@@ -47,7 +47,7 @@ public static partial class ReplayEndpoints
     {
         Ensure.That(SessionPattern.IsMatch(sessionId), ReplayErrors.InvalidSessionId);
         Ensure.That(windowId is not null && WindowPattern.IsMatch(windowId), ReplayErrors.InvalidWindowId);
-        Ensure.That(seq >= 0, ReplayErrors.InvalidMaxBytes);
+        Ensure.That(seq >= 0, ReplayErrors.InvalidSeq);
         var chunk = await replay.ChunkAsync(project, sessionId, windowId!, seq, ct);
         return chunk is null ? ApiResults.NotFound(ReplayErrors.ChunkNotFound) : Results.Bytes(chunk.Data, chunk.ContentType);
     }
@@ -58,7 +58,7 @@ public static partial class ReplayEndpoints
     {
         Ensure.That(SessionPattern.IsMatch(sessionId), ReplayErrors.InvalidSessionId);
         Ensure.That(windowId is not null && WindowPattern.IsMatch(windowId), ReplayErrors.InvalidWindowId);
-        Ensure.That(fromSeq is null or >= 0, ReplayErrors.InvalidMaxBytes);
+        Ensure.That(fromSeq is null or >= 0, ReplayErrors.InvalidSeq);
         Ensure.That(maxBytes is null or > 0, ReplayErrors.InvalidMaxBytes);
         var response = await replay.BatchAsync(project, sessionId, windowId!, fromSeq ?? 0, maxBytes, ct);
         return response is null ? ApiResults.NotFound(ReplayErrors.ChunkNotFound) : ApiResults.Ok(response, AppJsonContext.Default.ReplayChunksResponse);
