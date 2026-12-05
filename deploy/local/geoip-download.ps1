@@ -1,5 +1,6 @@
 ﻿$ErrorActionPreference = "Stop"
 Set-Location -Path $PSScriptRoot
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $dir = Join-Path $PSScriptRoot "geoip"
 New-Item -ItemType Directory -Force $dir | Out-Null
