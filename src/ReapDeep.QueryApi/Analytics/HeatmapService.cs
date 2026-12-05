@@ -36,7 +36,7 @@ public sealed class HeatmapService(StarRocksClient starRocks)
             Convert.ToInt32(r.GetValue(1)),
             Convert.ToInt32(r.GetValue(2)),
             Convert.ToInt64(r.GetValue(3)),
-            Convert.ToInt32(r.GetValue(4)),
+            r.IsDBNull(4) ? 0 : Convert.ToInt32(r.GetValue(4)),
             Convert.ToInt64(r.GetValue(5))), gate, ct);
         var elementsTask = starRocks.QueryAsync(plan.Elements, r => new ElementRow(
             r.GetString(0), r.GetString(1), r.GetString(2), Convert.ToInt64(r.GetValue(3)), Convert.ToInt64(r.GetValue(4))), gate, ct);

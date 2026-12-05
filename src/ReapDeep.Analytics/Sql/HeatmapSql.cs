@@ -72,7 +72,7 @@ public static class HeatmapSql
             SELECT 0 AS meta, xb AS x, yb AS y, count, 0 AS max_y, 0 AS total_clicks FROM bins
             UNION ALL
             SELECT 1 AS meta, 0 AS x, 0 AS y, 0 AS count,
-                   CAST(LEAST(GREATEST(MAX(y), 0), 20000) AS INT) AS max_y,
+                   COALESCE(CAST(LEAST(GREATEST(MAX(y), 0), 20000) AS INT), 0) AS max_y,
                    COUNT(*) AS total_clicks
             FROM clicks
             """;

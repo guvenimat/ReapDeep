@@ -160,6 +160,8 @@ $filtered = (Heatmap @{ date_from = $from; date_to = $to; pathname = '/pricing';
 Check "event filters narrow the points to 2 clicks" ($filtered.total_clicks -eq 2 -and @($filtered.points).Count -eq 1)
 $pagesOnly = Heatmap @{ date_from = $from; date_to = $to; event = '$autocapture'; viewport = 'all'; filters = @() } -Fresh
 Check "a missing pathname returns pages only" ($pagesOnly.Status -eq 200 -and @($pagesOnly.Json.points).Count -eq 0 -and @($pagesOnly.Json.elements).Count -eq 0 -and @($pagesOnly.Json.pages).Count -ge 2)
+$emptyPage = (Heatmap @{ date_from = $from; date_to = $to; pathname = '/no-clicks'; event = '$autocapture'; viewport = 'all'; filters = @() } -Fresh).Json
+Check "a page without clicks returns empty points and max_y 0" ($emptyPage.total_clicks -eq 0 -and @($emptyPage.points).Count -eq 0 -and $emptyPage.max_y -eq 0)
 
 Write-Host "`n4) Validation and access"
 Check "an invalid pathname -> 400 analysis.heatmap_invalid_pathname" ((Heatmap @{ date_from = $from; date_to = $to; pathname = 'pricing'; filters = @() } -Fresh).Status -eq 400 -and (Heatmap @{ date_from = $from; date_to = $to; pathname = 'pricing'; filters = @() } -Fresh).Json.code -eq 'analysis.heatmap_invalid_pathname')
