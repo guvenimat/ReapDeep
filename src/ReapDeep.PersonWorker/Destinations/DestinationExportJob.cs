@@ -5,9 +5,8 @@ namespace ReapDeep.PersonWorker.Destinations;
 
 public sealed class DestinationExportJob(
     DestinationRepository repository,
-    DestinationSettingsReader reader,
     DestinationExportRepository exports,
-    EventFileWriterFactory writers,
+    BatchExporterFactory exporters,
     DestinationsOptions options,
     ILogger<DestinationExportJob> log) : BackgroundService
 {
@@ -40,7 +39,7 @@ public sealed class DestinationExportJob(
     async Task RunOnceAsync(CancellationToken ct)
     {
         var now = DateTime.UtcNow;
-        foreach (var destination in await repository.ListActiveS3Async(ct))
+        foreach (var destination in await repository.ListActiveBatchAsync(ct))
             foreach (var day in DestinationExportPlanner.DueDays(destination, now, options))
                 await repository.PlanExportAsync(destination.Id, day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), ct);
 
@@ -51,31 +50,28 @@ public sealed class DestinationExportJob(
     async Task ExportAsync(DestinationRepository.ExportClaim claim, CancellationToken ct)
     {
         var destination = await repository.GetAsync(claim.DestinationId, ct);
-        if (destination is null || destination.Type != DestinationTypes.S3 || destination.Status != DestinationStatuses.Active)
+        if (destination is null || !DestinationTypes.IsBatch(destination.Type) || destination.Status != DestinationStatuses.Active)
         {
             await repository.MarkExportFailedAsync(claim.DestinationId, claim.Day, "The destination is no longer active", null, ct);
             return;
         }
 
         var day = DateOnly.FromDateTime(claim.Day);
-        string? temp = null;
+        var now = DateTime.UtcNow;
         try
         {
-            var config = DestinationConfigParser.ParseS3(reader.Config(destination));
-            var secrets = reader.ReadSecrets(destination);
-            var writer = writers.Create();
-            var directory = Path.Combine(Path.GetTempPath(), "reapdeep-exports");
-            Directory.CreateDirectory(directory);
-            temp = Path.Combine(directory, $"{destination.Id}-{day:yyyy-MM-dd}-{Guid.CreateVersion7():N}.{writer.Extension}");
             var from = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
             var to = day.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
             if (to > DateTime.UtcNow) to = DateTime.UtcNow;
-            var rows = await writer.WriteAsync(temp, ReadRowsAsync(destination.ProjectId, from, to, ct), ct);
-            var bytes = new FileInfo(temp).Length;
-            var key = S3ExportKey.Build(config.Prefix, destination.ProjectId, day, writer.Extension);
-            using (var client = new DestinationS3Client(config, secrets, options.AllowPrivateTargets))
-                await client.PutFileAsync(key, temp, "application/gzip", ct);
-            await repository.MarkExportDoneAsync(destination.Id, claim.Day, rows, bytes, key, ct);
+            var exporter = exporters.Create(destination);
+            var result = await exporter.ExportDayAsync(destination, day, ReadRowsAsync(destination.ProjectId, from, to, ct), ct);
+            await repository.MarkExportDoneAsync(destination.Id, claim.Day, result.Rows, result.Bytes, result.Reference, ct);
+            if (DestinationTypes.IsWarehouse(destination.Type) &&
+                (claim.Manual || DestinationExportPlanner.PersonsSyncDue(destination.PersonsSyncedAt, now, options.WarehousePersonsSyncHours)))
+            {
+                await exporter.SyncPersonsAsync(destination, ct);
+                await repository.MarkPersonsSyncedAsync(destination.Id, DateTime.UtcNow, ct);
+            }
             await repository.RecordExportSucceededAsync(destination.Id, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -84,7 +80,7 @@ public sealed class DestinationExportJob(
         }
         catch (Exception ex)
         {
-            var now = DateTime.UtcNow;
+            now = DateTime.UtcNow;
             var retryable = IsRetryable(ex);
             var next = retryable ? DestinationExportPlanner.NextAttempt(claim.Attempts, now, options) : null;
             var firstFailure = destination.FailingSince ?? now;
@@ -93,13 +89,6 @@ public sealed class DestinationExportJob(
             if (next is null || now - firstFailure >= TimeSpan.FromMinutes(options.FailurePauseMinutes))
                 await repository.SetFailingAsync(destination.Id, ex.Message, now, ct);
             log.LogWarning(ex, "Destination {Destination}: export {Day} failed", destination.Id, day);
-        }
-        finally
-        {
-            if (temp is not null)
-            {
-                try { File.Delete(temp); } catch (IOException) { }
-            }
         }
     }
 
@@ -121,12 +110,8 @@ public sealed class DestinationExportJob(
     }
 
     static bool IsRetryable(Exception ex) =>
+        ex is ClickHouseException { Transient: true } or BigQueryException { Transient: true } ||
         ex is MySqlException or TimeoutException or TaskCanceledException ||
         (ex is HttpRequestException) ||
         (ex is Amazon.S3.AmazonS3Exception s3 && DestinationS3Client.IsRetryable(s3));
-}
-
-public sealed class EventFileWriterFactory
-{
-    public IEventFileWriter Create() => new NdjsonGzipEventFileWriter();
 }
