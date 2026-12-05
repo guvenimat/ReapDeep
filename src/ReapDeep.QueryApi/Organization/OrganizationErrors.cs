@@ -40,6 +40,12 @@ public static class OrganizationErrors
 
     public static readonly ApiError AutocaptureEnabledRequired = new("organization.autocapture_enabled_required", "enabled is required");
 
+    public static readonly ApiError ReplayEnabledRequired = new("organization.replay_enabled_required", "enabled is required");
+
+    public static readonly ApiError ReplaySampleRateRequired = new("organization.replay_sample_rate_required", "sample_rate is required");
+
+    public static readonly ApiError ReplaySampleRateOutOfRange = new("organization.replay_sample_rate_out_of_range", "sample_rate must be between 0 and 100", "sample_rate");
+
     public static readonly ApiError ConfirmMustProjectName = new("organization.confirm_must_project_name", "confirm must be the project's name");
 
     public static ApiError UnknownTimezone(object? timezone) =>

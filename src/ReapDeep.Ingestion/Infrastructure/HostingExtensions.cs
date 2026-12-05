@@ -36,6 +36,7 @@ public static class HostingExtensions
         services.AddOptions<GroupsOptions>().BindConfiguration(GroupsOptions.Section).Validated<GroupsOptions, GroupsOptionsValidator>();
         services.AddOptions<RedisOptions>().BindConfiguration(RedisOptions.Section).Validated<RedisOptions, RedisOptionsValidator>();
         services.AddOptions<GeoIpOptions>().BindConfiguration(GeoIpOptions.Section).Validated<GeoIpOptions, GeoIpOptionsValidator>();
+        services.AddOptions<ReplayOptions>().BindConfiguration(ReplayOptions.Section).Validated<ReplayOptions, ReplayOptionsValidator>();
 
         var pg = new NpgsqlSlimDataSourceBuilder(cfg.GetConnectionString("Postgres"));
         pg.EnableTransportSecurity();

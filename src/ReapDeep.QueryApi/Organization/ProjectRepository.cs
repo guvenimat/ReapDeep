@@ -53,6 +53,25 @@ public sealed class ProjectRepository(NpgsqlDataSource db)
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
+    public async Task<ReplaySettings?> GetReplayAsync(long projectId, CancellationToken ct, int retentionDays)
+    {
+        await using var conn = await db.OpenConnectionAsync(ct);
+        await using var cmd = new NpgsqlCommand("SELECT replay_enabled, replay_sample_rate FROM projects WHERE id = $1", conn);
+        cmd.Parameters.Add(new NpgsqlParameter<long> { TypedValue = projectId });
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        return await reader.ReadAsync(ct) ? new ReplaySettings(reader.GetBoolean(0), reader.GetInt32(1), retentionDays) : null;
+    }
+
+    public async Task SetReplayAsync(long projectId, bool enabled, int sampleRate, CancellationToken ct)
+    {
+        await using var conn = await db.OpenConnectionAsync(ct);
+        await using var cmd = new NpgsqlCommand("UPDATE projects SET replay_enabled = $2, replay_sample_rate = $3 WHERE id = $1", conn);
+        cmd.Parameters.Add(new NpgsqlParameter<long> { TypedValue = projectId });
+        cmd.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = enabled });
+        cmd.Parameters.Add(new NpgsqlParameter<int> { TypedValue = sampleRate });
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
     public async Task SetRecommendationSecretAsync(long projectId, string secret, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
