@@ -25,7 +25,8 @@ export interface FunnelResponse {
   window_seconds: number; sampling: number; results: { breakdown_value: string | null; steps: FunnelStepResult[] }[]; took_ms: number; times: FunnelTimes | null
 }
 export interface FunnelPersonsResponse { step: number; kind: 'dropped' | 'converted'; total: number; persons: CohortPerson[]; took_ms: number }
-export interface FunnelRequest extends DateRange { steps: { event: string }[]; window_seconds: number; filters: Filter[]; breakdown?: Breakdown; sampling: number }
+export interface FunnelStepRequest { event?: string; action?: string; filters?: Filter[] }
+export interface FunnelRequest extends DateRange { steps: FunnelStepRequest[]; window_seconds: number; filters: Filter[]; breakdown?: Breakdown; sampling: number }
 
 export interface RetentionResponse {
   period: 'day' | 'week'; periods: number; timezone: string

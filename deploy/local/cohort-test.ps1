@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 Set-Location -Path $PSScriptRoot
 . (Join-Path $PSScriptRoot "env.ps1")
 Add-Type -AssemblyName System.Net.Http
@@ -182,6 +182,11 @@ $funMembers = @((S GET "/cohorts/$($fun.id)/persons").Json.persons | ForEach-Obj
 Check "dynamic funnel cohort calculated by the worker: A and C -> $($funMembers -join ', ')" ($fun.member_count -eq 2 -and ($funMembers -join ",") -eq ((@($personId, $casualC) | Sort-Object) -join ","))
 Check "the earlier anonymous id of A is in the funnel cohort" (@((K GET "/persons/$anonA/cohorts").Json.cohorts | Where-Object { $_.id -eq $fun.id }).Count -eq 1)
 $null = S DELETE "/cohorts/$($fun.id)"
+$stepFilterPreview = S POST "/cohorts/preview" @{ definition = (Definition @(, @($funnelFilter))) }
+$stepFilterCohort = (S POST "/cohorts" @{ name = "Filtered funnel $tag"; kind = "dynamic"; definition = (Definition @(, @($funnelFilter))) }).Json
+$stepFilterReady = WaitReady $stepFilterCohort.id
+Check "dynamic funnel cohort keeps step filters: preview $($stepFilterPreview.Json.persons), cohort $($stepFilterReady.member_count)" ($stepFilterPreview.Status -eq 200 -and $stepFilterReady -and $stepFilterReady.member_count -eq $stepFilterPreview.Json.persons)
+$null = S DELETE "/cohorts/$($stepFilterCohort.id)"
 $unknown = K GET "/persons/nobody-$tag/cohorts"
 Check "person cohorts: unknown id -> 200 with an empty list" ($unknown.Status -eq 200 -and @($unknown.Json.cohorts).Count -eq 0)
 
