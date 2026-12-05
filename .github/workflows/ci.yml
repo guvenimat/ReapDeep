@@ -23,6 +23,54 @@ jobs:
           dotnet-version: 10.0.x
       - run: dotnet build ReapDeep.sln -c Release
       - run: dotnet test tests/ReapDeep.UnitTests -c Release --no-build
+      - name: Pack server SDK
+        run: dotnet pack sdk/dotnet/src/ReapDeep.Server/ReapDeep.Server.csproj -c Release -o artifacts/nuget
+      - name: Upload NuGet packages
+        uses: actions/upload-artifact@v6
+        with:
+          name: nuget-packages
+          path: |
+            artifacts/nuget/*.nupkg
+            artifacts/nuget/*.snupkg
+
+  python:
+    name: Python SDK (${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: python -m unittest discover -s sdk/python/tests -v
+      - name: Build the wheel and import it in a clean venv
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip wheel sdk/python --no-deps -w dist-py
+          python -m venv /tmp/reapdeep-venv
+          /tmp/reapdeep-venv/bin/python -m pip install dist-py/reapdeep-0.1.0-py3-none-any.whl
+          /tmp/reapdeep-venv/bin/python -c "import reapdeep; assert reapdeep.__version__ == '0.1.0'"
+
+  node-sdk:
+    name: Node SDK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk/node
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: sdk/node/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
 
   sdk:
     name: JS SDK
