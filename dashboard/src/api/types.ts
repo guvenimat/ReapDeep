@@ -1,12 +1,12 @@
-export type Scope = 'event' | 'person' | 'cohort'
+export type Scope = 'event' | 'person' | 'group' | 'cohort'
 export type Op = 'eq' | 'neq' | 'contains' | 'not_contains' | 'in' | 'not_in' | 'is_set' | 'is_not_set'
 export type PropertyMetric = 'sum' | 'avg' | 'min' | 'max' | 'median' | 'p90'
-export type Metric = 'total' | 'unique_users' | PropertyMetric
+export type Metric = 'total' | 'unique_users' | 'unique_groups' | PropertyMetric
 export type Interval = 'hour' | 'day' | 'week' | 'month'
 
-export interface Filter { scope: Scope; property: string; op: Op; value?: string; as_of?: string }
-export interface Breakdown { scope: Scope; property: string; limit?: number; cohort_ids?: number[] }
-export interface Series { event: string; metric: Metric; property?: string }
+export interface Filter { scope: Scope; property: string; op: Op; value?: string; as_of?: string; group_type?: string }
+export interface Breakdown { scope: Scope; property: string; limit?: number; cohort_ids?: number[]; group_type?: string }
+export interface Series { event: string; metric: Metric; property?: string; group_type?: string }
 export interface ActionDef { id: number; name: string; description: string; events: string[]; created_by: string | null; updated_at: string }
 export interface DateRange { date_from?: string; date_to?: string }
 
@@ -92,6 +92,12 @@ export interface EventRow {
   columns: Record<string, string>; properties: Record<string, unknown> | null
 }
 export interface Person { id: string; is_identified: boolean; created_at: string; distinct_ids: string[]; properties: Record<string, unknown> }
+export interface GroupTypeMetadata { name: string; properties: string[] }
+export interface GroupRow { group_type: string; group_key: string; properties: Record<string, unknown>; updated_at: string }
+export interface GroupsResponse { groups: GroupRow[]; next_cursor: string | null }
+export interface GroupDetail { group_type: string; group_key: string; properties: Record<string, unknown>; member_count: number; events: EventRow[] }
+export interface GroupTypeRow { name: string; created_at: string }
+export interface GroupTypesResponse { group_types: GroupTypeRow[] }
 
 export type PropertyType = 'string' | 'number' | 'boolean' | 'datetime'
 export interface PropertyDefinition { name: string; type: PropertyType | null; last_seen_at: string }
@@ -100,6 +106,7 @@ export interface Metadata {
   event_columns: string[]
   event_properties: PropertyDefinition[]
   person_properties: PropertyDefinition[]
+  group_types: GroupTypeMetadata[]
 }
 
 export interface User { id: number; email: string; name: string }

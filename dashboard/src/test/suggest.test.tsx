@@ -11,6 +11,7 @@ const meta = {
   event_columns: ['$browser'],
   event_properties: [{ name: '$browser', type: 'string' }, { name: 'amount', type: 'number' }],
   person_properties: [{ name: 'plan', type: 'string' }],
+  group_types: [{ name: 'company', properties: ['plan', 'industry'] }],
 } as unknown as Metadata
 
 function Harness({ list = 'events', initial = '$pageview' }: { list?: SuggestList; initial?: string }) {

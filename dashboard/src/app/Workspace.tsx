@@ -13,6 +13,7 @@ import { Funnels } from '../features/funnels/Funnels'
 import { Lifecycle } from '../features/lifecycle/Lifecycle'
 import { Dashboards } from '../features/insights/Dashboards'
 import { Paths } from '../features/paths/Paths'
+import { Groups } from '../features/groups/Groups'
 import { Persons } from '../features/persons/Persons'
 import { Retention } from '../features/retention/Retention'
 import { Rfm } from '../features/rfm/Rfm'
@@ -76,7 +77,7 @@ export function Workspace({ me, onLogout, onAccessChanged }: { me: Me; onLogout:
   const onQuery = (q: string) => setParams({ q })
   const onInsight = (id?: string) => setParams({ insight: id })
   const openPerson = (id?: string) => navigate('persons', id)
-  const showRange = route.tab !== 'persons' && route.tab !== 'settings' && route.tab !== 'cohorts' && route.tab !== 'catalog' && route.tab !== 'rfm' && route.tab !== 'alerts' && route.tab !== 'flags' && route.tab !== 'experiments' && route.tab !== 'ai' && route.tab !== 'platform'
+  const showRange = route.tab !== 'persons' && route.tab !== 'groups' && route.tab !== 'settings' && route.tab !== 'cohorts' && route.tab !== 'catalog' && route.tab !== 'rfm' && route.tab !== 'alerts' && route.tab !== 'flags' && route.tab !== 'experiments' && route.tab !== 'ai' && route.tab !== 'platform'
 
   return (
     <MetaContext.Provider value={meta.data}>
@@ -114,6 +115,7 @@ export function Workspace({ me, onLogout, onAccessChanged }: { me: Me; onLogout:
               {route.tab === 'experiments' && <Experiments id={route.id} canManage={canManage} navigate={(id) => navigate('experiments', id)} />}
               {route.tab === 'events' && <Events params={route.params} range={range} onChange={onQuery} openPerson={openPerson} />}
               {route.tab === 'persons' && <Persons id={route.id} openPerson={openPerson} canManage={canManage} />}
+              {route.tab === 'groups' && <Groups id={route.id} canManage={canManage} />}
               {route.tab === 'cohorts' && <Cohorts id={route.id} navigate={(id) => navigate('cohorts', id)} openPerson={openPerson}
                 onChanged={() => setCohortsVersion((v) => v + 1)} />}
               {route.tab === 'catalog' && <Catalog id={route.id} canManage={canManage} navigate={(id) => navigate('catalog', id)} />}
