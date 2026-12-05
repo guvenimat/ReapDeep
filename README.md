@@ -476,6 +476,10 @@ Re-running an import is safe when each batch carries an `Idempotency-Key` header
 
 The .NET client in [`sdk/dotnet`](sdk/dotnet/README.md) wraps this: a background queue with retries for live events, `ImportAsync` for history, and feature flags evaluated in process from definitions it refreshes every 30 seconds (`GET /flags/definitions` on the Recommender, server key only), with the same hashing as the browser so the two agree for the same identity.
 
+The Python client in [`sdk/python`](sdk/python/README.md) has the same surface: `capture`, `identify`, `set_person_properties`, `group_identify`, `import_events`, `flush`, `close`, and local flag evaluation. Install it from source with `pip install ./sdk/python`; it needs Python 3.10 or later and has no runtime dependencies. `ImportResult.accepted` includes duplicates; read `duplicates` for the already-sent count. Cohort conditions are treated as outside the cohort, and recommendations are not part of this SDK.
+
+The Node client in [`sdk/node`](sdk/node/README.md) mirrors the same surface for ESM on Node.js 20 or later: `capture`, `identify`, `setPersonProperties`, `groupIdentify`, `importEvents`, `flush`, `shutdown`, and local flag evaluation. Install it from source with `cd sdk/node && npm install && npm run build`, then install the folder from the consuming project. It has no runtime dependencies. The same limitations apply: cohort conditions are outside the cohort, there are no recommendations, and `accepted` includes duplicates. Both server SDKs refuse to run in a browser by design; `/batch` rejects a server key sent with an `Origin` header.
+
 ## Example integration: an online store
 
 An online store uses nothing but the public interfaces below, so everything here is something any customer can do.
@@ -644,6 +648,8 @@ src/ReapDeep.ServiceDefaults  telemetry and health helpers shared by the service
 src/ReapDeep.Migrations     PostgreSQL and StarRocks migrations, StarRocks users and grants
 sdk/js                      browser SDK
 sdk/dotnet                  .NET server SDK (ReapDeep.Server) and a sample app
+sdk/python                  Python server SDK and a sample app
+sdk/node                    Node.js server SDK and a sample app
 dashboard                   React dashboard, served by nginx
 tests/ReapDeep.LoadTest     load generator, 100M seeder, demo data and query benchmark
 tests/ReapDeep.UnitTests    unit tests for the pure logic
@@ -665,7 +671,7 @@ ReapDeep is an early v1. It runs end to end locally but has not been operated in
 - Cohort membership is the current membership: a 90-day trend filtered by a cohort uses who is in the cohort now, not who was in it on each day. Behavioral windows are limited to 90 days.
 - A session that started before the selected range is counted from its first event inside it in the tables, while the tiles count it in the period in which it started; sessions are split only by the SDK's session id, not by a change of source. Country data comes from the GeoIP file; without it the country views are empty.
 - AI answers are only as good as the model and the numbers behind them; on the generated demo data they are illustrative. The AI query builder knows trends and funnels only.
-- Not in v1: mobile SDKs, selector-based actions. The server SDK exists only for .NET; other back ends call `POST /batch` directly.
+- Not in v1: mobile SDKs, selector-based actions. Server SDKs exist for .NET, Python and Node; the Python and Node clients cover events and flags but not recommendations, and both treat cohort conditions as outside the cohort.
 - Experiments default to fixed-horizon frequentist tests with no multiple-comparison correction: in that mode looking at the results repeatedly while an experiment runs still inflates false positives, and several variants are each compared with the control without correction. Sequential mode (mSPRT always-valid p-values and confidence sequences) and Holm or Benjamini-Hochberg correction are opt-in per experiment; Bayesian probabilities and credible intervals are shown alongside the frequentist result. Up to three secondary metrics, per-metric event property filters and a sample size calculator are available.
 - Behind a load balancer, set `ForwardedHeaders__TrustedNetworks` (CIDR list) on the ingestion and Query APIs; `X-Forwarded-For` is ignored otherwise. The Query API sends no CORS headers unless `QueryApi__CorsOrigins` is set.
 - The deletion job runs every 30 s in the local compose file so tests finish quickly; the default is once a day (`Deletion__IntervalSeconds`). Raw events also stay in Kafka for its 7-day retention.
