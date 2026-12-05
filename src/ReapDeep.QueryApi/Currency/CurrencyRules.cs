@@ -7,6 +7,8 @@ namespace ReapDeep.QueryApi.Currency;
 public static partial class CurrencyRules
 {
     public const int MaxRates = 50;
+    public const double MinRate = 0.000001;
+    public const double MaxRate = 1_000_000_000;
 
     public static CurrencySettings Normalize(CurrencySettings? settings)
     {
@@ -20,7 +22,7 @@ public static partial class CurrencyRules
             var rate = source[i];
             var code = NormalizeCode(rate.Currency);
             Ensure.That(CodePattern().IsMatch(code), CurrencyErrors.InvalidCurrency(i));
-            Ensure.That(double.IsFinite(rate.Rate) && rate.Rate > 0, CurrencyErrors.InvalidRate(i));
+            Ensure.That(double.IsFinite(rate.Rate) && rate.Rate >= MinRate && rate.Rate <= MaxRate, CurrencyErrors.InvalidRate(i));
             Ensure.That(seen.Add(code), CurrencyErrors.DuplicateCurrency(code));
             Ensure.That(baseCurrency is null || code != baseCurrency, CurrencyErrors.BaseCurrencyHasRate(code));
             rates.Add(new CurrencyRate(code, rate.Rate));

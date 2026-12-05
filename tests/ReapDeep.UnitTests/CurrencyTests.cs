@@ -39,8 +39,18 @@ public class CurrencyRulesTests
         AssertCode("currency.invalid_rate", () => CurrencyRules.Normalize(Settings("EUR", ("USD", 0))));
         AssertCode("currency.invalid_rate", () => CurrencyRules.Normalize(Settings("EUR", ("USD", double.NaN))));
         AssertCode("currency.invalid_rate", () => CurrencyRules.Normalize(Settings("EUR", ("USD", double.PositiveInfinity))));
+        AssertCode("currency.invalid_rate", () => CurrencyRules.Normalize(Settings("EUR", ("USD", 1e-7))));
+        AssertCode("currency.invalid_rate", () => CurrencyRules.Normalize(Settings("EUR", ("USD", 1e10))));
         AssertCode("currency.duplicate_currency", () => CurrencyRules.Normalize(Settings("EUR", ("USD", 1), (" usd ", 2))));
         AssertCode("currency.base_currency_rate", () => CurrencyRules.Normalize(Settings("EUR", ("EUR", 1))));
+    }
+
+    [Fact]
+    public void Rates_at_the_boundaries_are_accepted()
+    {
+        var normalized = CurrencyRules.Normalize(Settings("EUR", ("USD", CurrencyRules.MinRate), ("GBP", CurrencyRules.MaxRate)));
+
+        Assert.Equal([CurrencyRules.MaxRate, CurrencyRules.MinRate], normalized.Rates.Select(r => r.Rate));
     }
 
     [Fact]
