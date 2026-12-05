@@ -7,6 +7,7 @@ export const num = (n: number) => nf.format(n)
 export const ms = (n: number) => `${nf.format(Math.round(n))} ms`
 export const compact = (n: number) => (Math.abs(n) >= 1000 ? compactNf.format(n) : nf.format(n))
 export const pct = (r: number) => `${(r * 100).toLocaleString('en-US', { maximumFractionDigits: 1 })}%`
+export const signedPct = (n: number) => `${n > 0 ? '+' : ''}${nf.format(Math.round(n * 10) / 10)}%`
 
 export function bucketLabel(bucket: string, interval: Interval, long = false): string {
   const [date, time] = bucket.split('T')

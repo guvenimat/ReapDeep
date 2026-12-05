@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using ReapDeep.Analytics;
 using ReapDeep.Analytics.Experiments;
+using ReapDeep.Analytics.RootCause;
 using ReapDeep.QueryApi.Actions;
 using ReapDeep.QueryApi.Ai;
 using ReapDeep.QueryApi.Alerts;
@@ -30,6 +31,13 @@ namespace ReapDeep.QueryApi.Infrastructure;
 [JsonSerializable(typeof(AlertTestResponse))]
 [JsonSerializable(typeof(AlertEventRow))]
 [JsonSerializable(typeof(AlertWebhookPayload))]
+[JsonSerializable(typeof(RootCauseDimension))]
+[JsonSerializable(typeof(List<RootCauseDimension>))]
+[JsonSerializable(typeof(RootCauseResult))]
+[JsonSerializable(typeof(RootCauseDimensionResult))]
+[JsonSerializable(typeof(RootCauseSegment))]
+[JsonSerializable(typeof(RootCauseTopSegment))]
+[JsonSerializable(typeof(RootCauseResponse))]
 [JsonSerializable(typeof(ErrorResponse))]
 [JsonSerializable(typeof(ExplainResponse))]
 [JsonSerializable(typeof(HealthResponse))]

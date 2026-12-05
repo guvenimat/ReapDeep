@@ -19,7 +19,7 @@ public static class AiEndpoints
     const int MaxBucketsInPrompt = 92;
     const int MaxQuestionLength = 500;
 
-    const string AnswerSchema = """
+    internal const string AnswerSchema = """
         JSON schema of your reply: {"summary": string (2-4 sentences), "findings": [string, at most 5], "recommendation": string,
         "caveats": [string, at most 3], "next_steps": [string, at most 3]}.
         """;

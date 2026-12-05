@@ -189,6 +189,7 @@ $html = Dom "#/alerts" "document.querySelector('[data-testid=alerts-card]') && !
 Check "Alerts tab renders for the owner with a 'New alert' action" ($html -match 'data-testid="alerts-card"' -and $html -match 'data-testid="new-alert"')
 $html = Dom "#/alerts" "(function(){const b=document.querySelector('[data-testid=new-alert]');if(b&&!window.__na){window.__na=1;b.click()}return false})() || document.querySelector('[data-testid=alert-send-test]')"
 Check "the alert editor offers 'Send test'" ($html -match 'data-testid="alert-editor"' -and $html -match '>Create alert<' -and $html -match 'data-testid="alert-send-test"[^>]*>Send test<')
+Check "the alert editor offers extra root cause dimensions" ($html -match 'Root cause dimensions' -and $html -match 'Add dimension')
 $html = Dom "#/flags" "document.querySelector('[data-testid=flags-card]') && !document.querySelector('.skeleton')"
 Check "Feature flags tab renders for the owner with a 'New flag' action" ($html -match 'data-testid="flags-card"' -and $html -match 'data-testid="new-flag"')
 $html = Dom "#/flags" "(function(){const b=document.querySelector('[data-testid=new-flag]');if(b&&!window.__f){window.__f=1;b.click();return false}const a=document.querySelector('[data-testid=flag-editor] .add-button');if(a&&window.__f===1){window.__f=2;a.click()}return false})() || document.querySelector('[data-testid=flag-editor] .suggest input')"

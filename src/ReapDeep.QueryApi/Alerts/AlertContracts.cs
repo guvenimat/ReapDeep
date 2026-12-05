@@ -1,17 +1,23 @@
+using ReapDeep.Analytics.RootCause;
+
 namespace ReapDeep.QueryApi.Alerts;
 
+public sealed record RootCauseDimension(string Scope, string Property);
+
 public sealed record AlertBody(string? Name, long? InsightId, string? Condition, double? Threshold, string? Window, string? WebhookUrl, bool? Enabled,
-    string? Channel = null, List<string>? EmailTo = null, string? Metric = null);
+    string? Channel = null, List<string>? EmailTo = null, string? Metric = null, List<RootCauseDimension>? RootCauseDimensions = null);
 
 public sealed record AlertRow(
     long Id, string Name, long InsightId, string InsightName, string? Metric, string Condition, double Threshold, string Window, string Channel,
     string? WebhookUrl, string[]? EmailTo, string? Secret, bool Enabled, string State, double? LastValue, double? PreviousValue, string? LastError,
-    DateTime? LastCheckedAt, DateTime NextCheckAt, string? CreatedBy, DateTime CreatedAt);
+    DateTime? LastCheckedAt, DateTime NextCheckAt, string? CreatedBy, DateTime CreatedAt, List<RootCauseDimension>? RootCauseDimensions = null);
 
 public sealed record AlertsResponse(List<AlertRow> Alerts);
 
 public sealed record AlertEventRow(long Id, string Kind, double? Value, double? PreviousValue, string Message, int? ResponseStatus, string? DeliveryError,
-    string DeliveryStatus, int Attempts, DateTime? NextAttemptAt, DateTime? DeliveredAt, DateTime CreatedAt);
+    string DeliveryStatus, int Attempts, DateTime? NextAttemptAt, DateTime? DeliveredAt, DateTime CreatedAt, string? RootCauseStatus = null);
+
+public sealed record RootCauseResponse(string Status, RootCauseResult? Result, string? Error, DateTime CreatedAt);
 
 public sealed record AlertEventsResponse(List<AlertEventRow> Events);
 
