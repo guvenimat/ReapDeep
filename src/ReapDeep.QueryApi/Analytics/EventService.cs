@@ -20,17 +20,27 @@ public sealed class EventService(StarRocksClient starRocks, PersonRepository per
         var b = new SqlBuilder(project.ProjectId, range.FromUtc, range.ToUtc);
         var limit = Math.Clamp(query.Limit ?? 50, 1, 200);
         var sql = EventSql.Build(b, query.Event, query.DistinctId, distinctIds, personScan, limit * 2);
-        var events = await starRocks.QueryAsync(sql, r =>
-        {
-            var columns = new Dictionary<string, string>();
-            for (var i = 0; i < ColumnMapper.EventColumnList.Length; i++)
-                if (!r.IsDBNull(FirstColumn + i)) columns[ColumnMapper.EventColumnList[i]] = r.GetString(FirstColumn + i);
-            return new EventRow(
-                r.GetString(0), r.GetString(1), DateTime.SpecifyKind(r.GetDateTime(2), DateTimeKind.Utc), r.GetString(3), r.GetString(4),
-                columns, r.IsDBNull(5) ? null : JsonText.Parse(r.GetString(5)));
-        }, ct);
+        var events = await starRocks.QueryAsync(sql, ReadRow, ct);
 
         return new EventsResponse(events.DistinctBy(e => e.EventId).Take(limit).ToList(), sw.Elapsed.TotalMilliseconds);
+    }
+
+    public async Task<EventsResponse> ListBySessionAsync(ProjectContext project, string sessionId, DateTime fromUtc, DateTime toUtc, int limit, CancellationToken ct)
+    {
+        var sw = Stopwatch.StartNew();
+        var b = new SqlBuilder(project.ProjectId, fromUtc, toUtc);
+        var events = await starRocks.QueryAsync(ReplaySql.Events(b, sessionId, limit), ReadRow, ct);
+        return new EventsResponse(events, sw.Elapsed.TotalMilliseconds);
+    }
+
+    static EventRow ReadRow(MySqlConnector.MySqlDataReader r)
+    {
+        var columns = new Dictionary<string, string>();
+        for (var i = 0; i < ColumnMapper.EventColumnList.Length; i++)
+            if (!r.IsDBNull(FirstColumn + i)) columns[ColumnMapper.EventColumnList[i]] = r.GetString(FirstColumn + i);
+        return new EventRow(
+            r.GetString(0), r.GetString(1), DateTime.SpecifyKind(r.GetDateTime(2), DateTimeKind.Utc), r.GetString(3), r.GetString(4),
+            columns, r.IsDBNull(5) ? null : JsonText.Parse(r.GetString(5)));
     }
 
     async Task<(IReadOnlyList<string>? DistinctIds, string? PersonScan)> ResolvePerson(long projectId, string? personId, CancellationToken ct)

@@ -21,6 +21,7 @@ using ReapDeep.QueryApi.Metadata;
 using ReapDeep.QueryApi.Organization;
 using ReapDeep.QueryApi.Persons;
 using ReapDeep.QueryApi.Replay;
+using ReapDeep.Replay;
 using ReapDeep.ServiceDefaults;
 
 namespace ReapDeep.QueryApi.Infrastructure;
@@ -105,6 +106,11 @@ public static class HostingExtensions
         services.AddSingleton<WebAnalyticsService>();
         services.AddSingleton<HeatmapService>();
         services.AddSingleton<EventService>();
+        services.AddOptions<ObjectStoreOptions>().BindConfiguration(ObjectStoreOptions.Section).Validated<ObjectStoreOptions, ObjectStoreOptionsValidator>();
+        var objectStore = cfg.GetSection(ObjectStoreOptions.Section).Get<ObjectStoreOptions>();
+        if (objectStore is { IsConfigured: true }) services.AddSingleton<IObjectStore>(new S3ObjectStore(objectStore));
+        services.AddSingleton<ReplayRepository>();
+        services.AddSingleton<ReplayService>();
         services.AddSingleton<AnalyticsCache>();
 
         services.AddSingleton<PersonRepository>();
