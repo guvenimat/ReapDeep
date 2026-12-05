@@ -88,7 +88,7 @@ public static class HeatmapSql
         var tag = $"COALESCE({Text(b, "$el_tag")}, '')";
         var text = $"COALESCE({Text(b, "$el_text")}, '')";
         return b.Build(b.Select(
-            $"{selector} AS selector, {tag} AS tag, {text} AS text, COUNT(*) AS clicks, COUNT(DISTINCT {person}) AS visitors",
+            $"{selector} AS selector, {tag} AS tag, {text} AS element_text, COUNT(*) AS clicks, COUNT(DISTINCT {person}) AS visitors",
             "1, 2, 3", "clicks DESC, selector", MaxElements));
     }
 

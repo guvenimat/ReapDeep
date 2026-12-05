@@ -24,7 +24,7 @@ public sealed class HeatmapService(StarRocksClient starRocks)
         var plan = HeatmapSql.Build(project.ProjectId, range.FromUtc, range.ToUtc, pathname, eventName, viewport, req.Filters);
 
         using var gate = StarRocksClient.RequestGate();
-        var pagesTask = starRocks.QueryAsync(plan.Pages, r => new PageRow(r.GetString(0), Convert.ToInt64(r.GetValue(1)), r.IsDBNull(2) ? null : r.GetString(2)), gate, ct);
+        var pagesTask = starRocks.QueryAsync(plan.Pages, r => new PageRow(r.GetString(0), Convert.ToInt64(r.GetValue(2)), r.IsDBNull(1) ? null : r.GetString(1)), gate, ct);
         if (plan.Points is null || plan.Elements is null)
         {
             var pagesOnly = await pagesTask;
