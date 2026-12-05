@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using ReapDeep.Analytics;
 using ReapDeep.Analytics.Sql;
 using ReapDeep.QueryApi.Actions;
@@ -45,6 +45,7 @@ public sealed class PathService(StarRocksClient starRocks, CohortService cohorts
 
     async Task<Plan> BuildPlanAsync(ProjectContext project, PathsRequest req, CancellationToken ct)
     {
+        GroupQueryRules.EnsureNoGroupOptions(req.Filters, null, "paths");
         var start = (await actions.ApplyAsync(project.ProjectId, [new Series(req.StartEvent ?? "", null, null, req.StartAction, null)], ct))[0];
         var startEvent = Ensure.NotBlank(start.Event, "start_event");
         var depth = Ensure.InRange(req.Depth ?? 4, 2, 6, "depth");

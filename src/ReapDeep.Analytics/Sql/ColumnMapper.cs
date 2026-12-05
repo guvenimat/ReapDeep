@@ -28,6 +28,12 @@ public static partial class ColumnMapper
         return property;
     }
 
+    public static string GroupKey(SqlBuilder b, string groupType, string eventAlias = "e")
+    {
+        Groups.GroupRules.ValidateType(groupType);
+        return $"get_json_string({eventAlias}.properties, {b.P(GroupJsonPath(groupType))})";
+    }
+
     public static string Expression(SqlBuilder b, string? scope, string property)
     {
         Validate(property);
@@ -45,5 +51,7 @@ public static partial class ColumnMapper
         }
     }
 
-    static string JsonPath(string key) => $"$.\"{key}\"";
+    public static string JsonPath(string key) => $"$.\"{key}\"";
+
+    static string GroupJsonPath(string groupType) => $"$.\"{Groups.GroupRules.Property}\".\"{groupType}\"";
 }

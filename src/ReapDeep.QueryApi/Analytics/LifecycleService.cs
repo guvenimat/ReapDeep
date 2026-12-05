@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using ReapDeep.Analytics;
 using ReapDeep.Analytics.Sql;
 using ReapDeep.QueryApi.Actions;
@@ -38,6 +38,7 @@ public sealed class LifecycleService(StarRocksClient starRocks, CohortService co
 
     async Task<Plan> BuildPlanAsync(ProjectContext project, LifecycleRequest req, CancellationToken ct)
     {
+        GroupQueryRules.EnsureNoGroupOptions(req.Filters, null, "lifecycle");
         var series = string.IsNullOrWhiteSpace(req.Event) && string.IsNullOrWhiteSpace(req.Action)
             ? null
             : (await actions.ApplyAsync(project.ProjectId, [new Series(req.Event ?? "", null, null, req.Action, null)], ct))[0];

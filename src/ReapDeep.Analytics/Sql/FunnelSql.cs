@@ -1,4 +1,4 @@
-namespace ReapDeep.Analytics.Sql;
+﻿namespace ReapDeep.Analytics.Sql;
 
 public static class FunnelSql
 {
@@ -19,16 +19,24 @@ public static class FunnelSql
         return conds;
     }
 
+    static string Actor(SqlBuilder b, string? groupType, double sampling)
+    {
+        if (groupType is null) return Sample(b, $"xx_hash3_64({b.Person()})", sampling);
+        var key = ColumnMapper.GroupKey(b, groupType);
+        if (sampling < 1) b.Where($"abs(xx_hash3_64({key})) % 10000 < {(int)Math.Round(sampling * 10000)}");
+        return key;
+    }
+
     static string Sample(SqlBuilder b, string person, double sampling)
     {
         if (sampling < 1) b.Where($"abs({person}) % 10000 < {(int)Math.Round(sampling * 10000)}");
         return person;
     }
 
-    public static SqlQuery Times(SqlBuilder b, IReadOnlyList<FunnelStep> steps, long windowSeconds, double sampling)
+    public static SqlQuery Times(SqlBuilder b, IReadOnlyList<FunnelStep> steps, long windowSeconds, double sampling, string? groupType = null)
     {
         var conds = Conditions(b, steps);
-        var person = Sample(b, $"xx_hash3_64({b.Person()})", sampling);
+        var person = Actor(b, groupType, sampling);
         const string ts = "unix_timestamp(e.timestamp)";
         var arrays = string.Join(", ", conds.Skip(1).Select((c, k) => $"array_agg(IF({c}, {ts}, NULL)) AS a{k + 2}"));
         var sql = b.Select($"{person} AS person, MIN(IF({conds[0]}, {ts}, NULL)) AS t1, {arrays}", groupBy: "1") + KeepProjections;
@@ -100,10 +108,11 @@ public static class FunnelSql
             $"HAVING COUNT(*) >= {MinCorrelationPersons} ORDER BY COUNT(*) DESC, value LIMIT {limit}");
     }
 
-    public static SqlQuery Build(SqlBuilder b, IReadOnlyList<FunnelStep> steps, long windowSeconds, Breakdown? bd, double sampling)
+    public static SqlQuery Build(SqlBuilder b, IReadOnlyList<FunnelStep> steps, long windowSeconds, Breakdown? bd, double sampling,
+        string? groupType = null)
     {
         var conds = Conditions(b, steps);
-        var person = Sample(b, $"xx_hash3_64({b.Person()})", sampling);
+        var person = Actor(b, groupType, sampling);
 
         var bdSelect = bd is null ? "" : $", min_by({SqlFragments.BreakdownValue(b, bd)}, IF({conds[0]}, e.timestamp, NULL)) AS bd";
 
@@ -111,8 +120,9 @@ public static class FunnelSql
             groupBy: "1");
         var counts = string.Join(", ", steps.Select((_, i) => $"SUM(IF(lvl >= {i + 1}, 1, 0)) AS s{i + 1}"));
 
+        var where = groupType is null ? "lvl > 0" : "lvl > 0 AND person IS NOT NULL";
         return b.Build(bd is null
-            ? $"SELECT NULL AS bd, {counts} FROM ({inner}) f WHERE lvl > 0"
-            : $"SELECT bd, {counts} FROM ({inner}) f WHERE lvl > 0 GROUP BY bd ORDER BY s1 DESC LIMIT {SqlFragments.Limit(bd)}");
+            ? $"SELECT NULL AS bd, {counts} FROM ({inner}) f WHERE {where}"
+            : $"SELECT bd, {counts} FROM ({inner}) f WHERE {where} GROUP BY bd ORDER BY s1 DESC LIMIT {SqlFragments.Limit(bd)}");
     }
 }

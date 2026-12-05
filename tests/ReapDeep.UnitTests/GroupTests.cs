@@ -1,6 +1,7 @@
 ﻿using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
+using ReapDeep.Analytics;
 using ReapDeep.Analytics.Groups;
 using ReapDeep.Analytics.Sql;
 using ReapDeep.Ingestion.Capture;
@@ -177,6 +178,60 @@ public class GroupSqlTests
         Assert.Equal("DELETE FROM analytics.groups WHERE project_id = @p3 AND group_type = @p4", query.Sql);
         Assert.DoesNotContain("company", query.Sql);
         Assert.Contains(query.Parameters, p => p.Value as string == "company");
+    }
+}
+
+public class GroupSqlBuilderTests
+{
+    static readonly DateTime From = new(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc);
+    static readonly DateTime To = new(2026, 10, 8, 0, 0, 0, DateTimeKind.Utc);
+    static SqlBuilder Builder() => new(42, From, To);
+    static TimeRange Range() => TimeRange.Parse("2026-10-01", "2026-10-07", TimeZoneInfo.Utc, TimeSpan.FromDays(7));
+    static JsonElement Json(string raw) => JsonDocument.Parse(raw).RootElement.Clone();
+
+    [Fact]
+    public void Group_filter_joins_groups_once_with_parameterized_type_and_path()
+    {
+        var b = Builder();
+        b.AddFilters([new Filter("group", "plan", "eq", Json("\"pro\""), GroupType: "company")]);
+        var sql = b.Select("COUNT(*)");
+        Assert.Contains("LEFT JOIN analytics.groups g0", sql);
+        Assert.Contains("g0.group_type = @p", sql);
+        Assert.Contains("get_json_string(e.properties, @p", sql);
+        Assert.DoesNotContain("company", sql);
+        Assert.Contains(b.Parameters, p => p.Value as string == "company");
+        Assert.Contains(b.Parameters, p => p.Value as string == "$.\"$groups\".\"company\"");
+    }
+
+    [Fact]
+    public void Group_breakdown_uses_the_same_join()
+    {
+        var plan = TrendSql.Build(Builder, new Series("$pageview", "total"), false, "day", Range(), "UTC",
+            new Breakdown("group", "plan", 5, GroupType: "company"));
+        var sql = plan.Buckets.Sql;
+        Assert.Contains("LEFT JOIN analytics.groups g0", sql);
+        Assert.Contains("g0.properties", sql);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(sql, "LEFT JOIN analytics.groups"));
+    }
+
+    [Fact]
+    public void Unique_groups_counts_distinct_event_time_group_keys()
+    {
+        var plan = TrendSql.Build(Builder, new Series("$pageview", "unique_groups", GroupType: "company"), false, "day", Range(), "UTC", null);
+        Assert.Contains("COUNT(DISTINCT d.gk)", plan.Buckets.Sql);
+        Assert.DoesNotContain("pdi", plan.Buckets.Sql);
+        Assert.Contains(plan.Buckets.Parameters, p => p.Value as string == "$.\"$groups\".\"company\"");
+    }
+
+    [Fact]
+    public void Group_funnel_uses_the_event_time_group_key()
+    {
+        var query = FunnelSql.Build(Builder(), [new FunnelStep("view", null), new FunnelStep("buy", null)], 3600, null, 1, "company");
+        Assert.Contains("window_funnel", query.Sql);
+        Assert.Contains("get_json_string(e.properties", query.Sql);
+        Assert.Contains("person IS NOT NULL", query.Sql);
+        Assert.DoesNotContain("company", query.Sql);
+        Assert.Contains(query.Parameters, p => p.Value as string == "$.\"$groups\".\"company\"");
     }
 }
 

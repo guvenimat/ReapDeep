@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using MySqlConnector;
 using ReapDeep.Analytics;
 using ReapDeep.Analytics.Sql;
@@ -52,6 +52,7 @@ public sealed class WebAnalyticsService(StarRocksClient starRocks, CohortService
 
     async Task<Plan> BuildPlanAsync(ProjectContext project, WebAnalyticsRequest req, CancellationToken ct)
     {
+        GroupQueryRules.EnsureNoGroupOptions(req.Filters, null, "web analytics");
         var range = TimeRange.Parse(req.DateFrom, req.DateTo, project.TimeZone, TimeSpan.FromDays(7));
         var interval = req.Interval is null ? WebSql.DefaultInterval(range) : Ensure.OneOf(req.Interval, "interval", TimeRange.Intervals);
         var previous = TimeRange.Between(range.FromUtc - (range.ToUtc - range.FromUtc), range.FromUtc, project.TimeZone);

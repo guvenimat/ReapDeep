@@ -15,8 +15,16 @@ static class SqlFragments
     public static string Bucket(SqlBuilder b, string interval, TimeRange range, string tz, string timestamp = "e.timestamp") =>
         $"date_trunc('{interval}', {LocalTime(b, range, tz, timestamp)})";
 
-    public static string BreakdownValue(SqlBuilder b, Breakdown bd) =>
-        $"COALESCE(CAST({ColumnMapper.Expression(b, bd.Scope, bd.Property)} AS VARCHAR), {b.P(NoValue)})";
+    public static string BreakdownValue(SqlBuilder b, Breakdown bd)
+    {
+        if (bd.Scope == "group")
+        {
+            Groups.GroupRules.ValidateType(bd.GroupType);
+            return $"COALESCE(CAST({b.GroupProperty(bd.GroupType!, bd.Property)} AS VARCHAR), {b.P(NoValue)})";
+        }
+        Ensure.That(bd.GroupType is null, Groups.GroupErrors.TypeOnlyForGroupScope);
+        return $"COALESCE(CAST({ColumnMapper.Expression(b, bd.Scope, bd.Property)} AS VARCHAR), {b.P(NoValue)})";
+    }
 
     public static int Limit(Breakdown bd) => bd.Limit is null ? 10 : Math.Clamp(bd.Limit.Value, 1, 100);
 }

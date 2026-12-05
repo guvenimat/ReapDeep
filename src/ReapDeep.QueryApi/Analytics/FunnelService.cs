@@ -1,6 +1,7 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using ReapDeep.Analytics;
 using ReapDeep.Analytics.Experiments;
+using ReapDeep.Analytics.Groups;
 using ReapDeep.Analytics.Sql;
 using ReapDeep.QueryApi.Actions;
 using ReapDeep.QueryApi.Auth;
@@ -53,6 +54,7 @@ public sealed class FunnelService(StarRocksClient starRocks, CohortService cohor
 
     public async Task<FunnelPersonsResponse> PersonsAsync(ProjectContext project, FunnelPersonsRequest req, CancellationToken ct)
     {
+        if (req.AggregationGroupType is not null) throw new ValidationException(GroupErrors.GroupFunnelDrilldownUnsupported);
         var sw = Stopwatch.StartNew();
         var steps = Steps(await actions.ApplyAsync(project.ProjectId, req.Steps ?? [], ct));
         var window = Window(req.WindowSeconds);
@@ -72,6 +74,7 @@ public sealed class FunnelService(StarRocksClient starRocks, CohortService cohor
 
     public async Task<FunnelCorrelationResponse> CorrelationAsync(ProjectContext project, FunnelRequest req, CancellationToken ct)
     {
+        if (req.AggregationGroupType is not null) throw new ValidationException(GroupErrors.GroupFunnelDrilldownUnsupported);
         var sw = Stopwatch.StartNew();
         var steps = Steps(await actions.ApplyAsync(project.ProjectId, req.Steps ?? [], ct));
         var window = Window(req.WindowSeconds);
@@ -99,6 +102,7 @@ public sealed class FunnelService(StarRocksClient starRocks, CohortService cohor
 
     public async Task<FunnelPropertyResponse> PropertyCorrelationAsync(ProjectContext project, FunnelPropertyRequest req, CancellationToken ct)
     {
+        if (req.AggregationGroupType is not null) throw new ValidationException(GroupErrors.GroupFunnelDrilldownUnsupported);
         var sw = Stopwatch.StartNew();
         var steps = Steps(await actions.ApplyAsync(project.ProjectId, req.Steps ?? [], ct));
         var window = Window(req.WindowSeconds);
@@ -133,6 +137,8 @@ public sealed class FunnelService(StarRocksClient starRocks, CohortService cohor
         var steps = Steps(await actions.ApplyAsync(project.ProjectId, req.Steps ?? [], ct));
         var window = Window(req.WindowSeconds);
         var sampling = Sampling(req.Sampling);
+        var groupType = string.IsNullOrWhiteSpace(req.AggregationGroupType) ? null : req.AggregationGroupType;
+        if (groupType is not null) GroupRules.ValidateType(groupType);
 
         var range = TimeRange.Parse(req.DateFrom, req.DateTo, project.TimeZone, TimeSpan.FromDays(30));
         var refs = await cohorts.ResolveAsync(project, req.Filters, req.Breakdown, ct);
@@ -146,9 +152,9 @@ public sealed class FunnelService(StarRocksClient starRocks, CohortService cohor
         }
 
         List<(string?, SqlQuery)> queries = req.Breakdown?.Scope == "cohort"
-            ? req.Breakdown.CohortIds!.Distinct().Select(id => ((string?)refs[id].Name, FunnelSql.Build(NewBuilder(refs[id]), steps, window, null, sampling))).ToList()
-            : [(null, FunnelSql.Build(NewBuilder(null), steps, window, req.Breakdown, sampling))];
-        return new Plan(steps, window, sampling, queries, FunnelSql.Times(NewBuilder(null), steps, window, sampling));
+            ? req.Breakdown.CohortIds!.Distinct().Select(id => ((string?)refs[id].Name, FunnelSql.Build(NewBuilder(refs[id]), steps, window, null, sampling, groupType))).ToList()
+            : [(null, FunnelSql.Build(NewBuilder(null), steps, window, req.Breakdown, sampling, groupType))];
+        return new Plan(steps, window, sampling, queries, FunnelSql.Times(NewBuilder(null), steps, window, sampling, groupType));
     }
 
     static List<FunnelStep> Steps(List<FunnelStep>? requested)

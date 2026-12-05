@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using ReapDeep.Analytics;
 using ReapDeep.Analytics.Sql;
 using ReapDeep.QueryApi.Actions;
@@ -38,6 +38,7 @@ public sealed class StickinessService(StarRocksClient starRocks, CohortService c
 
     async Task<Plan> BuildPlanAsync(ProjectContext project, StickinessRequest req, CancellationToken ct)
     {
+        GroupQueryRules.EnsureNoGroupOptions(req.Filters, null, "stickiness");
         Ensure.That(!string.IsNullOrWhiteSpace(req.Event) || !string.IsNullOrWhiteSpace(req.Action), AnalysisErrors.EventActionRequired);
         var interval = Ensure.OneOf(req.Interval ?? "day", "interval", StickinessSql.Intervals);
         var range = TimeRange.Parse(req.DateFrom, req.DateTo, project.TimeZone, TimeSpan.FromDays(interval == "day" ? 30 : 84));

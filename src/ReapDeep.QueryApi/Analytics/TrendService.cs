@@ -1,5 +1,6 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using ReapDeep.Analytics;
+using ReapDeep.Analytics.Groups;
 using ReapDeep.Analytics.Sql;
 using ReapDeep.QueryApi.Actions;
 using ReapDeep.QueryApi.Auth;
@@ -61,6 +62,13 @@ public sealed class TrendService(StarRocksClient starRocks, CohortService cohort
             Ensure.That(s.Metric is null || TrendSql.Metrics.Contains(s.Metric), AnalysisErrors.InvalidMetric(s.Metric, string.Join(" | ", TrendSql.Metrics)));
             if (TrendSql.PropertyMetrics.Contains(s.Metric))
                 Ensure.That(!string.IsNullOrWhiteSpace(s.Property), AnalysisErrors.MetricNeedsNumericEventProperty(s.Metric));
+            if (s.Metric == "unique_groups")
+            {
+                Ensure.That(s.GroupType is not null, GroupErrors.TypeRequiredForGroupScope);
+                GroupRules.ValidateType(s.GroupType);
+            }
+            else
+                Ensure.That(s.GroupType is null, GroupErrors.TypeOnlyForGroupScope);
         }
         return requested;
     }
