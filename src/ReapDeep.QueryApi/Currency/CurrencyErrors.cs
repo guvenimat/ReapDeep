@@ -13,7 +13,7 @@ public static class CurrencyErrors
 
     public static ApiError InvalidRate(int index) =>
         new("currency.invalid_rate",
-            $"rates[{index}].rate must be between {CurrencyRules.MinRate.ToString(CultureInfo.InvariantCulture)} and {CurrencyRules.MaxRate.ToString(CultureInfo.InvariantCulture)}",
+            $"rates[{index}].rate must be between {CurrencyRules.MinRate.ToString("0.######", CultureInfo.InvariantCulture)} and {CurrencyRules.MaxRate.ToString("0.######", CultureInfo.InvariantCulture)}",
             $"rates[{index}].rate");
 
     public static ApiError DuplicateCurrency(object? currency) =>

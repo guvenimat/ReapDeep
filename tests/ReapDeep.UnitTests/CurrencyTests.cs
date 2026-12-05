@@ -46,6 +46,15 @@ public class CurrencyRulesTests
     }
 
     [Fact]
+    public void Rate_error_names_the_stored_bounds()
+    {
+        var error = Assert.Throws<ValidationException>(() => CurrencyRules.Normalize(Settings("EUR", ("USD", 1e10)))).Error;
+
+        Assert.Equal("currency.invalid_rate", error.Code);
+        Assert.Equal("rates[0].rate must be between 0.000001 and 1000000000", error.Message);
+    }
+
+    [Fact]
     public void Rates_at_the_boundaries_are_accepted()
     {
         var normalized = CurrencyRules.Normalize(Settings("EUR", ("USD", CurrencyRules.MinRate), ("GBP", CurrencyRules.MaxRate)));
