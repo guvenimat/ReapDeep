@@ -52,10 +52,10 @@ export function enableReplay(
   let stopped = false
   let flushing = false
   let flushAgain = false
+  let flushAgainIgnoreStopped = false
   let pending: PendingChunk | undefined
 
   const windowId = replayWindowId()
-  const enabled = isSampled(currentSessionId, sampleRate)
 
   const stopRecord = record({
     emit(event) {
@@ -75,7 +75,7 @@ export function enableReplay(
     collectFonts: false,
   })
 
-  if (!enabled) {
+  if (sampleRate === 0) {
     stopRecord?.()
     return () => {}
   }
@@ -141,6 +141,7 @@ export function enableReplay(
     if (events.length === 0) return
     buffer = []
     bufferBytes = 0
+    if (!isSampled(sessionId, sampleRate)) return
 
     const first = events.find((event) => typeof event.timestamp === 'number')?.timestamp
     const last = [...events].reverse().find((event) => typeof event.timestamp === 'number')?.timestamp

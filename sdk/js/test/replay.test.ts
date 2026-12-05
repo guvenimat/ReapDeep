@@ -152,6 +152,34 @@ describe('replay', () => {
     expect(body.encoding).toBe('gzip')
   })
 
+
+  it('records a later sampled session after an unsampled one', async () => {
+    disable = enableReplay(client, { sampleRate: 0.5 })
+    session = 'b'
+    emit({ type: 2, timestamp: 1000, data: {} })
+    await tick()
+    expect(fetchMock).not.toHaveBeenCalled()
+    session = 'a'
+    emit({ type: 2, timestamp: 1100, data: {} })
+    await tick()
+    emit({ type: 2, timestamp: 1200, data: {} })
+    await tick()
+    expect(bodies().map((body) => body.session_id)).toEqual(['a'])
+  })
+
+  it('does not upload chunks of an unsampled session after rotation', async () => {
+    disable = enableReplay(client, { sampleRate: 0.5 })
+    session = 'a'
+    emit({ type: 2, timestamp: 1000, data: {} })
+    await tick()
+    session = 'b'
+    emit({ type: 2, timestamp: 1100, data: {} })
+    await tick()
+    emit({ type: 2, timestamp: 1200, data: {} })
+    await tick()
+    expect(bodies().every((body) => body.session_id === 'a')).toBe(true)
+  })
+
   it('flushes the old buffer under the old id and takes a full snapshot on rotation', async () => {
     disable = enableReplay(client)
     emit({ type: 3, timestamp: 1000, data: { source: 2 } })
