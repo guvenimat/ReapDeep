@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 Set-Location -Path $PSScriptRoot
 . (Join-Path $PSScriptRoot "env.ps1")
 Add-Type -AssemblyName System.Net.Http
@@ -232,7 +232,45 @@ $seen = WaitFor { $script:refunded = (S GET "/persons/$refunder/rfm?purchase_eve
 Check "a refund lowers the spend (100 - 40 - 5 = 55) -> $($refunded.monetary)" $seen
 Check "but never counts as an order or as the last purchase -> $($refunded.orders) orders, $($refunded.recency_days) days" ($refunded.orders -eq 1 -and $refunded.recency_days -eq 3)
 
-Write-Host "`n7) Cleanup"
+Write-Host "`n7) Currency conversion"
+$cur = "cur_$tag"
+$curUsd = "cur_usd_$tag"
+$curGbp = "cur_gbp_$tag"
+Ev $cur $curUsd (Ago 2) @{ amount = 100; currency = "USD"; item_id = "cur-$tag" }
+Ev $cur $curGbp (Ago 2) @{ amount = 50; currency = "gbp"; item_id = "cur-$tag" }
+Ev $cur $curGbp (Ago 3) @{ amount = 20; item_id = "cur-$tag" }
+Flush
+function SetCurrency($base, $rates) { S PUT "/project/currency" @{ base_currency = $base; rates = $rates } }
+$rawOk = WaitFor { $script:curRaw = (Rfm @{ purchase_event = $cur }).Json; $script:curRaw.customers -eq 2 -and $script:curRaw.revenue -eq 170 } 120
+Check "without a base currency raw amounts sum to 170 -> $($curRaw.revenue)" $rawOk
+try {
+    $set = SetCurrency "EUR" @(@{ currency = "USD"; rate = 0.9 })
+    Check "base currency EUR with a USD rate is saved -> $($set.Json.base_currency)" ($set.Status -eq 200 -and $set.Json.base_currency -eq "EUR")
+    $usdOk = WaitFor { $script:curUsd = (Rfm @{ purchase_event = $cur }).Json; $script:curUsd.revenue -eq 110 -and @($script:curUsd.unconverted_currencies).Count -eq 1 } 60
+    Check "USD converts at 0.9 and the currency-less amount stays 20 -> $($curUsd.revenue)" ($usdOk -and $curUsd.revenue -eq 110)
+    Check "the currency without a rate is reported: $($curUsd.unconverted_currencies -join ',')" (@($curUsd.unconverted_currencies) -contains "GBP")
+    $personCur = (S GET "/persons/$curUsd/rfm?purchase_event=$cur").Json
+    Check "person RFM is in the base currency -> $($personCur.monetary) $($personCur.base_currency)" ($personCur.monetary -eq 90 -and $personCur.base_currency -eq "EUR")
+    $null = SetCurrency "EUR" @(@{ currency = "USD"; rate = 0.9 }, @{ currency = "GBP"; rate = 1.2 })
+    $allOk = WaitFor { $script:curAll = (Rfm @{ purchase_event = $cur }).Json; $script:curAll.revenue -eq 170 -and @($script:curAll.unconverted_currencies).Count -eq 0 } 60
+    Check "adding the GBP rate turns 50 into 60 and clears the warning -> $($curAll.revenue)" $allOk
+    $bad = SetCurrency "EUR" @(@{ currency = "USD"; rate = 0 })
+    Check "a zero rate is rejected with the catalog code -> $($bad.Json.code)" ($bad.Status -eq 400 -and $bad.Json.code -eq "currency.invalid_rate")
+    $bad = SetCurrency "EUR" @(@{ currency = "EURO"; rate = 1 })
+    Check "a non-ISO code is rejected with the catalog code -> $($bad.Json.code)" ($bad.Status -eq 400 -and $bad.Json.code -eq "currency.invalid_currency")
+    $bad = SetCurrency "EUR" @(@{ currency = "USD"; rate = 1 }, @{ currency = " usd "; rate = 2 })
+    Check "a duplicate code is rejected with the catalog code -> $($bad.Json.code)" ($bad.Status -eq 400 -and $bad.Json.code -eq "currency.duplicate_currency")
+    if ($envValues.READ_API_KEY) {
+        $denied = Send $plain PUT "/project/currency" (Json @{ base_currency = "EUR"; rates = @() }) -headers @{ Authorization = "Bearer $($envValues.READ_API_KEY)" }
+        Check "a read key cannot change currency settings -> 403" ($denied.Status -eq 403)
+    }
+}
+finally {
+    $restored = SetCurrency $null @()
+    Check "currency settings are cleared for the next run" ($restored.Status -eq 200 -and $null -eq $restored.Json.base_currency -and @($restored.Json.rates).Count -eq 0)
+}
+
+Write-Host "`n8) Cleanup"
 $null = S DELETE "/cohorts/$($cohort.id)"
 foreach ($i in @($i1, $i2, $i3, $i4)) { if ($i.Json.id) { $null = S DELETE "/insights/$($i.Json.id)" } }
 

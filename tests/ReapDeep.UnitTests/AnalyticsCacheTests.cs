@@ -7,8 +7,9 @@ public class AnalyticsCacheTests
 {
     const string Body = "{\"series\":[{\"event\":\"$pageview\"}]}";
 
-    static string Key(long project = 1, string endpoint = "trends", string tz = "UTC", string body = Body, params CohortRef[] cohorts) =>
-        AnalyticsCacheKeys.Build(project, endpoint, tz, body, cohorts);
+    static string Key(long project = 1, string endpoint = "trends", string tz = "UTC", string body = Body, string? extra = null,
+        params CohortRef[] cohorts) =>
+        AnalyticsCacheKeys.Build(project, endpoint, tz, body, cohorts, extra);
 
     [Fact]
     public void Same_inputs_give_the_same_key() => Assert.Equal(Key(), Key());
@@ -26,6 +27,13 @@ public class AnalyticsCacheTests
     {
         Assert.NotEqual(Key(), Key(body: Body.Replace("$pageview", "signup")));
         Assert.NotEqual(Key(tz: "UTC"), Key(tz: "Europe/Istanbul"));
+    }
+
+    [Fact]
+    public void Currency_settings_change_the_key_only_when_present()
+    {
+        Assert.Equal(Key(), Key(extra: null));
+        Assert.NotEqual(Key(extra: "EUR|USD:0.9"), Key(extra: "EUR|USD:1.2"));
     }
 
     [Fact]

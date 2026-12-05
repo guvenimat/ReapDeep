@@ -17,7 +17,7 @@ public class AiTests
                 significant ? 0.01 : 0.4, null, significant ? 0.01 : 0.4, null, null, null, significant), null);
 
     static ExperimentResults Results(ExperimentSrm? srm, params ExperimentVariantResult[] variants) =>
-        new(1, "conversion", Fixed, "z", "control", DateTime.UtcNow.AddDays(-7), DateTime.UtcNow, [.. variants], 0, srm, "", [], [], 0);
+        new(1, "conversion", Fixed, "z", "control", DateTime.UtcNow.AddDays(-7), DateTime.UtcNow, [.. variants], 0, srm, "", [], [], 0, null);
 
     [Fact]
     public void A_sample_ratio_warning_overrides_everything()

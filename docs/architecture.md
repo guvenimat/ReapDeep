@@ -393,6 +393,8 @@ period as new, returning, resurrecting or dormant.
 | `rfm_segment` cohort condition, calculated by the existing cohort job | a separate segment store | segment membership gets filters, breakdowns, versioning and deletion for free |
 | Lifecycle "new" = not seen in the last N days (default 90, up to 365) | first event ever | "any event" over a full year is a scan of every event of the project; the look-back is shown in the UI |
 
+Project-managed exchange rates are passed into the RFM and experiment-revenue SQL as parameters instead of being stored in a StarRocks table. The list is small (at most 50 currencies), has no history, and must be fresh as soon as it is saved, so a query-time `CASE` expression avoids a Kafka topic, a routine load and another store to keep in sync. The base currency and rates live in PostgreSQL (`projects.base_currency`, `currency_rates`), and the Query API includes them in the result-cache key so a rate change is not served from an old entry.
+
 Both queries aggregate per `distinct_id` first and then merge persons with the `LEFT JOIN` on
 `person_distinct_ids`, so purchases made before signing in count for the signed-in person. Lifecycle
 uses `LAG`/`LEAD` over each person's distinct active periods; a period is "dormant" for people who were
