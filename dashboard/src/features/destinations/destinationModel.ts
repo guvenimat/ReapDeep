@@ -68,12 +68,12 @@ export function validateDestinationForm(input: {
   if (input.type === 'clickhouse') {
     if (!/^https?:\/\//i.test(input.clickhouseUrl ?? '')) errors.push('ClickHouse URL must be an http or https URL')
     if (!databasePattern.test(input.clickhouseDatabase ?? '')) errors.push('ClickHouse database is invalid')
-    if (!prefixPattern.test(input.clickhouseTablePrefix ?? '')) errors.push('Table prefix must match ^[a-z_][a-z0-9_]{0,40}$')
+    if (!prefixPattern.test(input.clickhouseTablePrefix ?? '')) errors.push('Table prefix must be lowercase letters, digits and underscores')
   }
   if (input.type === 'bigquery') {
     if (!projectPattern.test(input.bigqueryProjectId ?? '')) errors.push('BigQuery project id is invalid')
     if (!datasetPattern.test(input.bigqueryDataset ?? '')) errors.push('BigQuery dataset is invalid')
-    if (!prefixPattern.test(input.bigqueryTablePrefix ?? '')) errors.push('Table prefix must match ^[a-z_][a-z0-9_]{0,40}$')
+    if (!prefixPattern.test(input.bigqueryTablePrefix ?? '')) errors.push('Table prefix must be lowercase letters, digits and underscores')
     if (input.bigqueryEndpoint && !/^https?:\/\//i.test(input.bigqueryEndpoint)) errors.push('BigQuery endpoint must be an http or https URL')
   }
   return errors

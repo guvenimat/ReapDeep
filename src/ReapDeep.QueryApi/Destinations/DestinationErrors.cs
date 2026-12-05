@@ -15,13 +15,13 @@ public static class DestinationErrors
     public static readonly ApiError ExportNotBatch = new("destination.export_not_batch", "Only batch destinations export files");
     public static readonly ApiError ClickHouseUrlInvalid = new("destination.clickhouse_url_invalid", "url must be an absolute http or https URL");
     public static readonly ApiError ClickHouseDatabaseInvalid = new("destination.clickhouse_database_invalid", "database must be a valid ClickHouse identifier");
-    public static readonly ApiError ClickHouseTablePrefixInvalid = new("destination.clickhouse_table_prefix_invalid", "table_prefix must match ^[a-z_][a-z0-9_]{0,40}$");
+    public static readonly ApiError ClickHouseTablePrefixInvalid = new("destination.clickhouse_table_prefix_invalid", "table_prefix must be lowercase letters, digits and underscores, starting with a letter or underscore");
     public static readonly ApiError ClickHouseCredentialsRequired = new("destination.clickhouse_credentials_required", "ClickHouse destinations need a username and password");
     public static readonly ApiError ClickHousePrivateAddress = new("destination.clickhouse_private_address", "url resolves to a private or local address");
     public static readonly ApiError ClickHouseEndpointUnresolved = new("destination.clickhouse_endpoint_unresolved", "url host does not resolve");
     public static readonly ApiError BigQueryProjectInvalid = new("destination.bigquery_project_invalid", "project_id is not a valid BigQuery project id");
     public static readonly ApiError BigQueryDatasetInvalid = new("destination.bigquery_dataset_invalid", "dataset is not a valid BigQuery dataset id");
-    public static readonly ApiError BigQueryTablePrefixInvalid = new("destination.bigquery_table_prefix_invalid", "table_prefix must match ^[a-z_][a-z0-9_]{0,40}$");
+    public static readonly ApiError BigQueryTablePrefixInvalid = new("destination.bigquery_table_prefix_invalid", "table_prefix must be lowercase letters, digits and underscores, starting with a letter or underscore");
     public static readonly ApiError BigQueryServiceAccountRequired = new("destination.bigquery_service_account_required", "BigQuery destinations need service_account_json unless a custom endpoint is set");
     public static readonly ApiError BigQueryServiceAccountInvalid = new("destination.bigquery_service_account_invalid", "service_account_json is not a valid service account key");
     public static readonly ApiError BigQueryEndpointInvalid = new("destination.bigquery_endpoint_invalid", "endpoint must be an absolute http or https URL");

@@ -36,9 +36,9 @@ public sealed class BigQueryBatchExporter(
                 var job = await client.InsertLoadJobAsync(staging.TableId, temp, staging, ct);
                 await client.PollJobAsync(JobId(job), ct);
             }
-            await RunQueryAsync(client, DeleteEventsSql(config, target.TableId), DeleteEventsParameters(destination.ProjectId, day), ct);
+            await RunQueryAsync(client, BigQuerySqlStore.DeleteEvents(config, target.TableId), BigQuerySqlStore.DeleteEventsParameters(destination.ProjectId, day), ct);
             if (rows > 0)
-                await RunQueryAsync(client, InsertEventsSql(config, target.TableId, staging.TableId), [], ct);
+                await RunQueryAsync(client, BigQuerySqlStore.InsertEvents(config, target.TableId, staging.TableId), [], ct);
             return new BatchExportResult(rows, bytes, $"bigquery:{config.ProjectId}.{config.Dataset}.{target.TableId}");
         }
         finally
@@ -77,9 +77,9 @@ public sealed class BigQueryBatchExporter(
                 var job = await client.InsertLoadJobAsync(staging.TableId, temp, staging, ct);
                 await client.PollJobAsync(JobId(job), ct);
             }
-            await RunQueryAsync(client, DeletePersonsSql(config, target.TableId), [ProjectParameter(destination.ProjectId)], ct);
+            await RunQueryAsync(client, BigQuerySqlStore.DeletePersons(config, target.TableId), [BigQuerySqlStore.Project(destination.ProjectId)], ct);
             if (rows > 0)
-                await RunQueryAsync(client, InsertPersonsSql(config, target.TableId, staging.TableId), [], ct);
+                await RunQueryAsync(client, BigQuerySqlStore.InsertPersons(config, target.TableId, staging.TableId), [], ct);
         }
         finally
         {
@@ -101,27 +101,6 @@ public sealed class BigQueryBatchExporter(
 
     static string JobId(BigQueryJob job) =>
         job.JobReference?.JobId ?? throw new BigQueryException("BigQuery job reference is missing", transient: false);
-
-    static string DeleteEventsSql(BigQueryConfig config, string table) =>
-        $"DELETE FROM {BigQueryTables.TableRef(config.ProjectId, config.Dataset, table)} WHERE project_id = @p AND DATE(timestamp) = @d";
-
-    static string InsertEventsSql(BigQueryConfig config, string target, string staging) =>
-        $"INSERT INTO {BigQueryTables.TableRef(config.ProjectId, config.Dataset, target)} SELECT * FROM {BigQueryTables.TableRef(config.ProjectId, config.Dataset, staging)}";
-
-    static string DeletePersonsSql(BigQueryConfig config, string table) =>
-        $"DELETE FROM {BigQueryTables.TableRef(config.ProjectId, config.Dataset, table)} WHERE project_id = @p";
-
-    static string InsertPersonsSql(BigQueryConfig config, string target, string staging) =>
-        $"INSERT INTO {BigQueryTables.TableRef(config.ProjectId, config.Dataset, target)} SELECT * FROM {BigQueryTables.TableRef(config.ProjectId, config.Dataset, staging)}";
-
-    static List<BigQueryQueryParameter> DeleteEventsParameters(long projectId, DateOnly day) =>
-    [
-        ProjectParameter(projectId),
-        new("d", new BigQueryParameterType("DATE"), new BigQueryParameterValue(day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))),
-    ];
-
-    static BigQueryQueryParameter ProjectParameter(long projectId) =>
-        new("p", new BigQueryParameterType("INT64"), new BigQueryParameterValue(projectId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
 
     async IAsyncEnumerable<WarehousePersonRecord> ReadPersonsAsync(long projectId, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
