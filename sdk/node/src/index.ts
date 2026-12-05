@@ -1,0 +1,5 @@
+export { ReapDeep, ImportResult, ReapDeepError, batchBody, retryDelay, LIB } from './client.js'
+export type { ReapDeepOptions, ServerEvent } from './client.js'
+export { LocalFlag } from './flags.js'
+export type { FlagCondition, FlagDefinition, FlagDefinitions, FlagValue, FlagVariant } from './flags.js'
+export { VERSION } from './version.js'

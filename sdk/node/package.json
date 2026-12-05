@@ -1,0 +1,39 @@
+{
+  "name": "@reapdeep/node",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Server-side Node.js client for ReapDeep: event import with a server key and local feature flag evaluation.",
+  "license": "Apache-2.0",
+  "author": "Guven Imat",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/guvenimat/ReapDeep.git",
+    "directory": "sdk/node"
+  },
+  "homepage": "https://github.com/guvenimat/ReapDeep/tree/main/sdk/node#readme",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.5"
+  }
+}
