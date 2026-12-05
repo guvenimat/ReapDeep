@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ReapDeep.Analytics\ReapDeep.Analytics.csproj" />
+    <ProjectReference Include="..\ReapDeep.Destinations\ReapDeep.Destinations.csproj" />
     <ProjectReference Include="..\ReapDeep.Replay\ReapDeep.Replay.csproj" />
     <ProjectReference Include="..\ReapDeep.ServiceDefaults\ReapDeep.ServiceDefaults.csproj" />
   </ItemGroup>
