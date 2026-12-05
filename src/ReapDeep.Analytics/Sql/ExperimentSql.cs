@@ -28,11 +28,12 @@ public static class ExperimentSql
     {
         var rows = BaseRows(b, flagKey, variants, metric);
         var bucket = SqlFragments.Bucket(b, interval, range, timeZone, "x.first_ts");
+        var outcome = metric.Kind == MetricKinds.Revenue ? "SUM(COALESCE(o.value, 0))" : "SUM(IF(o.value > 0, 1, 0))";
         return b.Build(
             $"WITH base AS ({rows}), " +
             $"{Exposures}, " +
             $"outcomes AS ({Outcomes(b, metric)}) " +
-            $"SELECT IF(x.variants = 1, x.variant, NULL) AS variant, {bucket} AS bucket, COUNT(*) AS persons, SUM(COALESCE(o.value, 0)) AS outcome " +
+            $"SELECT IF(x.variants = 1, x.variant, NULL) AS variant, {bucket} AS bucket, COUNT(*) AS persons, {outcome} AS outcome " +
             "FROM exposures x LEFT JOIN outcomes o ON o.person = x.person WHERE x.variants = 1 GROUP BY 1, 2 ORDER BY 2, 1");
     }
 

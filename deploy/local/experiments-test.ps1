@@ -178,6 +178,10 @@ try {
     Write-Host ("  funnel control {0}/{1}, test {2}/{3}, p {4}" -f $c2.conversions, $c2.persons, $t2.conversions, $t2.persons, $t2.comparison.p_value)
     Check "funnel exp_cart -> exp_buy within 1 h after exposure: control 30, test 45 (slow, reversed and pre-exposure steps not counted)" ($c2.conversions -eq 30 -and $t2.conversions -eq 45 -and $c2.persons -eq 200)
     Check "funnel z = 1.9215378456610455, p = 0.054663935891675196, not significant" ((Near 1.9215378456610455 $t2.comparison.statistic) -and (Near 0.054663935891675196 $t2.comparison.p_value 1e-9) -and -not $t2.comparison.significant)
+    $series2 = @($r2.series)
+    $series2Control = @($series2 | Where-Object { $_.variant -eq "control" })[0]
+    $series2Test = @($series2 | Where-Object { $_.variant -eq "test" })[0]
+    Check "funnel result series ends at the overall conversion" ($series2.Count -eq 2 -and $series2Control -and $series2Test -and (Near ([math]::Round($c2.mean * 100, 4)) $series2Control.values[-1] 1e-9) -and (Near ([math]::Round($t2.mean * 100, 4)) $series2Test.values[-1] 1e-9))
     $r3 = (Fresh "/experiments/$($x3.id)/results").Json
     Check "conversion within 3600 s of exposure: control 40, test 55 (5 bought after 72 min)" ((Variant $r3 "control").conversions -eq 40 -and (Variant $r3 "test").conversions -eq 55)
 
@@ -186,6 +190,10 @@ try {
     $c4 = Variant $r4 "control"; $t4 = Variant $r4 "test"
     Write-Host ("  control mean {0} sd {1}, test mean {2} sd {3}, t {4}, p {5}, srm p {6}" -f $c4.mean, $c4.standard_deviation, $t4.mean, $t4.standard_deviation, $t4.comparison.statistic, $t4.comparison.p_value, $r4.srm.p_value)
     Check "control mean 4.0 over 300 persons (a 100 purchase before exposure not counted), test mean 8.5 over 200" ($c4.persons -eq 300 -and (Near 4 $c4.mean) -and $t4.persons -eq 200 -and (Near 8.5 $t4.mean) -and $t4.conversions -eq 50)
+    $series4 = @($r4.series)
+    $series4Control = @($series4 | Where-Object { $_.variant -eq "control" })[0]
+    $series4Test = @($series4 | Where-Object { $_.variant -eq "test" })[0]
+    Check "revenue result series ends at the overall mean" ($series4.Count -eq 2 -and $series4Control -and $series4Test -and (Near ([math]::Round($c4.mean, 4)) $series4Control.values[-1] 1e-9) -and (Near ([math]::Round($t4.mean, 4)) $series4Test.values[-1] 1e-9))
     Check "sample variances 64.21404682274247 and 233.91959798994975" ((Near ([math]::Sqrt(64.21404682274247)) $c4.standard_deviation) -and (Near ([math]::Sqrt(233.91959798994975)) $t4.standard_deviation))
     Check "Welch t = 3.825605684996192, df = 272.4298074252528, p = 0.00016180042242849225" ($r4.test -eq "welch_t" -and (Near 3.825605684996192 $t4.comparison.statistic) -and (Near 272.4298074252528 $t4.comparison.degrees_of_freedom 1e-6) -and (Near 0.00016180042242849225 $t4.comparison.p_value 1e-10))
     Check "95% CI of the difference [2.184237, 6.815763], lift +112.5% [40.57%, 184.43%]" ((Near 2.1842373262785215 $t4.comparison.difference_low) -and (Near 6.815762673721478 $t4.comparison.difference_high) -and (Near 1.125 $t4.comparison.relative_lift) -and (Near 0.40565381620345 $t4.comparison.relative_low) -and (Near 1.84434618379655 $t4.comparison.relative_high))

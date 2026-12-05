@@ -350,10 +350,10 @@ public class ExperimentSqlTests
     }
 
     [Fact]
-    public void Series_buckets_the_first_exposure_and_groups_by_variant()
+    public void Series_buckets_the_first_exposure_and_counts_funnel_conversions()
     {
         var range = TimeRange.Between(From, To, TimeZoneInfo.Utc);
-        var q = ExperimentSql.Series(new SqlBuilder(Project, From, To), "new-checkout", ["control", "test"], Metric("conversion"), "day", range, "UTC");
+        var q = ExperimentSql.Series(new SqlBuilder(Project, From, To), "new-checkout", ["control", "test"], Metric("funnel"), "day", range, "UTC");
 
         Assert.Contains("e.project_id = @p0", q.Sql);
         Assert.Contains("e.timestamp >= @p1", q.Sql);
@@ -361,12 +361,12 @@ public class ExperimentSqlTests
         Assert.Contains("LEFT JOIN analytics.person_distinct_ids pdi", q.Sql);
         Assert.DoesNotContain("INNER JOIN", q.Sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("date_trunc('day', seconds_add(x.first_ts, 0)) AS bucket", q.Sql);
-        Assert.Contains("SUM(COALESCE(o.value, 0)) AS outcome", q.Sql);
+        Assert.Contains("SUM(IF(o.value > 0, 1, 0)) AS outcome", q.Sql);
         Assert.Contains("WHERE x.variants = 1 GROUP BY 1, 2 ORDER BY 2, 1", q.Sql);
     }
 
     [Fact]
-    public void Series_uses_week_buckets_when_the_range_is_wide()
+    public void Series_uses_week_buckets_and_sums_revenue_values()
     {
         var from = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var to = new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -375,6 +375,7 @@ public class ExperimentSqlTests
 
         Assert.Contains("date_trunc('week', seconds_add(x.first_ts, 0)) AS bucket", q.Sql);
         Assert.Contains("SUM(m.amount) AS value", q.Sql);
+        Assert.Contains("SUM(COALESCE(o.value, 0)) AS outcome", q.Sql);
     }
 
     [Theory]

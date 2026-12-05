@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeMetric } from '../features/experiments/Experiments'
+import { chartableSeries, describeMetric } from '../features/experiments/Experiments'
 
 describe('experiment metric descriptions', () => {
   it('shows the filters of a conversion metric', () => {
@@ -18,5 +18,28 @@ describe('experiment metric descriptions', () => {
 
   it('keeps the metric text when there are no filters', () => {
     expect(describeMetric({ kind: 'revenue', event: 'purchase', property: 'amount' })).toBe('Sum of amount on purchase per person')
+  })
+})
+
+describe('experiment chart series', () => {
+  it('trims leading all-null buckets and carries the last drawn value', () => {
+    const buckets = ['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04']
+    const chart = chartableSeries(buckets, [
+      { variant: 'control', buckets, persons: [0, 0, 10, 20], values: [null, null, 20, 25] },
+      { variant: 'test', buckets, persons: [0, 5, 5, 10], values: [null, 10, null, 15] },
+    ])
+
+    expect(chart.buckets).toEqual(['2026-11-02', '2026-11-03', '2026-11-04'])
+    expect(chart.series.map((s) => s.values)).toEqual([[0, 20, 25], [10, 10, 15]])
+  })
+
+  it('draws nothing when every bucket is null', () => {
+    const buckets = ['2026-11-01', '2026-11-02']
+    const chart = chartableSeries(buckets, [
+      { variant: 'control', buckets, persons: [0, 0], values: [null, null] },
+    ])
+
+    expect(chart.buckets).toEqual([])
+    expect(chart.series).toEqual([])
   })
 })

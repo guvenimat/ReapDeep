@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { api, errorMessage } from '../../api/client'
-import type { Experiment, ExperimentComparison, ExperimentInput, ExperimentMetric, ExperimentResults, ExperimentStatus, ExperimentVariantResult, Filter, MetricKind, SampleSize } from '../../api/types'
+import type { Experiment, ExperimentComparison, ExperimentInput, ExperimentMetric, ExperimentResults, ExperimentSeries, ExperimentStatus, ExperimentVariantResult, Filter, MetricKind, SampleSize } from '../../api/types'
 import { Legend } from '../../components/charts/common'
 import { TimeChart, type ChartSeries } from '../../components/charts/TimeChart'
 import { FilterEditor, SuggestInput } from '../../components/editors'
@@ -278,19 +278,35 @@ function ExperimentResultsCard({ experiment, version }: { experiment: Experiment
   )
 }
 
+export function chartableSeries(buckets: string[], input: ExperimentSeries[]): { buckets: string[]; series: ChartSeries[] } {
+  const first = buckets.findIndex((_, i) => input.some((s) => s.values[i] != null))
+  if (first < 0) return { buckets: [], series: [] }
+  const trimmed = buckets.slice(first)
+  return {
+    buckets: trimmed,
+    series: input.map((s, i) => {
+      let previous: number | null = null
+      const values = trimmed.map((_, j) => {
+        const value = s.values[first + j] ?? previous ?? 0
+        previous = value
+        return value
+      })
+      return { key: s.variant, label: s.variant, colorIndex: i, values }
+    }),
+  }
+}
+
 function ExperimentChart({ results, metric }: { results: ExperimentResults; metric: ExperimentMetric }) {
-  const buckets = results.series[0]?.buckets ?? []
-  const annotations = useAnnotations(buckets, results.interval)
-  const series: ChartSeries[] = results.series.map((s, i) => ({
-    key: s.variant, label: s.variant, colorIndex: i, values: s.values.map((v) => v ?? 0),
-  }))
+  const chart = chartableSeries(results.series[0]?.buckets ?? [], results.series)
+  const annotations = useAnnotations(chart.buckets, results.interval)
   const title = metric.kind === 'revenue' ? 'Cumulative revenue per person by exposure date'
     : metric.kind === 'funnel' ? 'Cumulative funnel conversion by exposure date'
       : 'Cumulative conversion rate by exposure date'
+  if (chart.buckets.length === 0) return null
   return (
     <Card testId="experiment-chart" title={title} meta={describeMetric(metric)}>
-      <Legend items={series.map((s) => ({ label: s.label, colorIndex: s.colorIndex }))} />
-      <TimeChart buckets={buckets} interval={results.interval} series={series} mode="line" notes={annotations.notes} />
+      <Legend items={chart.series.map((s) => ({ label: s.label, colorIndex: s.colorIndex }))} />
+      <TimeChart buckets={chart.buckets} interval={results.interval} series={chart.series} mode="line" notes={annotations.notes} />
       <AnnotationNotes notes={annotations.notes} from={annotations.from} to={annotations.to} onChange={annotations.reload} />
     </Card>
   )
