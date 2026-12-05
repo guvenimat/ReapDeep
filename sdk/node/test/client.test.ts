@@ -250,6 +250,34 @@ describe('client', () => {
     expect(calls.reduce((total, call) => total + bodyOf(call).batch.length, 0)).toBe(3)
   })
 
+  it('keeps the periodic flush alive after a size-triggered flush', async () => {
+    vi.useFakeTimers()
+    const instance = new ReapDeep({
+      serverKey: 'sk_test',
+      ingestionUrl: 'http://ingest',
+      recommenderUrl: 'http://reco',
+      flushInterval: 1000,
+      batchSize: 2,
+    }, true)
+    ;(instance as unknown as { sleep: (milliseconds: number) => Promise<void> }).sleep = async () => {}
+    try {
+      instance.capture('first', 'u1')
+      instance.capture('second', 'u2')
+      await instance.flush()
+      for (let index = 0; index < 5; index++) await Promise.resolve()
+      expect(calls).toHaveLength(1)
+
+      instance.capture('third', 'u3')
+      await vi.advanceTimersByTimeAsync(1000)
+
+      expect(calls).toHaveLength(2)
+      expect(bodyOf(calls[1]!).batch).toHaveLength(1)
+      expect(bodyOf(calls[1]!).batch[0]!.event).toBe('third')
+    } finally {
+      await instance.shutdown()
+    }
+  })
+
   it('evaluates flags locally and sends each exposure once', async () => {
     responses = [() => json(200, DEFINITIONS)]
     const instance = client()

@@ -238,7 +238,7 @@ export class ReapDeep {
         clearTimeout(this.timer)
         this.timer = undefined
       }
-      void this.flush().catch((error) => this.report(error))
+      void this.flush().catch((error) => this.report(error)).finally(() => this.scheduleFlush())
     }
   }
 
