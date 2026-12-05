@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using ReapDeep.Analytics.Groups;
 using ReapDeep.Ingestion.Capture;
 
 namespace ReapDeep.Ingestion.Definitions;
@@ -9,6 +10,7 @@ public enum DefinitionScope : byte
     Event,
     EventProperty,
     PersonProperty,
+    GroupType,
 }
 
 public readonly record struct DefinitionKey(long ProjectId, DefinitionScope Scope, string Name);
@@ -29,6 +31,7 @@ public sealed class DefinitionTracker(ILogger<DefinitionTracker> log)
     readonly ConcurrentDictionary<DefinitionKey, long> _reported = new();
     readonly ConcurrentDictionary<(long, DefinitionScope), Counter> _counts = new();
     readonly ConcurrentQueue<Definition> _pending = new();
+    readonly ConcurrentQueue<GroupSighting> _pendingGroups = new();
 
     public void Observe(long projectId, string eventName, Dictionary<string, JsonElement>? properties)
     {
@@ -42,12 +45,41 @@ public sealed class DefinitionTracker(ILogger<DefinitionTracker> log)
                 foreach (var p in value.EnumerateObject())
                     Touch(new DefinitionKey(projectId, DefinitionScope.PersonProperty, p.Name), p.Value, now);
         }
+
+        if (properties.TryGetValue(GroupRules.Property, out var groups) && groups.ValueKind == JsonValueKind.Object)
+            foreach (var group in groups.EnumerateObject())
+            {
+                if (!GroupRules.IsValidType(group.Name) || group.Value.ValueKind != JsonValueKind.String) continue;
+                var key = group.Value.GetString();
+                if (!GroupRules.IsValidKey(key)) continue;
+                Touch(new DefinitionKey(projectId, DefinitionScope.GroupType, group.Name), default, now);
+                _pendingGroups.Enqueue(new GroupSighting(projectId, group.Name, key!));
+            }
+
+        if (eventName == GroupRules.IdentifyEvent &&
+            properties.TryGetValue("$group_type", out var groupTypeElement) &&
+            properties.TryGetValue("$group_key", out var groupKeyElement) &&
+            groupTypeElement.ValueKind == JsonValueKind.String && groupKeyElement.ValueKind == JsonValueKind.String &&
+            GroupRules.IsValidType(groupTypeElement.GetString()) && GroupRules.IsValidKey(groupKeyElement.GetString()))
+            _pendingGroups.Enqueue(new GroupSighting(projectId, groupTypeElement.GetString()!, groupKeyElement.GetString()!));
+
+        if (eventName == GroupRules.IdentifyEvent &&
+            properties.TryGetValue("$group_type", out var groupType) &&
+            groupType.ValueKind == JsonValueKind.String && GroupRules.IsValidType(groupType.GetString()))
+            Touch(new DefinitionKey(projectId, DefinitionScope.GroupType, groupType.GetString()!), default, now);
     }
 
     public List<Definition> Drain(int max)
     {
-        var batch = new Dictionary<DefinitionKey, Definition>();
+        var batch = new Dictionary<DefinitionKey, Definition>(max);
         while (batch.Count < max && _pending.TryDequeue(out var d)) batch[d.Key] = d;
+        return batch.Values.ToList();
+    }
+
+    public List<GroupSighting> DrainGroups(int max)
+    {
+        var batch = new Dictionary<(long ProjectId, string GroupType, string GroupKey), GroupSighting>(max);
+        while (batch.Count < max && _pendingGroups.TryDequeue(out var d)) batch[(d.ProjectId, d.GroupType, d.GroupKey)] = d;
         return batch.Values.ToList();
     }
 

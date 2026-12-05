@@ -61,7 +61,7 @@ public static class CaptureEndpoint
                 }
                 country = lookedUpCountry;
             }
-            valid.Add(new Accepted(EnrichCountry(e, country), ts, ClientEventId(e.EventId), ip));
+            valid.Add(new Accepted(GroupProperties.Normalize(EnrichCountry(e, country)), ts, ClientEventId(e.EventId), ip));
         }
         return (await IngestAsync(ctx, project, valid, batch.Count, now, ua, definitions, producer, dedup, quota, loggers)).Result;
     }
@@ -89,7 +89,7 @@ public static class CaptureEndpoint
             var (address, storedIp) = TakeIp(e.Properties, project.AnonymizeIp);
             var country = CountryCodes.FromProperties(e.Properties) ??
                           (address is null ? null : CountryCodes.Normalize(geo.Country(address)));
-            valid.Add(new Accepted(EnrichCountry(e, country), ts, ClientEventId(e.EventId), storedIp));
+            valid.Add(new Accepted(GroupProperties.Normalize(EnrichCountry(e, country)), ts, ClientEventId(e.EventId), storedIp));
         }
         if (idempotencyKey is null) return (await IngestAsync(ctx, project, valid, batch.Count, now, default, definitions, producer, dedup, quota, loggers)).Result;
 

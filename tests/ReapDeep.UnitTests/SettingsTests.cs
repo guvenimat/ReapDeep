@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
+using ReapDeep.Ingestion.Definitions;
 using ReapDeep.Ingestion.Geo;
 using ReapDeep.Ingestion.Infrastructure;
 using ReapDeep.PersonWorker.Cohorts;
@@ -60,6 +61,7 @@ public class SettingsTests
     public void Every_service_starts_with_the_values_in_its_appsettings()
     {
         Valid(Ingestion, IngestionOptions.Section, new IngestionOptionsValidator());
+        Valid(Ingestion, GroupsOptions.Section, new GroupsOptionsValidator());
         Valid(Ingestion, GeoIpOptions.Section, new GeoIpOptionsValidator());
         Valid(Ingestion, IngestionRedisOptions.Section, new IngestionRedisOptionsValidator());
         Valid(Worker, CohortOptions.Section, new CohortOptionsValidator());
