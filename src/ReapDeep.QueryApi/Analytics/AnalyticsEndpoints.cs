@@ -22,6 +22,7 @@ public static class AnalyticsEndpoints
         api.MapPost("/query/funnels/correlation", FunnelCorrelation);
         api.MapPost("/query/funnels/correlation/property", FunnelPropertyCorrelation);
         api.MapPost("/query/web", Web);
+        api.MapPost("/query/heatmap", Heatmap);
         api.MapGet("/events", Events);
     }
 
@@ -106,6 +107,15 @@ public static class AnalyticsEndpoints
         : ApiResults.Ok(await cache.GetOrRunAsync(http, project, "web", req, AppJsonContext.Default.WebAnalyticsRequest, req.Filters, null,
             AppJsonContext.Default.WebAnalyticsResponse, () => web.RunAsync(project, req, ct), (r, ms) => r with { TookMs = ms }, ct),
             AppJsonContext.Default.WebAnalyticsResponse);
+
+    static async Task<IResult> Heatmap(HeatmapRequest req, ProjectContext project, HeatmapService heatmaps, AnalyticsCache cache, HttpContext http,
+        CancellationToken ct)
+    {
+        HeatmapRules.EnsureEventFilters(req.Filters);
+        return ApiResults.Ok(await cache.GetOrRunAsync(http, project, "heatmap", req, AppJsonContext.Default.HeatmapRequest, null, null,
+            AppJsonContext.Default.HeatmapResponse, () => heatmaps.RunAsync(project, req, ct), (r, ms) => r with { TookMs = ms }, ct),
+            AppJsonContext.Default.HeatmapResponse);
+    }
 
     static async Task<IResult> Events(ProjectContext project, EventService events,
         [FromQuery(Name = "event")] string? eventName, [FromQuery(Name = "distinct_id")] string? distinctId,
