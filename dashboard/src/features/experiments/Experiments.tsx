@@ -282,11 +282,11 @@ function ExperimentResultsCard({ experiment, version }: { experiment: Experiment
               <StatTile label="Goal" value={revenue ? 'Revenue' : experiment.metric.kind === 'funnel' ? 'Funnel' : 'Conversion'} hint={describeMetric(experiment.metric)} />
             </div>
             {r.series.length > 0 && <ExperimentChart results={r} metric={experiment.metric} />}
-            <ResultsTable variants={r.variants} revenue={revenue} analysis={r.analysis} />
+            <ResultsTable variants={r.variants} revenue={revenue} analysis={r.analysis} currency={r.base_currency} />
             {r.secondary.map((s, i) => (
               <div className="editor-block" key={i} data-testid="secondary-result">
                 <div className="editor-title">Secondary: {describeMetric(s.metric)}</div>
-                {s.error ? <p className="form-message error">{s.error}</p> : <ResultsTable variants={s.variants} revenue={s.metric.kind === 'revenue'} analysis={s.analysis} />}
+                {s.error ? <p className="form-message error">{s.error}</p> : <ResultsTable variants={s.variants} revenue={s.metric.kind === 'revenue'} analysis={s.analysis} currency={r.base_currency} />}
               </div>
             ))}
             <ExplainCard title="AI interpretation" feature="experiment_explain" load={() => api.explainExperiment(experiment.id)}
@@ -332,11 +332,12 @@ function ExperimentChart({ results, metric }: { results: ExperimentResults; metr
   )
 }
 
-function ResultsTable({ variants, revenue, analysis }: { variants: ExperimentVariantResult[]; revenue: boolean; analysis: ExperimentAnalysis }) {
+function ResultsTable({ variants, revenue, analysis, currency }: { variants: ExperimentVariantResult[]; revenue: boolean; analysis: ExperimentAnalysis; currency?: string | null }) {
   const values = variants.flatMap((v) => (v.comparison ? [v.comparison.relative_low, v.comparison.relative_high, v.comparison.relative_lift] : []))
     .filter((n): n is number => n !== null)
   const extent = Math.max(0.05, ...values.map(Math.abs))
-  const value = (v: ExperimentVariantResult) => (revenue ? money.format(v.mean) : rate(v.mean))
+  const amount = (n: number) => `${money.format(n)}${currency ? ` ${currency}` : ''}`
+  const value = (v: ExperimentVariantResult) => (revenue ? amount(v.mean) : rate(v.mean))
   const diff = (n: number) => (revenue ? signed(n, 2) : `${signed(n * 100)} pp`)
   const interval = analysis.mode === 'sequential' ? 'confidence sequence' : '95% CI'
 
@@ -357,7 +358,7 @@ function ResultsTable({ variants, revenue, analysis }: { variants: ExperimentVar
               <td><code className="chip">{v.key}</code>{v.is_control && <span className="cell-sub">control · {v.percentage}%</span>}{!v.is_control && <span className="cell-sub">{v.percentage}%</span>}</td>
               <td className="num">{num(v.persons)}</td>
               <td className="num">{num(v.conversions)}</td>
-              <td className="num strong">{value(v)}{revenue && v.standard_deviation !== null && <span className="cell-sub">sd {money.format(v.standard_deviation)}</span>}</td>
+              <td className="num strong">{value(v)}{revenue && v.standard_deviation !== null && <span className="cell-sub">sd {amount(v.standard_deviation)}</span>}</td>
               <td className="num">{v.comparison ? <>{diff(v.comparison.difference)}<CiText c={v.comparison} format={diff} /></> : <span className="muted">—</span>}</td>
               <td>{v.comparison ? <LiftBar c={v.comparison} extent={extent} /> : <span className="muted">{v.is_control ? 'baseline' : 'not enough data'}</span>}</td>
               <td className="num">{v.comparison?.probability_to_beat_control == null ? <span className="muted">—</span> : rate(v.comparison.probability_to_beat_control)}</td>
