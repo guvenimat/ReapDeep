@@ -19,20 +19,22 @@ public sealed record ExperimentResultsKey(long Id, string FlagKey, List<FlagVari
 
 public sealed record ExperimentComparison(
     double Difference, double? DifferenceLow, double? DifferenceHigh, double? RelativeLift, double? RelativeLow, double? RelativeHigh,
-    double? Statistic, double? PValue, double? DegreesOfFreedom, bool Significant);
+    double? Statistic, double? PValue, double? DegreesOfFreedom, double? AdjustedPValue, double? ProbabilityToBeatControl,
+    double? CredibleLow, double? CredibleHigh, bool Significant);
 
 public sealed record ExperimentVariantResult(
-    string Key, int Percentage, bool IsControl, long Persons, long Conversions, double Mean, double? StandardDeviation, ExperimentComparison? Comparison);
+    string Key, int Percentage, bool IsControl, long Persons, long Conversions, double Mean, double? StandardDeviation,
+    ExperimentComparison? Comparison, double? ProbabilityToBeBest);
 
 public sealed record ExperimentSrm(double ChiSquare, double PValue, bool Warning, double Threshold);
 
-public sealed record ExperimentMetricResults(string MetricKind, ExperimentMetric Metric, string Test, List<ExperimentVariantResult> Variants,
-    long ExcludedPersons, ExperimentSrm? Srm, string? Error = null);
+public sealed record ExperimentMetricResults(string MetricKind, ExperimentMetric Metric, ExperimentAnalysis Analysis, string Test,
+    List<ExperimentVariantResult> Variants, long ExcludedPersons, ExperimentSrm? Srm, string? Error = null);
 
 public sealed record ExperimentSeries(string Variant, List<string> Buckets, List<double?> Values, List<long> Persons);
 
 public sealed record ExperimentResults(
-    long ExperimentId, string MetricKind, string Test, string ControlVariant, DateTime DateFrom, DateTime DateTo,
+    long ExperimentId, string MetricKind, ExperimentAnalysis Analysis, string Test, string ControlVariant, DateTime DateFrom, DateTime DateTo,
     List<ExperimentVariantResult> Variants, long ExcludedPersons, ExperimentSrm? Srm, string Interval, List<ExperimentSeries> Series,
     List<ExperimentMetricResults> Secondary, double TookMs);
 

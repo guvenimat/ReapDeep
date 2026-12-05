@@ -26,14 +26,14 @@ public sealed class ExperimentService(StarRocksClient starRocks, ILogger<Experim
         using var gate = StarRocksClient.RequestGate();
         var primary = MeasureAsync(project, x, x.Metric, from, to, gate, ct);
         var series = SeriesAsync(project, x, from, to, interval, gate, ct);
-        var secondary = x.SecondaryMetrics.Select(m => SecondaryAsync(m, () => MeasureAsync(project, x, m, from, to, gate, ct), log, ct)).ToList();
+        var secondary = x.SecondaryMetrics.Select(m => SecondaryAsync(m, x.Analysis, () => MeasureAsync(project, x, m, from, to, gate, ct), log, ct)).ToList();
         var primaryResult = await primary;
         var secondaryResults = await Task.WhenAll(secondary);
         return primaryResult with
         {
             Interval = interval,
             Series = await series,
-            Secondary = secondaryResults.ToList(),
+            Secondary = AdjustAcrossMetrics(secondaryResults.ToList(), x.Analysis.Correction ?? ExperimentCorrections.None),
             TookMs = sw.Elapsed.TotalMilliseconds,
         };
     }
@@ -76,18 +76,18 @@ public sealed class ExperimentService(StarRocksClient starRocks, ILogger<Experim
         }).ToList();
     }
 
-    public static async Task<ExperimentMetricResults> SecondaryAsync(ExperimentMetric metric, Func<Task<ExperimentResults>> measure, ILogger log,
-        CancellationToken ct)
+    public static async Task<ExperimentMetricResults> SecondaryAsync(ExperimentMetric metric, ExperimentAnalysis analysis, Func<Task<ExperimentResults>> measure,
+        ILogger log, CancellationToken ct)
     {
         try
         {
             var r = await measure();
-            return new ExperimentMetricResults(r.MetricKind, metric, r.Test, r.Variants, r.ExcludedPersons, r.Srm);
+            return new ExperimentMetricResults(r.MetricKind, metric, r.Analysis, r.Test, r.Variants, r.ExcludedPersons, r.Srm);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             log.LogWarning(ex, "Secondary experiment metric {Kind} failed", metric.Kind);
-            return new ExperimentMetricResults(metric.Kind ?? MetricKinds.Conversion, metric, "", [], 0, null,
+            return new ExperimentMetricResults(metric.Kind ?? MetricKinds.Conversion, metric, analysis, "", [], 0, null,
                 "This metric could not be calculated. Try again later.");
         }
     }
@@ -110,26 +110,43 @@ public sealed class ExperimentService(StarRocksClient starRocks, ILogger<Experim
         var byKey = rows.Where(r => r.Variant is not null).ToDictionary(r => r.Variant!, StringComparer.Ordinal);
         var excluded = rows.Where(r => r.Variant is null).Sum(r => r.Persons);
         var revenue = x.Metric.Kind == MetricKinds.Revenue;
+        var analysis = x.Analysis;
         var empty = new VariantRow(null, 0, 0, 0, null);
         var control = byKey.GetValueOrDefault(x.ControlVariant) ?? empty;
+        var controlValue = revenue ? control.Mean : control.Persons == 0 ? 0 : (double)control.Converted / control.Persons;
+        var controlNormal = revenue ? ExperimentBayes.Normal(control.Persons, control.Mean, control.Variance) : null;
+        var variantRows = x.Variants.Select(v => byKey.GetValueOrDefault(v.Key) ?? empty).ToList();
+        var comparisons = variantRows.Select((row, i) => x.Variants[i].Key == x.ControlVariant
+            ? null
+            : Compare(analysis, revenue, control, row, controlValue, controlNormal)).ToList();
+        double?[] best = revenue
+            ? ExperimentBayes.NormalProbabilityToBeBest(variantRows.Select(row => ExperimentBayes.Normal(row.Persons, row.Mean, row.Variance)).ToList())
+            : ExperimentBayes.ProbabilityToBeBest(variantRows.Select(row =>
+            {
+                var posterior = ExperimentBayes.Beta(row.Converted, row.Persons);
+                return (posterior.A, posterior.B);
+            }).ToList()).Select(v => (double?)v).ToArray();
 
-        var variants = x.Variants.Select(v =>
+        var variants = x.Variants.Select((v, i) =>
         {
-            var row = byKey.GetValueOrDefault(v.Key) ?? empty;
+            var row = variantRows[i];
             var isControl = v.Key == x.ControlVariant;
             var mean = revenue ? row.Mean : row.Persons == 0 ? 0 : (double)row.Converted / row.Persons;
             double? sd = revenue && row.Variance is { } var ? Math.Sqrt(Math.Max(0, var)) : null;
-            return new ExperimentVariantResult(v.Key, v.Percentage, isControl, row.Persons, row.Converted, mean, sd,
-                isControl ? null : Compare(revenue, control, row));
+            return new ExperimentVariantResult(v.Key, v.Percentage, isControl, row.Persons, row.Converted, mean, sd, comparisons[i], best[i]);
         }).ToList();
+        variants = AdjustVariants(variants, analysis.Correction ?? ExperimentCorrections.None);
 
         var srm = ExperimentStats.SampleRatioMismatch(x.Variants.Select(v => ((byKey.GetValueOrDefault(v.Key) ?? empty).Persons, v.Percentage)).ToList());
-        return new ExperimentResults(x.Id, x.Metric.Kind ?? MetricKinds.Conversion, revenue ? "welch_t" : "two_proportion_z", x.ControlVariant,
+        var test = revenue ? "welch_t" : "two_proportion_z";
+        if (analysis.Mode == ExperimentModes.Sequential) test += "_sequential";
+        return new ExperimentResults(x.Id, x.Metric.Kind ?? MetricKinds.Conversion, analysis, test, x.ControlVariant,
             from, to, variants, excluded, srm is null ? null : new ExperimentSrm(srm.ChiSquare, srm.PValue, srm.Mismatch, ExperimentStats.SrmAlpha),
             "", [], [], 0);
     }
 
-    static ExperimentComparison? Compare(bool revenue, VariantRow control, VariantRow row)
+    static ExperimentComparison? Compare(ExperimentAnalysis analysis, bool revenue, VariantRow control, VariantRow row, double controlValue,
+        ExperimentBayes.NormalPosterior? controlNormal)
     {
         Comparison? c;
         if (revenue)
@@ -138,7 +155,105 @@ public sealed class ExperimentService(StarRocksClient starRocks, ILogger<Experim
                 : null;
         else
             c = control.Persons > 0 && row.Persons > 0 ? ExperimentStats.TwoProportion(control.Persons, control.Converted, row.Persons, row.Converted) : null;
-        return c is null ? null : new ExperimentComparison(c.Difference, c.DifferenceLow, c.DifferenceHigh, c.RelativeLift, c.RelativeLow, c.RelativeHigh,
-            c.Statistic, c.PValue, c.DegreesOfFreedom, c.Significant);
+        if (c is null) return null;
+
+        var p = c.PValue;
+        var differenceLow = c.DifferenceLow;
+        var differenceHigh = c.DifferenceHigh;
+        var relativeLow = c.RelativeLow;
+        var relativeHigh = c.RelativeHigh;
+        if (analysis.Mode == ExperimentModes.Sequential)
+        {
+            var sequential = ExperimentStats.Sequential(c.Difference, c.StandardError, controlValue, analysis.MinimumEffect ?? ExperimentRules.DefaultMinimumEffect, !revenue);
+            p = sequential.PValue;
+            if (sequential.Radius is { } radius && c.StandardError is { } se && se > 0)
+            {
+                differenceLow = c.Difference - radius;
+                differenceHigh = c.Difference + radius;
+                if (c.RelativeLift is { } lift && c.RelativeLow is { } low && c.RelativeHigh is { } high)
+                {
+                    var factor = radius / (Distributions.Z975 * se);
+                    relativeLow = lift - (lift - low) * factor;
+                    relativeHigh = lift + (high - lift) * factor;
+                }
+                else
+                {
+                    relativeLow = null;
+                    relativeHigh = null;
+                }
+            }
+            else
+            {
+                differenceLow = null;
+                differenceHigh = null;
+                relativeLow = null;
+                relativeHigh = null;
+            }
+        }
+
+        double? probabilityToBeat = null;
+        double? credibleLow = null;
+        double? credibleHigh = null;
+        if (revenue)
+        {
+            var variantNormal = ExperimentBayes.Normal(row.Persons, row.Mean, row.Variance);
+            if (controlNormal is { } cn && variantNormal is { } vn)
+            {
+                probabilityToBeat = ExperimentBayes.NormalProbabilityToBeat(cn, vn);
+                if (ExperimentBayes.NormalCredibleDifference(cn, vn) is { } interval)
+                {
+                    credibleLow = interval.Low;
+                    credibleHigh = interval.High;
+                }
+            }
+        }
+        else
+        {
+            var controlBeta = ExperimentBayes.Beta(control.Converted, control.Persons);
+            var variantBeta = ExperimentBayes.Beta(row.Converted, row.Persons);
+            probabilityToBeat = ExperimentBayes.ProbabilityToBeat(controlBeta.A, controlBeta.B, variantBeta.A, variantBeta.B);
+            var interval = ExperimentBayes.CredibleDifference(controlBeta.A, controlBeta.B, variantBeta.A, variantBeta.B);
+            credibleLow = interval.Low;
+            credibleHigh = interval.High;
+        }
+
+        return new ExperimentComparison(c.Difference, differenceLow, differenceHigh, c.RelativeLift, relativeLow, relativeHigh,
+            c.Statistic, p, c.DegreesOfFreedom, p, probabilityToBeat, credibleLow, credibleHigh, p is { } pv && pv < ExperimentStats.Alpha);
+    }
+
+    static List<ExperimentVariantResult> AdjustVariants(List<ExperimentVariantResult> variants, string correction)
+    {
+        var adjusted = ExperimentStats.Adjust(variants.Select(v => v.Comparison?.PValue).ToList(), correction);
+        return variants.Select((v, i) => v.Comparison is null ? v : v with
+        {
+            Comparison = v.Comparison with
+            {
+                AdjustedPValue = adjusted[i],
+                Significant = (adjusted[i] ?? v.Comparison.PValue) is { } p && p < ExperimentStats.Alpha,
+            },
+        }).ToList();
+    }
+
+    static List<ExperimentMetricResults> AdjustAcrossMetrics(List<ExperimentMetricResults> results, string correction)
+    {
+        if (correction == ExperimentCorrections.None) return results;
+        var pValues = results.SelectMany(r => r.Variants.Select(v => v.Comparison?.PValue)).ToList();
+        var adjusted = ExperimentStats.Adjust(pValues, correction);
+        var index = 0;
+        return results.Select(r => r with
+        {
+            Variants = r.Variants.Select(v =>
+            {
+                var value = adjusted[index++];
+                return v.Comparison is null ? v : v with
+                {
+                    Comparison = v.Comparison with
+                    {
+                        AdjustedPValue = value,
+                        Significant = (value ?? v.Comparison.PValue) is { } p && p < ExperimentStats.Alpha,
+                    },
+                };
+            }).ToList(),
+        }).ToList();
     }
 }

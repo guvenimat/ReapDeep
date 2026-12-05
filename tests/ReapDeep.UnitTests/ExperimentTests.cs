@@ -507,7 +507,7 @@ public class ExperimentResultTests
     public async Task Secondary_metric_failure_is_reported_on_that_metric_only()
     {
         var metric = new ExperimentMetric("conversion", "purchase");
-        var r = await ExperimentService.SecondaryAsync(metric, () => throw new InvalidOperationException("boom"), NullLogger.Instance, CancellationToken.None);
+        var r = await ExperimentService.SecondaryAsync(metric, new ExperimentAnalysis(ExperimentModes.Fixed, ExperimentCorrections.None, ExperimentRules.DefaultMinimumEffect), () => throw new InvalidOperationException("boom"), NullLogger.Instance, CancellationToken.None);
         Assert.NotNull(r.Error);
         Assert.Empty(r.Variants);
         Assert.Same(metric, r.Metric);
@@ -518,7 +518,7 @@ public class ExperimentResultTests
     {
         var results = ExperimentService.Analyse(Experiment("conversion"), [], DateTime.UtcNow.AddDays(-1), DateTime.UtcNow);
         var metric = new ExperimentMetric("conversion", "purchase");
-        var r = await ExperimentService.SecondaryAsync(metric, () => Task.FromResult(results), NullLogger.Instance, CancellationToken.None);
+        var r = await ExperimentService.SecondaryAsync(metric, new ExperimentAnalysis(ExperimentModes.Fixed, ExperimentCorrections.None, ExperimentRules.DefaultMinimumEffect), () => Task.FromResult(results), NullLogger.Instance, CancellationToken.None);
         Assert.Null(r.Error);
         Assert.Same(metric, r.Metric);
         Assert.Equal(results.Variants, r.Variants);
@@ -529,7 +529,7 @@ public class ExperimentResultTests
     public async Task Secondary_metric_failure_after_cancellation_is_rethrown()
     {
         var metric = new ExperimentMetric("conversion", "purchase");
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ExperimentService.SecondaryAsync(metric,
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ExperimentService.SecondaryAsync(metric, new ExperimentAnalysis(ExperimentModes.Fixed, ExperimentCorrections.None, ExperimentRules.DefaultMinimumEffect),
             () => throw new OperationCanceledException(), NullLogger.Instance, new CancellationToken(true)));
     }
 }

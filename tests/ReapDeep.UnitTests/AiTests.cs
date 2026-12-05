@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
+using ReapDeep.Analytics.Experiments;
 using ReapDeep.QueryApi.Ai;
 using ReapDeep.QueryApi.Experiments;
 
@@ -8,12 +9,15 @@ namespace ReapDeep.UnitTests;
 
 public class AiTests
 {
+    static readonly ExperimentAnalysis Fixed = new(ExperimentModes.Fixed, ExperimentCorrections.None, ExperimentRules.DefaultMinimumEffect);
+
     static ExperimentVariantResult Variant(string key, long persons, double diff = 0, bool significant = false, bool control = false) =>
         new(key, 50, control, persons, persons / 10, 0.1, null,
-            control ? null : new ExperimentComparison(diff, diff - 0.01, diff + 0.01, diff * 10, null, null, null, significant ? 0.01 : 0.4, null, significant));
+            control ? null : new ExperimentComparison(diff, diff - 0.01, diff + 0.01, diff * 10, null, null, null,
+                significant ? 0.01 : 0.4, null, significant ? 0.01 : 0.4, null, null, null, significant), null);
 
     static ExperimentResults Results(ExperimentSrm? srm, params ExperimentVariantResult[] variants) =>
-        new(1, "conversion", "z", "control", DateTime.UtcNow.AddDays(-7), DateTime.UtcNow, [.. variants], 0, srm, "", [], [], 0);
+        new(1, "conversion", Fixed, "z", "control", DateTime.UtcNow.AddDays(-7), DateTime.UtcNow, [.. variants], 0, srm, "", [], [], 0);
 
     [Fact]
     public void A_sample_ratio_warning_overrides_everything()

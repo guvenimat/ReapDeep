@@ -55,8 +55,12 @@ public static class AiEndpoints
         };
         var reply = await ai.AskAsync(project, AiFeatures.ExperimentExplain, AiTasks.Experiment, $"""
             Task: explain the result of an A/B test to the store team. "results" holds the statistics computed by ReapDeep: persons and
-            conversions per variant, the difference to the control with its 95% confidence interval, the relative lift, the p-value and the
-            sample ratio check. "verdict" was decided by fixed rules from these numbers: explain it and never contradict it.
+            conversions per variant, the difference to the control with its interval, the relative lift, the p-value and the
+            sample ratio check. "results.analysis" gives the mode and correction. In fixed mode the p-value and interval are fixed-horizon;
+            in sequential mode the p-value is always valid for repeated looks and the interval is a confidence sequence. A correction of
+            holm or bh means adjusted_p_value controls the significant flag; explain that. Bayesian probabilities
+            (probability_to_beat_control, probability_to_be_best) and credible intervals may be quoted too. "verdict" was decided by fixed
+            rules from these numbers: explain it and never contradict it.
             Say what the difference means in practice, how sure we can be, and what could make the result misleading (a still-running
             experiment looked at early, small samples, novelty effects, a sample ratio warning). In next_steps suggest follow-up experiments.
             {AnswerSchema}
