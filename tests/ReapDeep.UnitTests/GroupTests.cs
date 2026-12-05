@@ -166,7 +166,7 @@ public class GroupSqlTests
     {
         var at = new DateTime(2026, 12, 5, 10, 0, 0, DateTimeKind.Utc);
         var query = GroupSql.Upsert(7, "company", "acme", """{"plan":"pro"}""", at);
-        Assert.Contains("INSERT INTO analytics.groups (project_id, group_type, group_key, properties, updated_at)", query.Sql);
+        Assert.Contains("INSERT INTO analytics.`groups` (project_id, group_type, group_key, properties, updated_at)", query.Sql);
         Assert.DoesNotContain("acme", query.Sql);
         Assert.Contains(query.Parameters, p => p.Value as string == "acme");
     }
@@ -175,7 +175,7 @@ public class GroupSqlTests
     public void Group_delete_is_parameterized_and_can_delete_a_type()
     {
         var query = GroupSql.Delete(7, "company", null);
-        Assert.Equal("DELETE FROM analytics.groups WHERE project_id = @p3 AND group_type = @p4", query.Sql);
+        Assert.Equal("DELETE FROM analytics.`groups` WHERE project_id = @p3 AND group_type = @p4", query.Sql);
         Assert.DoesNotContain("company", query.Sql);
         Assert.Contains(query.Parameters, p => p.Value as string == "company");
     }
@@ -195,7 +195,7 @@ public class GroupSqlBuilderTests
         var b = Builder();
         b.AddFilters([new Filter("group", "plan", "eq", Json("\"pro\""), GroupType: "company")]);
         var sql = b.Select("COUNT(*)");
-        Assert.Contains("LEFT JOIN analytics.groups g0", sql);
+        Assert.Contains("LEFT JOIN analytics.`groups` g0", sql);
         Assert.Contains("g0.group_type = @p", sql);
         Assert.Contains("get_json_string(e.properties, @p", sql);
         Assert.DoesNotContain("company", sql);
@@ -209,9 +209,9 @@ public class GroupSqlBuilderTests
         var plan = TrendSql.Build(Builder, new Series("$pageview", "total"), false, "day", Range(), "UTC",
             new Breakdown("group", "plan", 5, GroupType: "company"));
         var sql = plan.Buckets.Sql;
-        Assert.Contains("LEFT JOIN analytics.groups g0", sql);
+        Assert.Contains("LEFT JOIN analytics.`groups` g0", sql);
         Assert.Contains("g0.properties", sql);
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(sql, "LEFT JOIN analytics.groups"));
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(sql, "LEFT JOIN analytics.`groups`"));
     }
 
     [Fact]

@@ -528,7 +528,7 @@ static class Demo
         await using (var conn = new MySqlConnector.MySqlConnection(sr))
         {
             await conn.OpenAsync();
-            foreach (var table in new[] { "events", "persons", "person_distinct_ids", "cohort_members", "groups" })
+            foreach (var table in new[] { "events", "persons", "person_distinct_ids", "cohort_members", "`groups`" })
             {
                 await using var cmd = new MySqlConnector.MySqlCommand($"DELETE FROM analytics.{table} WHERE project_id = {ProjectId}", conn) { CommandTimeout = 600 };
                 await cmd.ExecuteNonQueryAsync();

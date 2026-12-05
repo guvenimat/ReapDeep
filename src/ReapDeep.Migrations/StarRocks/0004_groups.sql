@@ -1,6 +1,6 @@
 USE analytics;
 
-CREATE TABLE IF NOT EXISTS groups (
+CREATE TABLE IF NOT EXISTS `groups` (
     project_id BIGINT       NOT NULL,
     group_type VARCHAR(40)  NOT NULL,
     group_key  VARCHAR(200) NOT NULL,

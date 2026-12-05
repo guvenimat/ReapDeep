@@ -161,7 +161,7 @@ while ($fullIp -notmatch '^\d+\.\d+\.\d+\.[1-9]\d*$' -and (Get-Date) -lt $deadli
 Check "ingestion stores the full IP once the setting is picked up ($fullIp)" ($fullIp -match '^\d+\.\d+\.\d+\.[1-9]\d*$')
 
 Write-Host "`n9) Deleting a project"
-$rows = { [int](Sr "SELECT (SELECT COUNT(*) FROM analytics.events WHERE project_id = $($newProject.id)) + (SELECT COUNT(*) FROM analytics.person_distinct_ids WHERE project_id = $($newProject.id)) + (SELECT COUNT(*) FROM analytics.groups WHERE project_id = $($newProject.id))") }
+$rows = { [int](Sr "SELECT (SELECT COUNT(*) FROM analytics.events WHERE project_id = $($newProject.id)) + (SELECT COUNT(*) FROM analytics.person_distinct_ids WHERE project_id = $($newProject.id)) + (SELECT COUNT(*) FROM analytics.``groups`` WHERE project_id = $($newProject.id))") }
 Check "the project has analytics rows before deletion ($(& $rows))" ((& $rows) -gt 0)
 Check "read API key cannot delete a project -> 403" ((Send $keyClient DELETE "/project" '{"confirm":"x"}' -headers @{ Authorization = "Bearer $readKey" }).Status -eq 403)
 Check "a wrong confirmation -> 400" ((Send $owner DELETE "/project" '{"confirm":"Project"}' -headers $np).Status -eq 400)

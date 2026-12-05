@@ -112,7 +112,7 @@ public sealed class SqlBuilder
         if (_groupAliases.Count == 0) return "";
         var sb = new StringBuilder();
         foreach (var (groupType, groupAlias) in _groupAliases)
-            sb.Append(" LEFT JOIN analytics.groups ").Append(groupAlias)
+            sb.Append(" LEFT JOIN analytics.`groups` ").Append(groupAlias)
                 .Append(" ON ").Append(groupAlias).Append(".project_id = ").Append(alias).Append(".project_id")
                 .Append(" AND ").Append(groupAlias).Append(".group_type = ").Append(P(groupType))
                 .Append(" AND ").Append(groupAlias).Append(".group_key = ")

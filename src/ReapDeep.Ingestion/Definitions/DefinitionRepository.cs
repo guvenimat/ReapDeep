@@ -53,10 +53,18 @@ public sealed class DefinitionRepository(NpgsqlDataSource db, GroupsOptions opti
                     new { Key = $"group-types:{projectId}" }, tx);
 
             await conn.ExecuteAsync("""
+                WITH candidates AS (
+                    SELECT DISTINCT u.p, u.n
+                    FROM unnest(@ProjectIds, @Names) AS u(p, n)
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM group_types gt WHERE gt.project_id = u.p AND gt.name = u.n)
+                ), ranked AS (
+                    SELECT p, n, row_number() OVER (PARTITION BY p ORDER BY n) AS rn FROM candidates
+                )
                 INSERT INTO group_types (project_id, name)
-                SELECT p, n FROM unnest(@ProjectIds, @Names) AS u(p, n)
+                SELECT p, n FROM ranked
                 WHERE (SELECT count(*) FROM group_types gt
-                       WHERE gt.project_id = u.p AND gt.deleted_at IS NULL) < @MaxTypes
+                       WHERE gt.project_id = ranked.p AND gt.deleted_at IS NULL) + ranked.rn <= @MaxTypes
                 ON CONFLICT (project_id, name) DO NOTHING
                 """, new
             {

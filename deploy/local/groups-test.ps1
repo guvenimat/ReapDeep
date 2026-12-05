@@ -20,7 +20,7 @@ function New-Client {
     New-Object System.Net.Http.HttpClient($h)
 }
 
-function Send($client, [string]$method, [string]$path, [string]$body = $null, [hashtable]$headers = @{}) {
+function Send($client, [string]$method, [string]$path, [string]$body = $null, [hashtable]$headers = @{ "X-Project-Id" = "1" }) {
     for ($attempt = 1; ; $attempt++) {
         $req = New-Object System.Net.Http.HttpRequestMessage((New-Object System.Net.Http.HttpMethod($method)), "$dash$path")
         foreach ($h in $headers.Keys) { $req.Headers.TryAddWithoutValidation($h, $headers[$h]) | Out-Null }
@@ -57,6 +57,7 @@ $publicKey = $created.Json.public_key
 $headers = @{ "X-Project-Id" = "$projectId" }
 $captureUrl = "http://localhost:8000/capture"
 $script:captureHttp = New-Object System.Net.Http.HttpClient
+Start-Sleep -Seconds 35
 
 function Capture($events) {
     $body = @{ api_key = $publicKey; batch = $events } | ConvertTo-Json -Depth 12 -Compress
@@ -121,8 +122,12 @@ Check "group key search finds one group" (@($search).Count -eq 1 -and $search[0]
 $propertySearch = (Send $owner GET "/api/v1/groups?type=company&search=software" -headers $headers).Json.groups
 Check "property value search finds the software company" (@($propertySearch).Count -eq 1 -and $propertySearch[0].group_key -eq 'example-co-01')
 
+$detailReady = WaitFor "group detail is populated" {
+    $d = Send $owner GET "/api/v1/groups/detail?type=company&key=example-co-01" -headers $headers
+    $d.Status -eq 200 -and $d.Json.properties.plan -eq 'pro' -and $d.Json.member_count -eq 2 -and @($d.Json.events).Count -ge 3
+}
 $detail = (Send $owner GET "/api/v1/groups/detail?type=company&key=example-co-01" -headers $headers)
-Check "group detail has properties and two members" ($detail.Status -eq 200 -and $detail.Json.properties.plan -eq 'pro' -and $detail.Json.member_count -eq 2)
+Check "group detail has properties and two members" ($detailReady -and $detail.Status -eq 200 -and $detail.Json.properties.plan -eq 'pro' -and $detail.Json.member_count -eq 2)
 Check "group detail lists recent events" (@($detail.Json.events).Count -ge 3)
 
 Write-Host "`n2) Group analytics"
@@ -160,11 +165,14 @@ $afterDelete = WaitFor "deleted group disappears from the list" {
     @($r.Json.groups | Where-Object { $_.group_key -eq 'example-co-03' }).Count -eq 0
 }
 Check "deleted group is gone from the list" $afterDelete
-$freeAfter = (Send $owner POST "/api/v1/query/trends" '{"series":[{"event":"view","metric":"unique_groups","group_type":"company"}],"interval":"day","filters":[{"scope":"group","group_type":"company","property":"plan","op":"eq","value":"free"}],"deduplicate":false}' -headers $headers).Json.results[0]
-Check "deleted group no longer matches its property filter" ($freeAfter.total -eq 0)
+$freeGone = WaitFor "deleted group no longer matches the property filter" {
+    $r = Send $owner POST "/api/v1/query/trends" '{"series":[{"event":"view","metric":"unique_groups","group_type":"company"}],"interval":"day","filters":[{"scope":"group","group_type":"company","property":"plan","op":"eq","value":"free"}],"deduplicate":false}' -headers $headers
+    $r.Status -eq 200 -and $r.Json.results[0].total -eq 0
+}
+Check "deleted group no longer matches its property filter" $freeGone
 
 Capture @(
-    (Ev "invalid_$tag" "invalid-person-$tag" @{ Company = 'bad'; bad = 7; company = 'ok'; team = 'growth' })
+    (Ev "invalid_$tag" "invalid-person-$tag" @{ BadType = 'bad'; bad = 7; company = 'ok'; team = 'growth' })
 )
 $invalid = WaitFor "invalid event is stored" {
     $r = Send $owner GET "/api/v1/events?event=invalid_$tag&limit=10" -headers $headers
@@ -172,7 +180,7 @@ $invalid = WaitFor "invalid event is stored" {
 }
 $invalidProps = (Send $owner GET "/api/v1/events?event=invalid_$tag&limit=10" -headers $headers).Json.events[0].properties
 $invalidGroups = $invalidProps.'$groups'
-Check "invalid group entries are dropped, valid entries stay" ($invalid -and $invalidGroups.company -eq 'ok' -and $null -eq $invalidGroups.Company -and $null -eq $invalidGroups.bad -and $invalidGroups.team -eq 'growth')
+Check "invalid group entries are dropped, valid entries stay" ($invalid -and $invalidGroups.company -eq 'ok' -and $null -eq $invalidGroups.BadType -and $null -eq $invalidGroups.bad -and $invalidGroups.team -eq 'growth')
 
 Capture @((Ev "limit_$tag" "limit-$tag" @{ company = 'example-co-01'; 'teama' = 'member'; 'teamb' = 'member'; 'teamc' = 'member'; 'teamd' = 'member' }))
 $limited = WaitFor "five active group types" {
