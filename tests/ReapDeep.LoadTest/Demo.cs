@@ -56,7 +56,8 @@ static class Demo
         await using var db = NpgsqlDataSource.Create(pg);
         if (resetStarRocks is not null) await Reset(db, resetStarRocks);
         await using (var cmd = db.CreateCommand("""
-            INSERT INTO projects (id, organization_id, name, public_key) VALUES (@id, 1, 'Demo Shop', @key) ON CONFLICT (id) DO NOTHING;
+            INSERT INTO projects (id, organization_id, name, public_key, autocapture_enabled) VALUES (@id, 1, 'Demo Shop', @key, true)
+            ON CONFLICT (id) DO UPDATE SET autocapture_enabled = true;
             SELECT setval('projects_id_seq', GREATEST((SELECT max(id) FROM projects), 1));
             """))
         {
@@ -226,6 +227,37 @@ static class Demo
             list.Add(new Ev(ev, v.DistinctId, t, Props(path, extra)));
             t = t.AddSeconds(8 + rng.Next(80));
         }
+        Dictionary<string, object?> ClickProps(string path, string selector, string tag, string text, double x, int y) => Props(path, new()
+        {
+            ["$el_tag"] = tag,
+            ["$el_text"] = text,
+            ["$el_selector"] = selector,
+            ["$el_chain"] = $"{tag} < main",
+            ["$click_x_ratio"] = Math.Round(x, 4),
+            ["$click_y"] = y,
+            ["$viewport_width"] = v.Device.Width,
+            ["$viewport_height"] = v.Device.Height,
+            ["$page_height"] = 3000 + rng.Next(2000),
+        });
+        void Click(string path, string selector, string tag, string text, double x, int y)
+        {
+            if (t > now) return;
+            var props = ClickProps(path, selector, tag, text, x, y);
+            props["$event_type"] = "click";
+            list.Add(new Ev("$autocapture", v.DistinctId, t, props));
+            t = t.AddSeconds(1 + rng.Next(4));
+        }
+        void Rage(string path, string selector, string tag, string text, double x, int y)
+        {
+            if (t > now) return;
+            list.Add(new Ev("$rageclick", v.DistinctId, t, ClickProps(path, selector, tag, text, x, y)));
+            t = t.AddSeconds(1 + rng.Next(3));
+        }
+        void PageClicks(string path, string selector, string tag, string text, double x, int y)
+        {
+            var count = rng.Next(0, 4);
+            for (var i = 0; i < count; i++) Click(path, selector, tag, text, x + rng.NextDouble() * 0.08, y + rng.Next(80));
+        }
         void Identify(string path)
         {
             if (v.UserId is not null) return;
@@ -262,14 +294,18 @@ static class Demo
             {
                 var product = DemoCatalog.Get(page["/products/".Length..]);
                 Add("$pageview", page);
+                PageClicks(page, $"[data-rd-name=\"product-card-{product.Id}\"]", "button", product.Name, 0.24, 560);
                 var item = new Dictionary<string, object?> { ["item_id"] = product.Id, ["product_name"] = product.Name, ["category"] = product.Category, ["price"] = product.Price };
                 Add("product_viewed", page, item);
                 if (rng.NextDouble() < 0.32 * intent)
                 {
                     Add("add_to_cart", page, item);
+                    Click(page, "[data-rd-name=\"add-to-cart\"]", "button", "Add to cart", 0.72, 820);
+                    if (rng.NextDouble() < 0.14) Rage(page, "[data-rd-name=\"add-to-cart\"]", "button", "Add to cart", 0.73, 824);
                     if (rng.NextDouble() < (onePage ? 0.8 : 0.62) * intent)
                     {
                         Add("$pageview", "/checkout");
+                        PageClicks("/checkout", "[data-rd-name=\"checkout-pay\"]", "button", "Pay now", 0.58, 760);
                         Identify("/checkout");
                         Add("checkout_started", "/checkout", new() { ["cart_value"] = product.Price, ["items"] = 1 });
                         if (rng.NextDouble() < (onePage ? 0.88 : 0.71))
@@ -297,6 +333,7 @@ static class Demo
             Add("$pageview", page);
             if (page == "/")
             {
+                PageClicks(page, "[data-rd-name=\"nav-shop\"]", "a", "Shop", 0.12, 80);
                 var popular = Recommendations(rng, () => DemoCatalog.Popular(rng), null);
                 Add("recommendation_shown", page, Shown("popular", "home", popular, null));
                 if (rng.NextDouble() < 0.12)
