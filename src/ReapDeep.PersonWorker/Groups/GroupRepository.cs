@@ -55,6 +55,12 @@ public sealed class GroupRepository(NpgsqlDataSource db)
         }
     }
 
+    public async Task<int> PruneDeletionsAsync(CancellationToken ct)
+    {
+        await using var conn = await db.OpenConnectionAsync(ct);
+        return await conn.ExecuteAsync("DELETE FROM group_deletions WHERE processed_at < now() - interval '1 day'");
+    }
+
     public async Task<GroupDeletionLock?> ClaimDeletionAsync(CancellationToken ct)
     {
         var conn = await db.OpenConnectionAsync(ct);

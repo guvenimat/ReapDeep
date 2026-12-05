@@ -25,6 +25,7 @@ public sealed class GroupDeletionJob(GroupRepository groups, StarRocksStore? sto
                     await store.ExecuteAsync(GroupSql.Delete(scope.Record.ProjectId, scope.Record.GroupType, scope.Record.GroupKey), ct);
                     await scope.CompleteAsync(ct);
                 }
+                await groups.PruneDeletionsAsync(ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
