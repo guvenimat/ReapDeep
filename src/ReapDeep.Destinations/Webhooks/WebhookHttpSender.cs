@@ -69,6 +69,9 @@ public sealed class WebhookHttpSender : IDisposable
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException)
         {
+            for (var inner = ex; inner is not null; inner = inner.InnerException)
+                if (inner is DestinationWebhookBlockedException blocked)
+                    return new WebhookSendResult(null, blocked.Message, false, null);
             return new WebhookSendResult(null, ex.Message, true, null);
         }
     }

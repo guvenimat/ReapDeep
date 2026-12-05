@@ -22,9 +22,10 @@ public sealed class WebhookSender : IDisposable
 
     public static Uri ParseUrl(string? url)
     {
+        var text = Ensure.NotBlank(url, "webhook_url", MaxUrlLength);
         try
         {
-            return ReapDestinations.WebhookGuard.ParseUrl(url, requireHttps: false);
+            return ReapDestinations.WebhookGuard.ParseUrl(text, requireHttps: false);
         }
         catch (FormatException)
         {

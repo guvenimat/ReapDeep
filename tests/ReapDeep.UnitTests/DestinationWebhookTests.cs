@@ -44,3 +44,16 @@ public class DestinationWebhookTests
         Assert.Equal("u1", parsed.DistinctId);
     }
 }
+
+public class DestinationWebhookBlockedTests
+{
+    [Fact]
+    public async Task Blocked_target_is_not_retryable()
+    {
+        using var sender = new ReapDeep.Destinations.WebhookHttpSender(allowPrivate: false);
+        var result = await sender.SendAsync(new Uri("http://127.0.0.1:9/"), "x"u8.ToArray(), new Dictionary<string, string>(),
+            TimeSpan.FromSeconds(2), CancellationToken.None);
+        Assert.Null(result.Status);
+        Assert.False(result.Retryable);
+    }
+}
