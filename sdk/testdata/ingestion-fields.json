@@ -1,0 +1,5 @@
+{
+  "capture_request": ["api_key", "sent_at", "batch"],
+  "batch_request": ["batch"],
+  "event": ["event", "distinct_id", "event_id", "timestamp", "properties"]
+}
