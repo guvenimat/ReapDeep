@@ -11,6 +11,7 @@ using ReapDeep.QueryApi.Auth;
 using ReapDeep.QueryApi.Catalog;
 using ReapDeep.QueryApi.Cohorts;
 using ReapDeep.QueryApi.Currency;
+using ReapDeep.QueryApi.Destinations;
 using ReapDeep.QueryApi.Deletion;
 using ReapDeep.QueryApi.Experiments;
 using ReapDeep.QueryApi.Flags;
@@ -182,4 +183,13 @@ namespace ReapDeep.QueryApi.Infrastructure;
 [JsonSerializable(typeof(ExperimentAnalysis))]
 [JsonSerializable(typeof(SampleSizeRequest))]
 [JsonSerializable(typeof(SampleSize))]
+[JsonSerializable(typeof(DestinationBody))]
+[JsonSerializable(typeof(DestinationRow))]
+[JsonSerializable(typeof(DestinationsResponse))]
+[JsonSerializable(typeof(DestinationCreateResponse))]
+[JsonSerializable(typeof(DestinationSecretResponse))]
+[JsonSerializable(typeof(DestinationTestResponse))]
+[JsonSerializable(typeof(DestinationExportRow))]
+[JsonSerializable(typeof(DestinationExportsResponse))]
+[JsonSerializable(typeof(DestinationExportAcceptedResponse))]
 internal partial class AppJsonContext : JsonSerializerContext;

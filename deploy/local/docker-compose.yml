@@ -41,6 +41,8 @@ x-query-api-environment: &query-api-environment
   OTEL_METRIC_EXPORT_INTERVAL: "10000"
   ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD:?Missing REDIS_PASSWORD in .env - run run-local.ps1},abortConnect=false
   Alerts__RunJob: "false"
+  Destinations__EncryptionKey: ${DESTINATIONS_ENCRYPTION_KEY:?Missing DESTINATIONS_ENCRYPTION_KEY in .env - run run-local.ps1}
+  Destinations__AllowPrivateTargets: "true"
   ObjectStore__Endpoint: http://object-store:8333
   ObjectStore__Bucket: reapdeep-replay
   ObjectStore__AccessKey: ${OBJECT_STORE_ACCESS_KEY:?Missing OBJECT_STORE_ACCESS_KEY in .env - run run-local.ps1}
@@ -411,6 +413,9 @@ services:
       Replay__RetentionDays: "30"
       Replay__SweepSeconds: "2"
       Replay__CleanupBatchSize: "100"
+      Destinations__Enabled: "true"
+      Destinations__EncryptionKey: ${DESTINATIONS_ENCRYPTION_KEY:?Missing DESTINATIONS_ENCRYPTION_KEY in .env - run run-local.ps1}
+      Destinations__AllowPrivateTargets: "true"
       ObjectStore__Endpoint: http://object-store:8333
       ObjectStore__Bucket: reapdeep-replay
       ObjectStore__AccessKey: ${OBJECT_STORE_ACCESS_KEY:?Missing OBJECT_STORE_ACCESS_KEY in .env - run run-local.ps1}

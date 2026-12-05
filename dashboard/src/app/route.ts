@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { DateRange, Interval } from '../api/types'
 import type { IconName } from '../components/icons'
 
-export type Tab = 'dashboards' | 'stickiness' | 'ai' | 'platform' | 'web' | 'heatmaps' | 'recordings' | 'trends' | 'funnels' | 'retention' | 'paths' | 'lifecycle' | 'rfm' | 'alerts' | 'flags' | 'experiments' | 'events' | 'persons' | 'groups' | 'cohorts' | 'catalog' | 'settings'
+export type Tab = 'dashboards' | 'stickiness' | 'ai' | 'platform' | 'web' | 'heatmaps' | 'recordings' | 'trends' | 'funnels' | 'retention' | 'paths' | 'lifecycle' | 'rfm' | 'alerts' | 'destinations' | 'flags' | 'experiments' | 'events' | 'persons' | 'groups' | 'cohorts' | 'catalog' | 'settings'
 export interface TabInfo { id: Tab; label: string; icon: IconName; description: string; group: 'analyze' | 'data' | 'admin' }
 export const TABS: TabInfo[] = [
   { id: 'dashboards', label: 'Dashboards', icon: 'dashboards', description: 'Saved insights, side by side', group: 'analyze' },
@@ -18,6 +18,7 @@ export const TABS: TabInfo[] = [
   { id: 'rfm', label: 'RFM', icon: 'rfm', description: 'Customers segmented by recency, frequency and monetary value', group: 'analyze' },
   { id: 'ai', label: 'AI insights', icon: 'sparkles', description: 'Ask in plain language and get a weekly strategy note with experiment ideas', group: 'analyze' },
   { id: 'alerts', label: 'Alerts', icon: 'bell', description: 'Notifications when a saved trend crosses a threshold or changes sharply', group: 'analyze' },
+  { id: 'destinations', label: 'Destinations', icon: 'external', description: 'Send events to a webhook, a customer Kafka topic or a daily S3 export', group: 'data' },
   { id: 'events', label: 'Events', icon: 'events', description: 'Raw event stream', group: 'data' },
   { id: 'persons', label: 'Persons', icon: 'persons', description: 'Identified people and their history', group: 'data' },
   { id: 'groups', label: 'Groups', icon: 'users', description: 'Companies and teams with their properties and activity', group: 'data' },

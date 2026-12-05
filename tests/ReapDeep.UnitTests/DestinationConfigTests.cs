@@ -1,0 +1,106 @@
+using System.Text.Json;
+using ReapDeep.Destinations;
+using ReapDeep.PersonWorker.Destinations;
+
+namespace ReapDeep.UnitTests;
+
+public class DestinationConfigTests
+{
+    static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
+
+    [Fact]
+    public void Webhook_requires_a_url()
+    {
+        var config = DestinationConfigParser.ParseWebhook(Json("""{"url":"https://example.com/hook"}"""));
+        Assert.Equal("https://example.com/hook", config.Url);
+        Assert.Throws<FormatException>(() => DestinationConfigParser.ParseWebhook(Json("""{"url":""}""")));
+    }
+
+    [Fact]
+    public void Kafka_sasl_defaults_to_plain_and_requires_bootstrap_and_topic()
+    {
+        var config = DestinationConfigParser.ParseKafka(Json("""
+            {"bootstrap_servers":"broker:9092","topic":"events","security_protocol":"sasl_ssl"}
+            """));
+        Assert.Equal("SASL_SSL", config.SecurityProtocol);
+        Assert.Equal("PLAIN", config.SaslMechanism);
+        Assert.Throws<FormatException>(() => DestinationConfigParser.ParseKafka(Json("""{"topic":"events"}""")));
+    }
+
+    [Fact]
+    public void S3_config_normalizes_prefix_and_reads_backfill()
+    {
+        var config = DestinationConfigParser.ParseS3(Json("""
+            {"endpoint":"http://localhost:8333","region":"us-east-1","bucket":"b","prefix":"/reapdeep/","force_path_style":true,"backfill_days":7}
+            """));
+        Assert.Equal("reapdeep", config.Prefix);
+        Assert.True(config.ForcePathStyle);
+        Assert.Equal(7, config.BackfillDays);
+    }
+
+    [Fact]
+    public void Secrets_are_read_separately_from_config()
+    {
+        var secrets = DestinationConfigParser.ParseSecrets(Json("""
+            {"sasl_username":"u","sasl_password":"p","ca_pem":"pem"}
+            """));
+        Assert.Equal("u", secrets.SaslUsername);
+        Assert.Equal("p", secrets.SaslPassword);
+        Assert.Equal("pem", secrets.CaPem);
+    }
+
+    [Fact]
+    public void Webhook_guard_accepts_only_http_and_https_without_credentials()
+    {
+        Assert.Equal("https://example.com/hook", WebhookGuard.ParseUrl("https://example.com/hook", true).ToString());
+        Assert.Throws<FormatException>(() => WebhookGuard.ParseUrl("http://example.com/hook", true));
+        Assert.Throws<FormatException>(() => WebhookGuard.ParseUrl("http://user:pw@example.com/hook", false));
+        Assert.Throws<FormatException>(() => WebhookGuard.ParseUrl("ftp://example.com/hook", false));
+    }
+
+    [Fact]
+    public void Kafka_client_config_maps_sasl_tls_and_ca_pem()
+    {
+        var config = new KafkaConfig("broker:9093", "events", "SASL_SSL", "SCRAM-SHA-512");
+        var secrets = new DestinationSecrets(null, "user", "pw", "-----BEGIN CERTIFICATE-----", null, null);
+        var client = DestinationKafkaClient.BuildClientConfig(config, secrets);
+        Assert.Equal("broker:9093", client.BootstrapServers);
+        Assert.Equal("sasl_ssl", client.Get("security.protocol"));
+        Assert.Equal("SCRAM-SHA-512", client.Get("sasl.mechanism"));
+        Assert.Equal("user", client.Get("sasl.username"));
+        Assert.Equal("pw", client.Get("sasl.password"));
+        Assert.Equal("-----BEGIN CERTIFICATE-----", client.Get("ssl.ca.pem"));
+        Assert.Equal("false", client.Get("allow.auto.create.topics"));
+    }
+
+    [Fact]
+    public void Webhook_retry_classification_matches_the_alert_scheme()
+    {
+        Assert.True(WebhookHttpSender.Retryable(null));
+        Assert.True(WebhookHttpSender.Retryable(408));
+        Assert.True(WebhookHttpSender.Retryable(429));
+        Assert.True(WebhookHttpSender.Retryable(503));
+        Assert.False(WebhookHttpSender.Retryable(400));
+        Assert.False(WebhookHttpSender.Retryable(410));
+    }
+
+    [Fact]
+    public void Delivery_id_is_deterministic()
+    {
+        Assert.Equal("7:2:99", DestinationDeliveryId.Create(7, 2, 99));
+    }
+}
+
+public class DestinationS3ValidationTests
+{
+    [Fact]
+    public async Task Private_endpoint_is_rejected_unless_private_targets_are_allowed()
+    {
+        var s3 = new S3Config("https://127.0.0.1:8333", "us-east-1", "bucket", "", true, 0);
+        var secrets = new DestinationSecrets(null, null, null, null, "access", "secret");
+        var error = await Assert.ThrowsAsync<ReapDeep.Analytics.ValidationException>(() =>
+            ReapDeep.QueryApi.Destinations.DestinationService.ValidateS3Async(s3, secrets, allowPrivateTargets: false, CancellationToken.None));
+        Assert.Equal("destination.s3_private_address", error.Error.Code);
+        await ReapDeep.QueryApi.Destinations.DestinationService.ValidateS3Async(s3, secrets, allowPrivateTargets: true, CancellationToken.None);
+    }
+}

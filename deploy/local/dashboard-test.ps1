@@ -282,6 +282,7 @@ Check "the owner manages the recommendation secret on the project card" ((Sectio
 $html = Dom "#/settings" "document.querySelector('[data-testid=autocapture-settings] .switch')"
 Check "autocapture card shows the toggle and the SDK snippet" ((Section $html "autocapture-settings") -match 'Collect autocapture events' -and (Section $html "autocapture-settings") -match 'ReapDeepAutocapture.enable')
 
+Start-Sleep -Seconds 30
 Write-Host "`n7b) Heatmaps"
 $html = Dom "#/heatmaps?range=24h" "document.querySelector('[data-testid=heatmaps]') && (document.querySelector('.empty-title') || document.querySelector('[data-testid=heatmap-chart]'))"
 Check "Heatmaps opens and shows the empty state without autocapture data" ((Section $html "heatmaps") -match 'No clicks in this range' -or (Section $html "heatmaps") -match 'heatmap-canvas')
@@ -293,6 +294,13 @@ if ($html -match 'data-recording-session=') {
     $html = Dom "#/recordings" "(function(){const r=document.querySelector('[data-recording-session]');if(!r)return false;if(!window.__rec){window.__rec=1;r.click();return false}const f=document.querySelector('[data-testid=recording-player]');return f&&f.contentDocument&&f.contentDocument.querySelector('.replayer-wrapper')})()"
     Check "Selecting a recording loads the replay player iframe" ($html -match 'data-testid="recording-player"')
 }
+
+
+Write-Host "`n7d) Destinations"
+$html = Dom "#/destinations" "document.querySelector('[data-testid=destinations-card]') && !document.querySelector('.skeleton')"
+Check "Destinations tab renders with a New destination action" ($html -match 'data-testid="destinations-card"' -and $html -match 'data-testid="new-destination"')
+$html = Dom "#/destinations" "(function(){const b=document.querySelector('[data-testid=new-destination]');if(b&&!window.__nd){window.__nd=1;b.click()}return false})() || document.querySelector('[data-testid=destination-editor]')"
+Check "the destination editor has a name, type and event picker" ($html -match 'data-testid="destination-editor"' -and $html -match '>Create destination<' -and $html -match 'destination-event')
 
 Write-Host "`n8) Sign-out"
 $html = Dom "#/trends" "(function(){const b=document.querySelector('[data-testid=logout]');if(b&&!window.__out){window.__out=1;b.click()}return false})() || document.querySelector('[data-testid=login-form]')"

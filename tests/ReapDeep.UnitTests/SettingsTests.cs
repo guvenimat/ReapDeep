@@ -11,6 +11,7 @@ using ReapDeep.PersonWorker.Recommendations;
 using ReapDeep.PersonWorker.Replay;
 using ReapDeep.QueryApi.Ai;
 using ReapDeep.QueryApi.Alerts;
+using ReapDeep.Destinations;
 using ReapDeep.QueryApi.Auth;
 using ReapDeep.QueryApi.Groups;
 using ReapDeep.QueryApi.Replay;
@@ -79,6 +80,7 @@ public class SettingsTests
         Valid(Ingestion, IngestionRedisOptions.Section, new IngestionRedisOptionsValidator());
         Valid(Ingestion, IngestionReplayOptions.Section, new IngestionReplayOptionsValidator());
         Valid(Ingestion, ObjectStoreOptions.Section, new ObjectStoreOptionsValidator());
+        Valid(Worker, DestinationsOptions.Section, new DestinationsOptionsValidator());
         Valid(Worker, CohortOptions.Section, new CohortOptionsValidator());
         Valid(Worker, DeletionOptions.Section, new DeletionOptionsValidator());
         Valid(Worker, ProjectDeletionOptions.Section, new ProjectDeletionOptionsValidator());
@@ -95,6 +97,7 @@ public class SettingsTests
         Valid(QueryApi, QueryApiRedisOptions.Section, new QueryApiRedisOptionsValidator());
         Valid(QueryApi, QueryApiReplayOptions.Section, new QueryApiReplayOptionsValidator());
         Valid(QueryApi, ObjectStoreOptions.Section, new ObjectStoreOptionsValidator());
+        Valid(QueryApi, DestinationsOptions.Section, new DestinationsOptionsValidator());
         Valid(QueryApi, AuthOptions.Section, new AuthOptionsValidator());
         Valid(QueryApi, AlertOptions.Section, new AlertOptionsValidator());
         Valid(QueryApi, AiOptions.Section, new AiOptionsValidator());

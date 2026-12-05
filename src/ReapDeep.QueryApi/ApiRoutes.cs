@@ -8,6 +8,7 @@ using ReapDeep.QueryApi.Catalog;
 using ReapDeep.QueryApi.Cohorts;
 using ReapDeep.QueryApi.Currency;
 using ReapDeep.QueryApi.Deletion;
+using ReapDeep.QueryApi.Destinations;
 using ReapDeep.QueryApi.Experiments;
 using ReapDeep.QueryApi.Flags;
 using ReapDeep.QueryApi.Groups;
@@ -51,5 +52,6 @@ public static class ApiRoutes
         api.MapFlags();
         api.MapExperiments();
         api.MapReplay();
+        api.MapDestinations();
     }
 }

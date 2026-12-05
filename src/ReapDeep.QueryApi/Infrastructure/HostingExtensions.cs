@@ -13,6 +13,8 @@ using ReapDeep.QueryApi.Catalog;
 using ReapDeep.QueryApi.Cohorts;
 using ReapDeep.QueryApi.Currency;
 using ReapDeep.QueryApi.Deletion;
+using ReapDeep.QueryApi.Destinations;
+using ReapDeep.Destinations;
 using ReapDeep.QueryApi.Experiments;
 using ReapDeep.QueryApi.Flags;
 using ReapDeep.QueryApi.Groups;
@@ -47,6 +49,7 @@ public static class HostingExtensions
         services.AddOptions<RedisOptions>().BindConfiguration(RedisOptions.Section).Validated<RedisOptions, RedisOptionsValidator>();
         services.AddOptions<AuthOptions>().BindConfiguration(AuthOptions.Section).Validated<AuthOptions, AuthOptionsValidator>();
         services.AddOptions<AlertOptions>().BindConfiguration(AlertOptions.Section).Validated<AlertOptions, AlertOptionsValidator>();
+        services.AddOptions<DestinationsOptions>().BindConfiguration(DestinationsOptions.Section).Validated<DestinationsOptions, DestinationsOptionsValidator>();
         services.AddOptions<AiOptions>().BindConfiguration(AiOptions.Section).Validated<AiOptions, AiOptionsValidator>();
         services.AddOptions<ReplayOptions>().BindConfiguration(ReplayOptions.Section).Validated<ReplayOptions, ReplayOptionsValidator>();
         services.AddOptions<PlatformOptions>().BindConfiguration(PlatformOptions.Section);
@@ -130,6 +133,10 @@ public static class HostingExtensions
         services.AddSingleton<CohortService>();
         services.AddSingleton<CatalogRepository>();
         services.AddSingleton<CatalogService>();
+        services.AddSingleton<DestinationRepository>();
+        services.AddSingleton(sp => sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<DestinationsOptions>>().Value);
+        services.AddSingleton<DestinationTester>();
+        services.AddSingleton<DestinationService>();
         services.AddSingleton<AlertRepository>();
         services.AddSingleton<RootCauseRepository>();
         services.AddSingleton<RootCauseService>();

@@ -245,6 +245,32 @@ export interface AlertInput {
   channel: AlertChannel; webhook_url?: string; email_to?: string[]; root_cause_dimensions?: RootCauseDimension[]
 }
 
+export type DestinationType = 'webhook' | 'kafka' | 's3'
+export type DestinationStatus = 'active' | 'paused' | 'failing'
+export type DestinationExportStatus = 'pending' | 'running' | 'done' | 'failed'
+export interface DestinationRow {
+  id: number; name: string; type: DestinationType; status: DestinationStatus; event_names: string[] | null
+  config: Record<string, unknown>; has_webhook_secret: boolean; has_sasl_username: boolean; has_sasl_password: boolean
+  has_ca_pem: boolean; has_access_key: boolean; has_secret_key: boolean; last_error: string | null; last_error_at: string | null
+  last_delivered_at: string | null; delivered_events: number; failing_since: string | null
+  last_test_result: string | null; last_test_at: string | null; created_by: string | null
+  created_at: string; updated_at: string
+}
+export interface DestinationBody {
+  name?: string; type?: DestinationType; event_names?: string[] | null; config?: Record<string, unknown>; secrets?: Record<string, string>
+}
+export interface DestinationsResponse { destinations: DestinationRow[] }
+export interface DestinationCreateResponse { destination: DestinationRow; webhook_secret: string | null }
+export interface DestinationSecretResponse { webhook_secret: string }
+export interface DestinationTestResponse { delivered: boolean; response_status: number | null; error: string | null }
+export interface DestinationExportRow {
+  day: string; status: DestinationExportStatus; rows: number; bytes: number; object_key: string | null; attempts: number
+  error: string | null; started_at: string | null; finished_at: string | null
+}
+export interface DestinationExportsResponse { exports: DestinationExportRow[] }
+export interface DestinationExportAcceptedResponse { day: string; status: DestinationExportStatus }
+
+
 export type FlagOp = 'eq' | 'neq' | 'contains' | 'not_contains' | 'in' | 'not_in' | 'gt' | 'gte' | 'lt' | 'lte' | 'is_set' | 'is_not_set' | 'in_cohort' | 'not_in_cohort'
 export type FlagScalar = string | number | boolean
 export interface FlagVariant { key: string; percentage: number }

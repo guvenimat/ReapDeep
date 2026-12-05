@@ -4,6 +4,7 @@ import type { Me } from '../api/types'
 import { CohortsContext, MetaContext, ActionsContext } from '../components/editors'
 import { EmptyState } from '../components/ui'
 import { Alerts } from '../features/alerts/Alerts'
+import { Destinations } from '../features/destinations/Destinations'
 import { Catalog } from '../features/catalog/Catalog'
 import { Cohorts } from '../features/cohorts/Cohorts'
 import { Events } from '../features/events/Events'
@@ -79,7 +80,7 @@ export function Workspace({ me, onLogout, onAccessChanged }: { me: Me; onLogout:
   const onQuery = (q: string) => setParams({ q })
   const onInsight = (id?: string) => setParams({ insight: id })
   const openPerson = (id?: string) => navigate('persons', id)
-  const showRange = route.tab !== 'persons' && route.tab !== 'groups' && route.tab !== 'settings' && route.tab !== 'cohorts' && route.tab !== 'catalog' && route.tab !== 'rfm' && route.tab !== 'alerts' && route.tab !== 'flags' && route.tab !== 'experiments' && route.tab !== 'ai' && route.tab !== 'platform'
+  const showRange = route.tab !== 'persons' && route.tab !== 'groups' && route.tab !== 'settings' && route.tab !== 'cohorts' && route.tab !== 'catalog' && route.tab !== 'rfm' && route.tab !== 'alerts' && route.tab !== 'destinations' && route.tab !== 'flags' && route.tab !== 'experiments' && route.tab !== 'ai' && route.tab !== 'platform'
 
   return (
     <MetaContext.Provider value={meta.data}>
@@ -112,6 +113,7 @@ export function Workspace({ me, onLogout, onAccessChanged }: { me: Me; onLogout:
               {route.tab === 'lifecycle' && <Lifecycle params={route.params} range={range} onChange={onQuery} onInsight={onInsight} />}
               {route.tab === 'rfm' && <Rfm params={route.params} onChange={onQuery} onInsight={onInsight} onCohortCreated={() => setCohortsVersion((v) => v + 1)} />}
               {route.tab === 'alerts' && <Alerts canManage={canManage} />}
+              {route.tab === 'destinations' && <Destinations canManage={canManage} />}
               {route.tab === 'flags' && <Flags canManage={canManage} />}
               {route.tab === 'stickiness' && <Stickiness params={route.params} range={range} onChange={onQuery} onInsight={onInsight} />}
               {route.tab === 'ai' && <AiPage canManage={canManage} />}

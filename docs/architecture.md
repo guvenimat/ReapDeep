@@ -446,6 +446,12 @@ The in-app bell also receives a "results are ready" entry when an experiment sto
 preferences are stored per user, project and kind; muted kinds are filtered out of the list and the
 unread count, while the underlying events stay in the table.
 
+### Destinations
+
+A destination is a per-project outbound integration. Streaming destinations (`webhook` and `kafka`) use one consumer group per destination on the `events` topic and commit the source offset only after the batch was delivered, giving at-least-once delivery. A new destination starts from events ingested after its creation; it does not backfill. The consumer filters by `project_id` and the optional event-name list and commits skipped offsets; it does not copy the person worker's identity filter. Webhook batches are bounded by event count, bytes and time. A deterministic delivery id (destination id, partition and first source offset) and the event id let receivers deduplicate. Permanent errors or an hour of transient failures move the destination to `failing` and stop it; there is no dead-letter table, so a poison event blocks that destination until the operator fixes the receiver or recreates it. Paused and failing destinations keep their committed offsets.
+
+S3 destinations export one UTC day at a time from StarRocks, not Kafka. The job writes gzip NDJSON to a temporary file, uploads it with the customer's credentials and records the result in `destination_exports`; the lease and next-attempt columns let a crashed worker reclaim a stale `running` row. The file is `{prefix}/project={project_id}/date=YYYY-MM-DD/events.ndjson.gz`; Parquet.Net was rejected because its AOT build produced `IL3053`/`IL2104` warnings. The customer bucket is never created by ReapDeep. Secret values are stored as AES-GCM ciphertext with a versioned key id and are only decrypted in the API and worker; responses expose presence flags, not values. Kafka credentials are mapped separately from the platform `KafkaSettings` because customer certificates are PEM text (`ssl.ca.pem`), not a local file path. The Kafka test action queues a request and the person worker performs it, keeping Confluent.Kafka out of the Query API AOT build. Person deletion and project deletion clean ReapDeep's copy only; data already delivered is the customer's responsibility, and events already in Kafka can still be delivered until retention expires.
+
 ## 7. Authentication and tenancy
 
 - **API keys** are project-scoped and read-only. Only a SHA-256 hash is stored; the key is shown once.
@@ -554,6 +560,7 @@ The system is verified end to end against the real stack rather than with mocks:
 | `deletion-test.ps1` | person and distinct ID deletion, returning users, tombstone purge, removal from cohorts |
 | `cohort-test.ps1` | cohort rules against known answers (identity merge, negation, OR, static lists, actions), history snapshots and `as_of` filters, the flag-use deletion guard, filters and breakdowns, 404/409, recalculation, purge |
 | `alerts-test.ps1` | alert validation, firing and resolving against known values, signed webhooks received by a local listener, trend/funnel/RFM metrics, in-app notifications and per-kind preferences, change and formula conditions, error states, cascade on insight deletion |
+| `destinations-test.ps1` | signed webhook batches and event filters, pause/resume, failing receivers, a customer Kafka topic, a customer S3 export with gzip NDJSON, write-only secrets and member access |
 | `rfm-lifecycle-test.ps1` | one customer per RFM segment with known scores (ties, merged identities, orders without `order_id`, invalid amounts), `rfm_segment` cohorts, every lifecycle state per day and the look-back |
 | `auth-test.ps1`, `settings-test.ps1` | sessions, roles, API keys, CORS, forwarded headers, StarRocks grants |
 | `web-test.ps1` | visitors, pageviews, sessions, bounces and durations against hand-built sessions (including a merged identity, a session without a pageview, a pageview without a session and an earlier custom event), local-time buckets, the previous period, entry pages, referrers, UTM values, devices, filters, cache, access and project isolation |
