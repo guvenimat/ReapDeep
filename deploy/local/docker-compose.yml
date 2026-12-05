@@ -41,8 +41,41 @@ x-query-api-environment: &query-api-environment
   OTEL_METRIC_EXPORT_INTERVAL: "10000"
   ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD:?Missing REDIS_PASSWORD in .env - run run-local.ps1},abortConnect=false
   Alerts__RunJob: "false"
+  ObjectStore__Endpoint: http://object-store:8333
+  ObjectStore__Bucket: reapdeep-replay
+  ObjectStore__AccessKey: ${OBJECT_STORE_ACCESS_KEY:?Missing OBJECT_STORE_ACCESS_KEY in .env - run run-local.ps1}
+  ObjectStore__SecretKey: ${OBJECT_STORE_SECRET_KEY:?Missing OBJECT_STORE_SECRET_KEY in .env - run run-local.ps1}
+  ObjectStore__Region: us-east-1
+  ObjectStore__UseTls: "false"
+  ObjectStore__ForcePathStyle: "true"
+  ObjectStore__TimeoutSeconds: "30"
 
 services:
+  object-store:
+    image: chrislusf/seaweedfs:4.56
+    container_name: reapdeep-object-store
+    mem_limit: 384m
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        cat >/tmp/s3.json <<EOF
+        {"identities":[{"name":"reapdeep","credentials":[{"accessKey":"$$OBJECT_STORE_ACCESS_KEY","secretKey":"$$OBJECT_STORE_SECRET_KEY"}],"actions":["Admin","Read","Write"]}]}
+        EOF
+        exec weed mini -dir=/data -ip.bind=0.0.0.0 -s3 -s3.port=8333 -bucket=reapdeep-replay -s3.config=/tmp/s3.json
+    ports:
+      - "127.0.0.1:8333:8333"
+    environment:
+      OBJECT_STORE_ACCESS_KEY: ${OBJECT_STORE_ACCESS_KEY:?Missing OBJECT_STORE_ACCESS_KEY in .env - run run-local.ps1}
+      OBJECT_STORE_SECRET_KEY: ${OBJECT_STORE_SECRET_KEY:?Missing OBJECT_STORE_SECRET_KEY in .env - run run-local.ps1}
+    volumes:
+      - object-store-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8333/status >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
   kafka:
     image: apache/kafka:4.1.0
     container_name: reapdeep-kafka
@@ -250,8 +283,18 @@ services:
         condition: service_healthy
       kafka-init:
         condition: service_completed_successfully
+      object-store:
+        condition: service_healthy
     environment:
       <<: *kafka-environment
+      ObjectStore__Endpoint: http://object-store:8333
+      ObjectStore__Bucket: reapdeep-replay
+      ObjectStore__AccessKey: ${OBJECT_STORE_ACCESS_KEY:?Missing OBJECT_STORE_ACCESS_KEY in .env - run run-local.ps1}
+      ObjectStore__SecretKey: ${OBJECT_STORE_SECRET_KEY:?Missing OBJECT_STORE_SECRET_KEY in .env - run run-local.ps1}
+      ObjectStore__Region: us-east-1
+      ObjectStore__UseTls: "false"
+      ObjectStore__ForcePathStyle: "true"
+      ObjectStore__TimeoutSeconds: "30"
       Kafka__CreateTopics: ${KAFKA_CREATE_TOPICS:-true}
       Kafka__Partitions: ${KAFKA_PARTITIONS:-6}
       Kafka__ReplicationFactor: ${KAFKA_REPLICATION_FACTOR:--1}
@@ -316,6 +359,14 @@ services:
       ConnectionStrings__Postgres: *postgres-connection
       ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD:?Missing REDIS_PASSWORD in .env - run run-local.ps1},abortConnect=false
       GeoIp__DatabasePath: /geoip/dbip-country-lite.mmdb
+      ObjectStore__Endpoint: http://object-store:8333
+      ObjectStore__Bucket: reapdeep-replay
+      ObjectStore__AccessKey: ${OBJECT_STORE_ACCESS_KEY:?Missing OBJECT_STORE_ACCESS_KEY in .env - run run-local.ps1}
+      ObjectStore__SecretKey: ${OBJECT_STORE_SECRET_KEY:?Missing OBJECT_STORE_SECRET_KEY in .env - run run-local.ps1}
+      ObjectStore__Region: us-east-1
+      ObjectStore__UseTls: "false"
+      ObjectStore__ForcePathStyle: "true"
+      ObjectStore__TimeoutSeconds: "30"
       OTEL_EXPORTER_OTLP_ENDPOINT: *otel-endpoint
       OTEL_METRIC_EXPORT_INTERVAL: "10000"
     volumes:
@@ -333,6 +384,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
   person-worker:
     build:
@@ -355,6 +408,17 @@ services:
       Cohorts__HistoryRetentionDays: "365"
       Recommendations__PollSeconds: "10"
       Recommendations__RefreshSeconds: "60"
+      Replay__RetentionDays: "30"
+      Replay__SweepSeconds: "2"
+      Replay__CleanupBatchSize: "100"
+      ObjectStore__Endpoint: http://object-store:8333
+      ObjectStore__Bucket: reapdeep-replay
+      ObjectStore__AccessKey: ${OBJECT_STORE_ACCESS_KEY:?Missing OBJECT_STORE_ACCESS_KEY in .env - run run-local.ps1}
+      ObjectStore__SecretKey: ${OBJECT_STORE_SECRET_KEY:?Missing OBJECT_STORE_SECRET_KEY in .env - run run-local.ps1}
+      ObjectStore__Region: us-east-1
+      ObjectStore__UseTls: "false"
+      ObjectStore__ForcePathStyle: "true"
+      ObjectStore__TimeoutSeconds: "30"
       ConnectionStrings__StarRocksOps: Server=starrocks;Port=9030;User ID=reapdeep_ops;Password=${STARROCKS_OPS_PASSWORD:?Missing STARROCKS_OPS_PASSWORD in .env};Database=analytics
       RoutineLoad__CheckSeconds: "10"
       OTEL_EXPORTER_OTLP_ENDPOINT: *otel-endpoint
@@ -521,4 +585,5 @@ volumes:
   starrocks-fe-meta:
   starrocks-be-storage:
   postgres-data:
+  object-store-data:
   tls-ca:

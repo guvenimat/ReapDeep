@@ -13,6 +13,8 @@ function Initialize-LocalEnv {
         KAFKA_SASL_TEST_PASSWORD = { [guid]::NewGuid().ToString('N') }
         POSTGRES_TLS_TEST_PASSWORD = { [guid]::NewGuid().ToString('N') }
         REDIS_TLS_TEST_PASSWORD = { [guid]::NewGuid().ToString('N') }
+        OBJECT_STORE_ACCESS_KEY = { "reapdeep" }
+        OBJECT_STORE_SECRET_KEY = { [guid]::NewGuid().ToString('N') }
     }
     $existing = if (Test-Path $path) { [IO.File]::ReadAllText($path) } else { "" }
     $missing = @($required.Keys | Where-Object { $existing -cnotmatch "(?m)^\s*$_\s*=" })
