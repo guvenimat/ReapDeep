@@ -117,7 +117,7 @@ secrets:
 | PostgreSQL password | Run `ALTER ROLE reapdeep PASSWORD '...'`, then update `ConnectionStrings__Postgres` or its `_FILE` value. The `postgres` container's `POSTGRES_PASSWORD` only applies on first init; an existing volume keeps the old password. | services that use PostgreSQL |
 | StarRocks role passwords | Change the matching `STARROCKS_*_PASSWORD` value or file. The migrate step runs `ALTER USER` every time, so it updates the database roles; update the connection strings too. | query-api, alert-runner and person-worker |
 | Redis password | Change `REDIS_PASSWORD` in the Redis configuration and in `ConnectionStrings__Redis` (or its `_FILE`). | Redis and every service that uses Redis |
-| Kafka SASL password | Change `Kafka__SaslPassword` or its `_FILE` value and restart the clients. The migrate step compares the stored settings hash and pauses, alters and resumes the routine loads once. | ingestion, person-worker, migrate and alert-runner |
+| Kafka SASL password | Change `Kafka__SaslPassword` or its `_FILE` value and restart the clients. The migrate step compares the stored settings hash and pauses, alters and resumes the routine loads once. | ingestion, person-worker and the next migrate run |
 | SMTP password and AI provider key | Change `Alerts__Smtp__Password` or `Ai__ApiKey`, or their `_FILE` values. | query-api and alert-runner |
 | Bootstrap admin password | `Auth__BootstrapPassword` is only used when the users table is empty. After the first start, change the password in Settings; changing the setting later has no effect. | none |
 | API keys | Create a new key in Settings, update the client, then revoke the old key. | none |
