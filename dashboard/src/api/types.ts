@@ -171,11 +171,12 @@ export interface HitRate {
 
 export type AlertCondition = 'above' | 'below' | 'increase' | 'decrease'
 export type AlertWindow = 'hour' | 'day' | 'week'
+export interface RootCauseDimension { scope: 'event' | 'person'; property: string }
 export interface Alert {
   id: number; name: string; insight_id: number; insight_name: string; metric: string | null; condition: AlertCondition; threshold: number; window: AlertWindow
   channel: AlertChannel; webhook_url: string | null; email_to: string[] | null; secret: string | null; enabled: boolean; state: 'pending' | 'ok' | 'firing' | 'error'
   last_value: number | null; previous_value: number | null; last_error: string | null; last_checked_at: string | null
-  next_check_at: string; created_by: string | null; created_at: string
+  next_check_at: string; created_by: string | null; created_at: string; root_cause_dimensions: RootCauseDimension[]
 }
 export interface AlertTestInput { alert_id?: number; name?: string; channel: AlertChannel; webhook_url?: string; email_to?: string[] }
 export interface AlertTestResult { delivered: boolean; response_status: number | null; error: string | null }
@@ -183,11 +184,33 @@ export interface AlertEvent {
   id: number; kind: 'fired' | 'resolved' | 'error'; value: number | null; previous_value: number | null; message: string
   response_status: number | null; delivery_error: string | null
   delivery_status: 'none' | 'pending' | 'delivered' | 'failed'; attempts: number; next_attempt_at: string | null; delivered_at: string | null; created_at: string
+  root_cause_status: 'ready' | 'unsupported' | 'failed' | null
+}
+export interface RootCauseSegment {
+  value: string; current: number; baseline: number; delta: number
+  contribution: number | null; share_current: number | null; share_baseline: number | null; p_value: number | null
+}
+export interface RootCauseDimensionResult {
+  scope: 'event' | 'person'; property: string; explained: number; segments: RootCauseSegment[]
+}
+export interface RootCauseTopSegment {
+  scope: 'event' | 'person'; property: string; value: string
+  current: number; baseline: number; delta: number
+  contribution: number | null; share_current: number | null; share_baseline: number | null
+  p_value: number | null; significant: boolean
+}
+export interface RootCauseResult {
+  metric: string; window: string; current_from: string; current_to: string; baseline_from: string; baseline_to: string
+  current_total: number; baseline_total: number; delta: number; change_pct: number | null; segments_tested: number
+  dimensions: RootCauseDimensionResult[]; top_segments: RootCauseTopSegment[]
+}
+export interface RootCauseResponse {
+  status: 'ready' | 'unsupported' | 'failed'; result: RootCauseResult | null; error: string | null; created_at: string
 }
 export type AlertChannel = 'webhook' | 'slack' | 'email'
 export interface AlertInput {
   name: string; insight_id: number; condition: AlertCondition; threshold: number; window: AlertWindow; enabled: boolean
-  channel: AlertChannel; webhook_url?: string; email_to?: string[]
+  channel: AlertChannel; webhook_url?: string; email_to?: string[]; root_cause_dimensions?: RootCauseDimension[]
 }
 
 export type FlagOp = 'eq' | 'neq' | 'contains' | 'not_contains' | 'in' | 'not_in' | 'gt' | 'gte' | 'lt' | 'lte' | 'is_set' | 'is_not_set' | 'in_cohort' | 'not_in_cohort'

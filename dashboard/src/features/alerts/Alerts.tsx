@@ -1,9 +1,12 @@
 import { useState, type FormEvent } from 'react'
 import { api, errorMessage } from '../../api/client'
-import type { Alert, AlertChannel, AlertCondition, AlertEvent, AlertWindow, RfmSegmentKey } from '../../api/types'
+import type { AiAnswer, Alert, AlertChannel, AlertCondition, AlertEvent, AlertWindow, RootCauseDimension, RootCauseResponse, RfmSegmentKey } from '../../api/types'
+import { SuggestInput, propList } from '../../components/editors'
 import { Badge, Card, FormMessage, IconButton, Status } from '../../components/ui'
-import { ago, dateTime, num } from '../../lib/format'
+import { ago, dateTime, num, pct, signedPct } from '../../lib/format'
 import { useAction, useQuery } from '../../lib/hooks'
+import { AiAnswerView } from '../ai/AiAnswer'
+import { useAiFeature } from '../ai/AiAccess'
 import { RFM_SEGMENT_KEYS, RFM_SEGMENT_NAMES } from '../rfm/segments'
 
 const CONDITIONS: { id: AlertCondition; label: string; unit: string }[] = [
@@ -15,6 +18,8 @@ const CONDITIONS: { id: AlertCondition; label: string; unit: string }[] = [
 const WINDOWS: { id: AlertWindow; label: string }[] = [
   { id: 'hour', label: 'last hour' }, { id: 'day', label: 'last day' }, { id: 'week', label: 'last week' },
 ]
+const DEFAULT_ROOT_CAUSE_DIMENSIONS = '$device_type, $browser, $os, $referring_domain, utm_source, utm_medium, utm_campaign'
+const MAX_ROOT_CAUSE_DIMENSIONS = 5
 
 const metricLabel = (metric: string | null) => {
   if (!metric || metric === 'trend') return ''
@@ -142,9 +147,46 @@ function destination(a: Alert) {
 
 function AlertHistory({ alert, canManage }: { alert: Alert; canManage: boolean }) {
   const [version, setVersion] = useState(0)
+  const [selected, setSelected] = useState<number>()
+  const [rootCause, setRootCause] = useState<RootCauseResponse>()
+  const [answer, setAnswer] = useState<AiAnswer>()
+  const [rootCauseBusy, setRootCauseBusy] = useState(false)
+  const [explainBusy, setExplainBusy] = useState(false)
+  const [rootCauseError, setRootCauseError] = useState<string>()
   const events = useQuery((signal) => api.alertEvents(alert.id, signal), [alert.id, version])
   const action = useAction()
+  const aiAvailable = useAiFeature('insight_explain')
   const retry = (e: AlertEvent) => action.run(() => api.retryAlertEvent(alert.id, e.id).then(() => setVersion((v) => v + 1)))
+  const openRootCause = async (eventId: number) => {
+    if (selected === eventId) {
+      setSelected(undefined)
+      return
+    }
+    setSelected(eventId)
+    setRootCause(undefined)
+    setAnswer(undefined)
+    setRootCauseError(undefined)
+    setRootCauseBusy(true)
+    try {
+      setRootCause(await api.alertRootCause(alert.id, eventId))
+    } catch (err) {
+      setRootCauseError(errorMessage(err))
+    } finally {
+      setRootCauseBusy(false)
+    }
+  }
+  const explain = async () => {
+    if (!selected) return
+    setExplainBusy(true)
+    setRootCauseError(undefined)
+    try {
+      setAnswer(await api.explainAlertRootCause(alert.id, selected))
+    } catch (err) {
+      setRootCauseError(errorMessage(err))
+    } finally {
+      setExplainBusy(false)
+    }
+  }
   return (
     <Card testId="alert-history" title={`History of ${alert.name}`} meta={destination(alert)}>
       <FormMessage error={action.error} />
@@ -157,7 +199,13 @@ function AlertHistory({ alert, canManage }: { alert: Alert; canManage: boolean }
                 <tr key={e.id}>
                   <td className="nowrap muted">{dateTime(e.created_at)}</td>
                   <td><Badge tone={e.kind === 'resolved' ? 'good' : 'danger'}>{e.kind}</Badge></td>
-                  <td>{e.message}</td>
+                  <td>
+                    {e.message}
+                    {e.root_cause_status && (
+                      <button type="button" className="link root-cause" data-event={e.id}
+                        onClick={() => void openRootCause(e.id)}>{selected === e.id ? 'Hide root cause' : 'Root cause'}</button>
+                    )}
+                  </td>
                   <td className="nowrap"><Delivery e={e} /></td>
                   {canManage && (
                     <td className="num">
@@ -172,6 +220,75 @@ function AlertHistory({ alert, canManage }: { alert: Alert; canManage: boolean }
           </table>
         </div>
       </Status>
+      {selected && (
+        <div className="stack" data-testid="alert-root-cause">
+          {rootCauseBusy && <p className="muted small">Loading root cause…</p>}
+          {rootCauseError && <p className="form-message error" role="alert">{rootCauseError}</p>}
+          {rootCause && rootCause.status !== 'ready' && (
+            <p className="editor-hint">{rootCause.status === 'unsupported' ? `Root cause is not available: ${rootCause.error ?? 'unsupported metric'}.` : `Root cause failed: ${rootCause.error ?? 'unknown error'}.`}</p>
+          )}
+          {rootCause?.status === 'ready' && rootCause.result && (
+            <>
+              <p className="muted small">
+                {rootCause.result.window} window · {num(rootCause.result.current_total)} now vs {num(rootCause.result.baseline_total)} before ·
+                {' '}{num(rootCause.result.delta)} delta · {rootCause.result.change_pct === null ? 'no baseline' : signedPct(rootCause.result.change_pct)}
+              </p>
+              {rootCause.result.top_segments.length > 0 && (
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>Dimension</th><th>Value</th><th className="num">Current</th><th className="num">Baseline</th><th className="num">Delta</th><th className="num">Contribution</th><th>Significant</th></tr></thead>
+                    <tbody>
+                      {rootCause.result.top_segments.map((s) => (
+                        <tr key={`${s.scope}-${s.property}-${s.value}`}>
+                          <td>{s.scope}.{s.property}</td>
+                          <td>{s.value}</td>
+                          <td className="num">{num(s.current)}</td>
+                          <td className="num">{num(s.baseline)}</td>
+                          <td className="num">{num(s.delta)}</td>
+                          <td className="num">{s.contribution === null ? '—' : pct(s.contribution)}</td>
+                          <td>{s.significant ? 'Yes' : 'No'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {rootCause.result.dimensions.map((d) => (
+                <details key={`${d.scope}-${d.property}`}>
+                  <summary>{d.scope}.{d.property} · explains {pct(d.explained)}</summary>
+                  {d.segments.length === 0
+                    ? <p className="editor-hint">No segments in this window.</p>
+                    : (
+                      <div className="table-wrap">
+                        <table>
+                          <thead><tr><th>Value</th><th className="num">Current</th><th className="num">Baseline</th><th className="num">Delta</th><th className="num">Contribution</th><th className="num">p</th></tr></thead>
+                          <tbody>
+                            {d.segments.map((s) => (
+                              <tr key={`${d.scope}-${d.property}-${s.value}`}>
+                                <td>{s.value}</td>
+                                <td className="num">{num(s.current)}</td>
+                                <td className="num">{num(s.baseline)}</td>
+                                <td className="num">{num(s.delta)}</td>
+                                <td className="num">{s.contribution === null ? '—' : pct(s.contribution)}</td>
+                                <td className="num">{s.p_value === null ? '—' : s.p_value.toFixed(4)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                </details>
+              ))}
+              {aiAvailable && (
+                <div>
+                  <button type="button" onClick={() => void explain()} disabled={explainBusy}>{explainBusy ? 'Thinking…' : 'Explain'}</button>
+                  {answer && <AiAnswerView answer={answer} />}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </Card>
   )
 }
@@ -188,6 +305,7 @@ function AlertEditor({ alert, onSaved, onCancel }: { alert?: Alert; onSaved: (a:
   const [url, setUrl] = useState(alert?.webhook_url ?? '')
   const [channel, setChannel] = useState<AlertChannel>(alert?.channel ?? 'webhook')
   const [emails, setEmails] = useState((alert?.email_to ?? []).join(', '))
+  const [rootCause, setRootCause] = useState<RootCauseDimension[]>(alert?.root_cause_dimensions ?? [])
   const recipients = emails.split(/[\s,;]+/).map((e) => e.trim()).filter(Boolean)
   const target = channel === 'email' ? recipients.length > 0 : url.trim() !== ''
   const [enabled, setEnabled] = useState(alert?.enabled ?? true)
@@ -209,6 +327,11 @@ function AlertEditor({ alert, onSaved, onCancel }: { alert?: Alert; onSaved: (a:
       if (condition === 'increase' || condition === 'decrease') setCondition('above')
     }
   }
+
+  const updateDimension = (index: number, patch: Partial<RootCauseDimension>) =>
+    setRootCause((rows) => rows.map((row, i) => i === index ? { ...row, ...patch } : row))
+  const changeDimensionScope = (index: number, scope: RootCauseDimension['scope']) =>
+    updateDimension(index, { scope, property: '' })
 
   const sendTest = async () => {
     setBusy(true)
@@ -236,6 +359,7 @@ function AlertEditor({ alert, onSaved, onCancel }: { alert?: Alert; onSaved: (a:
       const body = {
         name: name.trim(), insight_id: Number(insightId), metric: effectiveMetric, condition, threshold: Number(threshold), window: span, enabled, channel,
         ...(channel === 'email' ? { email_to: recipients } : { webhook_url: url.trim() }),
+        root_cause_dimensions: rootCause.filter((d) => d.property.trim() !== ''),
       }
       onSaved(alert ? await api.updateAlert(alert.id, body) : await api.createAlert(body), !alert)
     } catch (err) {
@@ -291,6 +415,32 @@ function AlertEditor({ alert, onSaved, onCancel }: { alert?: Alert; onSaved: (a:
           </select>
           <input type="number" step="any" className="narrow" value={threshold} onChange={(e) => setThreshold(e.target.value)} aria-label="Threshold" />
           {unit && <span>{unit === '%' ? 'percent' : '% compared with the window before'}</span>}
+        </div>
+        <div className="field-pair">
+          <div className="field">
+            <span>Root cause dimensions</span>
+            <span className="muted small">Always scanned: {DEFAULT_ROOT_CAUSE_DIMENSIONS}</span>
+          </div>
+        </div>
+        {rootCause.map((dimension, index) => (
+          <div className="row" data-root-cause-dimension="" key={`${index}-${dimension.scope}`}>
+            <label className="inline" htmlFor={`root-cause-scope-${index}`}>Scope
+              <select id={`root-cause-scope-${index}`} value={dimension.scope} aria-label="Root cause scope"
+                onChange={(e) => changeDimensionScope(index, e.target.value as RootCauseDimension['scope'])}>
+                <option value="event">Event</option>
+                <option value="person">Person</option>
+              </select>
+            </label>
+            <SuggestInput id={`root-cause-property-${index}`} list={propList(dimension.scope)} placeholder="property"
+              value={dimension.property} onChange={(property) => updateDimension(index, { property })} aria-label="Root cause property" />
+            <IconButton icon="close" label="Remove root cause dimension"
+              onClick={() => setRootCause((rows) => rows.filter((_, i) => i !== index))} />
+          </div>
+        ))}
+        <div className="row">
+          <button type="button" onClick={() => setRootCause((rows) => [...rows, { scope: 'event', property: '' }])}
+            disabled={rootCause.length >= MAX_ROOT_CAUSE_DIMENSIONS}>Add dimension</button>
+          <span className="editor-hint">Up to {MAX_ROOT_CAUSE_DIMENSIONS} extra event or person properties. Saved for the next fired event.</span>
         </div>
         <div className="field-pair">
           <label className="field"><span>Send to</span>

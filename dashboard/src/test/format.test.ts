@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bucketLabel, compact, initials, niceTicks, pct, shortId } from '../lib/format'
+import { bucketLabel, compact, initials, niceTicks, pct, shortId, signedPct } from '../lib/format'
 
 describe('format', () => {
   it('formats buckets for each interval', () => {
@@ -14,6 +14,9 @@ describe('format', () => {
     expect(compact(950)).toBe('950')
     expect(compact(12_500)).toBe('12.5K')
     expect(pct(0.1234)).toBe('12.3%')
+    expect(signedPct(42.85)).toBe('+42.9%')
+    expect(signedPct(-5)).toBe('-5%')
+    expect(signedPct(0)).toBe('0%')
   })
 
   it('builds round axis ticks that cover the maximum', () => {
