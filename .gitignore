@@ -15,6 +15,12 @@ Thumbs.db
 
 *.log
 .env
+__pycache__/
+.venv/
+*.egg-info/
+.pytest_cache/
+dist-py/
+artifacts/
 deploy/local/load-test-results/
 deploy/local/geoip/*
 !deploy/local/geoip/.gitkeep

@@ -123,11 +123,51 @@ Check "imported orders are stored 60 days back" (WaitFor { (Total "order_complet
 Check "the captured event carries the flag value" (WaitFor { (Total "checkout_started" "new_checkout" "true" $now.AddDays(-1) $now.AddDays(1)) -ge 1 -and (Total "checkout_started" "tag" $tag $now.AddDays(-1) $now.AddDays(1)) -eq 1 } 60)
 Check "the SDK sent one exposure event for the flag" (WaitFor { (Total '$feature_flag_called' '$feature_flag' $flagKey $now.AddDays(-1) $now.AddDays(1)) -eq 1 } 60)
 
+Write-Host "`n4b) Python server SDK (sample app inside the compose network)"
+$pyTag = "py$tag"
+$pyFlagKey = "srv-$pyTag"
+$pyFlag = (S POST "/flags" @{ key = $pyFlagKey; enabled = $true; conditions = @(@{ property = "plan"; op = "in"; value = @("pro", "team") }) }).Json
+$pyOut = docker run --rm --network reapdeep_default --memory 256m -e "ReapDeep__ServerKey=$sk" -e "ReapDeep__IngestionUrl=http://ingestion:8000" -e "ReapDeep__RecommenderUrl=http://recommender:8002" -e "PYTHONPATH=/sdk" -v "${repo}/sdk/python:/sdk:ro" python:3.13-slim python /sdk/samples/sample.py $pyTag
+$pyLine = @($pyOut | Where-Object { $_ -like '{*' })[-1]
+$pyResult = if ($pyLine) { $pyLine | ConvertFrom-Json } else { $null }
+Check "the Python sample imports 120 orders, loads the flags and sees the flag on for a pro customer -> $pyLine" ($pyResult -and $pyResult.imported -eq 120 -and $pyResult.rejected -eq 0 -and $pyResult.flags_loaded -and $pyResult.flag_enabled)
+Check "Python-imported orders are stored 60 days back" (WaitFor { (Total "order_completed" "tag" $pyTag $past.AddDays(-1) $past.AddDays(1)) -eq 120 } 90)
+Check "the Python captured event carries the flag value" (WaitFor { (Total "checkout_started" "new_checkout" "true" $now.AddDays(-1) $now.AddDays(1)) -ge 1 -and (Total "checkout_started" "tag" $pyTag $now.AddDays(-1) $now.AddDays(1)) -eq 1 } 60)
+Check "the Python SDK sent one exposure event for the flag" (WaitFor { (Total '$feature_flag_called' '$feature_flag' $pyFlagKey $now.AddDays(-1) $now.AddDays(1)) -eq 1 } 60)
+
+Write-Host "`n4c) Node server SDK (sample app inside the compose network)"
+$nodeTag = "node$tag"
+$nodeFlagKey = "srv-$nodeTag"
+$nodeFlag = (S POST "/flags" @{ key = $nodeFlagKey; enabled = $true; conditions = @(@{ property = "plan"; op = "in"; value = @("pro", "team") }) }).Json
+$nodeDir = Join-Path $repo "sdk/node"
+$npm = if ($env:OS -eq "Windows_NT") { "npm.cmd" } else { "npm" }
+if (-not (Test-Path (Join-Path $nodeDir "dist/index.js"))) {
+    if (-not (Test-Path (Join-Path $nodeDir "node_modules"))) {
+        Push-Location $nodeDir
+        & $npm ci
+        if ($LASTEXITCODE -ne 0) { Pop-Location; throw "npm ci failed" }
+        Pop-Location
+    }
+    Push-Location $nodeDir
+    & $npm run build
+    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "npm run build failed" }
+    Pop-Location
+}
+$nodeOut = docker run --rm --network reapdeep_default --memory 256m -e "ReapDeep__ServerKey=$sk" -e "ReapDeep__IngestionUrl=http://ingestion:8000" -e "ReapDeep__RecommenderUrl=http://recommender:8002" -v "${repo}/sdk/node:/sdk:ro" node:22-slim node /sdk/samples/sample.mjs $nodeTag
+$nodeLine = @($nodeOut | Where-Object { $_ -like '{*' })[-1]
+$nodeResult = if ($nodeLine) { $nodeLine | ConvertFrom-Json } else { $null }
+Check "the Node sample imports 120 orders, loads the flags and sees the flag on for a pro customer -> $nodeLine" ($nodeResult -and $nodeResult.imported -eq 120 -and $nodeResult.rejected -eq 0 -and $nodeResult.flags_loaded -and $nodeResult.flag_enabled)
+Check "Node-imported orders are stored 60 days back" (WaitFor { (Total "order_completed" "tag" $nodeTag $past.AddDays(-1) $past.AddDays(1)) -eq 120 } 90)
+Check "the Node captured event carries the flag value" (WaitFor { (Total "checkout_started" "new_checkout" "true" $now.AddDays(-1) $now.AddDays(1)) -ge 1 -and (Total "checkout_started" "tag" $nodeTag $now.AddDays(-1) $now.AddDays(1)) -eq 1 } 60)
+Check "the Node SDK sent one exposure event for the flag" (WaitFor { (Total '$feature_flag_called' '$feature_flag' $nodeFlagKey $now.AddDays(-1) $now.AddDays(1)) -eq 1 } 60)
+
 Write-Host "`n5) Revocation"
 $null = S DELETE "/api-keys/$($created.api_key.id)"
 Check "a revoked server key stops working within the 30 s refresh" (WaitFor { (Batch $sk @(@{ event = "server_ping"; distinct_id = "ping-$tag" })).Status -eq 401 -and (Definitions $sk).Status -eq 401 } 45)
 
 $null = S DELETE "/flags/$($flag.id)"
+$null = S DELETE "/flags/$($pyFlag.id)"
+$null = S DELETE "/flags/$($nodeFlag.id)"
 $null = S DELETE "/api-keys/$($readKey.api_key.id)"
 
 if ($script:failed -eq 0) { Write-Host "`nPASSED: all server ingestion checks" -ForegroundColor Green }

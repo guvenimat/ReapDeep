@@ -128,6 +128,22 @@ public partial class ContractTests
     }
 
     [Fact]
+    public void The_SDK_wire_fields_match_the_shared_fixture()
+    {
+        using var doc = JsonDocument.Parse(Source("sdk", "testdata", "ingestion-fields.json"));
+        var capture = doc.RootElement.GetProperty("capture_request").EnumerateArray().Select(v => v.GetString()!).ToHashSet(StringComparer.Ordinal);
+        var batch = doc.RootElement.GetProperty("batch_request").EnumerateArray().Select(v => v.GetString()!).ToHashSet(StringComparer.Ordinal);
+        var eventFields = doc.RootElement.GetProperty("event").EnumerateArray().Select(v => v.GetString()!).ToHashSet(StringComparer.Ordinal);
+
+        Assert.Equal(JsonPropertyNames(typeof(CaptureRequest)), capture);
+        Assert.Equal(JsonPropertyNames(typeof(CaptureEvent)), eventFields);
+        Assert.Equal(capture.Where(n => n is not ("api_key" or "sent_at")).ToHashSet(StringComparer.Ordinal), batch);
+    }
+
+    static HashSet<string> JsonPropertyNames(Type t) =>
+        [.. t.GetProperties().Select(p => p.GetCustomAttribute<JsonPropertyNameAttribute>()!.Name)];
+
+    [Fact]
     public void Dashboard_types_only_use_fields_the_Query_API_has()
     {
         var types = Source("dashboard", "src", "api", "types.ts");

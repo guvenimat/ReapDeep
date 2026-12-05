@@ -1,0 +1,922 @@
+{
+  "flags": [
+    {
+      "key": "rollout-40",
+      "salt": "s1",
+      "rollout_percentage": 40,
+      "variants": [],
+      "conditions": []
+    },
+    {
+      "key": "rollout-100",
+      "salt": "s2",
+      "rollout_percentage": 100,
+      "variants": [],
+      "conditions": []
+    },
+    {
+      "key": "variants-ab",
+      "salt": "s3",
+      "rollout_percentage": 100,
+      "variants": [
+        {
+          "key": "control",
+          "percentage": 50
+        },
+        {
+          "key": "test",
+          "percentage": 50
+        }
+      ],
+      "conditions": []
+    },
+    {
+      "key": "eq-plan",
+      "salt": "s4",
+      "rollout_percentage": 100,
+      "variants": [],
+      "conditions": [
+        {
+          "property": "plan",
+          "op": "eq",
+          "value": "pro"
+        }
+      ]
+    },
+    {
+      "key": "neq-plan",
+      "salt": "s5",
+      "rollout_percentage": 100,
+      "variants": [],
+      "conditions": [
+        {
+          "property": "plan",
+          "op": "neq",
+          "value": "pro"
+        }
+      ]
+    },
+    {
+      "key": "in-plan",
+      "salt": "s6",
+      "rollout_percentage": 100,
+      "variants": [],
+      "conditions": [
+        {
+          "property": "plan",
+          "op": "in",
+          "value": [
+            "pro",
+            "Team"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "not-in-plan",
+      "salt": "s7",
+      "rollout_percentage": 100,
+      "variants": [],
+      "conditions": [
+        {
+          "property": "plan",
+          "op": "not_in",
+          "value": [
+            "pro",
+            "Team"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "contains-email",
+      "salt": "s8",
+      "rollout_percentage": 100,
+      "variants": [],
+      "conditions": [
+        {
+          "property": "email",
+          "op": "contains",
+          "value": "@EXAMPLE"
+        }
+      ]
+    },
+    {
+      "key": "not-contains-email",
+      "salt": "s9",
+      "rollout_percentage": 100,
+      "variants": [],
+      "conditions": [
+        {
+          "property": "email",
+          "op": "not_contains",
+          "value": "@example.test"
+        }
+      ]
+    },
+    {
+      "key": "gt-orders",
+      "salt": "s10",
+      "rollout_percentage": 100,
+      "variants": [],
+      "conditions": [
+        {
+          "property": "orders",
+          "op": "gt",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "key": "gte-orders",
+      "salt": "s11",
+      "rollout_percentage": 100,
+      "variants": [],
+      "conditions": [
+        {
+          "property": "orders",
+          "op": "gte",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "key": "lt-orders",
+      "salt": "s12",
+      "rollout_percentage": 100,
+      "variants": [],
+      "conditions": [
+        {
+          "property": "orders",
+          "op": "lt",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "key": "lte-orders",
+      "salt": "s13",
+      "rollout_percentage": 100,
+      "variants": [],
+      "conditions": [
+        {
+          "property": "orders",
+          "op": "lte",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "key": "is-set-plan",
+      "salt": "s14",
+      "rollout_percentage": 100,
+      "variants": [],
+      "conditions": [
+        {
+          "property": "plan",
+          "op": "is_set"
+        }
+      ]
+    },
+    {
+      "key": "is-not-set-plan",
+      "salt": "s15",
+      "rollout_percentage": 100,
+      "variants": [],
+      "conditions": [
+        {
+          "property": "plan",
+          "op": "is_not_set"
+        }
+      ]
+    },
+    {
+      "key": "in-cohort",
+      "salt": "s16",
+      "rollout_percentage": 100,
+      "variants": [],
+      "conditions": [
+        {
+          "property": "$cohort",
+          "op": "in_cohort",
+          "value": 7
+        }
+      ]
+    },
+    {
+      "key": "not-in-cohort",
+      "salt": "s17",
+      "rollout_percentage": 100,
+      "variants": [],
+      "conditions": [
+        {
+          "property": "$cohort",
+          "op": "not_in_cohort",
+          "value": 7
+        }
+      ]
+    },
+    {
+      "key": "vip",
+      "salt": "s18",
+      "rollout_percentage": 100,
+      "variants": [],
+      "conditions": [
+        {
+          "property": "plan",
+          "op": "in",
+          "value": [
+            "pro",
+            "Team"
+          ]
+        },
+        {
+          "property": "orders",
+          "op": "gte",
+          "value": 3
+        },
+        {
+          "property": "email",
+          "op": "not_contains",
+          "value": "@example.test"
+        }
+      ]
+    }
+  ],
+  "people": [
+    {
+      "identity": "user-0",
+      "properties": {}
+    },
+    {
+      "identity": "user-1",
+      "properties": {
+        "plan": "pro",
+        "orders": "10",
+        "email": "a@example.com"
+      }
+    },
+    {
+      "identity": "user-2",
+      "properties": {
+        "plan": "PRO",
+        "orders": "3",
+        "email": "b@example.com"
+      }
+    },
+    {
+      "identity": "user-3",
+      "properties": {
+        "plan": "team",
+        "orders": "2.5",
+        "email": "c@example.test"
+      }
+    },
+    {
+      "identity": "user-4",
+      "properties": {
+        "plan": "free",
+        "orders": "3",
+        "email": "d@example.com",
+        "country": "TR"
+      }
+    },
+    {
+      "identity": "user-5",
+      "properties": {
+        "orders": "3"
+      }
+    },
+    {
+      "identity": "\u00FCn\u00EFcode-\u7528\u6237",
+      "properties": {
+        "plan": "Pro",
+        "orders": "3",
+        "email": "e@example.com"
+      }
+    },
+    {
+      "identity": "user-7",
+      "properties": {
+        "plan": "pro",
+        "orders": "3",
+        "email": "f@example.com",
+        "tags": "x"
+      }
+    }
+  ],
+  "expected": {
+    "rollout-40": {
+      "user-0": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-1": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-2": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-3": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-4": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-5": {
+        "enabled": false,
+        "variant": null
+      },
+      "\u00FCn\u00EFcode-\u7528\u6237": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-7": {
+        "enabled": true,
+        "variant": null
+      }
+    },
+    "rollout-100": {
+      "user-0": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-1": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-2": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-3": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-4": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-5": {
+        "enabled": true,
+        "variant": null
+      },
+      "\u00FCn\u00EFcode-\u7528\u6237": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-7": {
+        "enabled": true,
+        "variant": null
+      }
+    },
+    "variants-ab": {
+      "user-0": {
+        "enabled": true,
+        "variant": "test"
+      },
+      "user-1": {
+        "enabled": true,
+        "variant": "control"
+      },
+      "user-2": {
+        "enabled": true,
+        "variant": "test"
+      },
+      "user-3": {
+        "enabled": true,
+        "variant": "control"
+      },
+      "user-4": {
+        "enabled": true,
+        "variant": "control"
+      },
+      "user-5": {
+        "enabled": true,
+        "variant": "control"
+      },
+      "\u00FCn\u00EFcode-\u7528\u6237": {
+        "enabled": true,
+        "variant": "control"
+      },
+      "user-7": {
+        "enabled": true,
+        "variant": "test"
+      }
+    },
+    "eq-plan": {
+      "user-0": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-1": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-2": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-3": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-4": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-5": {
+        "enabled": false,
+        "variant": null
+      },
+      "\u00FCn\u00EFcode-\u7528\u6237": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-7": {
+        "enabled": true,
+        "variant": null
+      }
+    },
+    "neq-plan": {
+      "user-0": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-1": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-2": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-3": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-4": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-5": {
+        "enabled": true,
+        "variant": null
+      },
+      "\u00FCn\u00EFcode-\u7528\u6237": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-7": {
+        "enabled": false,
+        "variant": null
+      }
+    },
+    "in-plan": {
+      "user-0": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-1": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-2": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-3": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-4": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-5": {
+        "enabled": false,
+        "variant": null
+      },
+      "\u00FCn\u00EFcode-\u7528\u6237": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-7": {
+        "enabled": true,
+        "variant": null
+      }
+    },
+    "not-in-plan": {
+      "user-0": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-1": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-2": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-3": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-4": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-5": {
+        "enabled": true,
+        "variant": null
+      },
+      "\u00FCn\u00EFcode-\u7528\u6237": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-7": {
+        "enabled": false,
+        "variant": null
+      }
+    },
+    "contains-email": {
+      "user-0": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-1": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-2": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-3": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-4": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-5": {
+        "enabled": false,
+        "variant": null
+      },
+      "\u00FCn\u00EFcode-\u7528\u6237": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-7": {
+        "enabled": true,
+        "variant": null
+      }
+    },
+    "not-contains-email": {
+      "user-0": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-1": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-2": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-3": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-4": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-5": {
+        "enabled": true,
+        "variant": null
+      },
+      "\u00FCn\u00EFcode-\u7528\u6237": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-7": {
+        "enabled": true,
+        "variant": null
+      }
+    },
+    "gt-orders": {
+      "user-0": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-1": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-2": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-3": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-4": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-5": {
+        "enabled": false,
+        "variant": null
+      },
+      "\u00FCn\u00EFcode-\u7528\u6237": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-7": {
+        "enabled": false,
+        "variant": null
+      }
+    },
+    "gte-orders": {
+      "user-0": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-1": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-2": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-3": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-4": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-5": {
+        "enabled": true,
+        "variant": null
+      },
+      "\u00FCn\u00EFcode-\u7528\u6237": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-7": {
+        "enabled": true,
+        "variant": null
+      }
+    },
+    "lt-orders": {
+      "user-0": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-1": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-2": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-3": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-4": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-5": {
+        "enabled": false,
+        "variant": null
+      },
+      "\u00FCn\u00EFcode-\u7528\u6237": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-7": {
+        "enabled": false,
+        "variant": null
+      }
+    },
+    "lte-orders": {
+      "user-0": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-1": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-2": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-3": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-4": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-5": {
+        "enabled": true,
+        "variant": null
+      },
+      "\u00FCn\u00EFcode-\u7528\u6237": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-7": {
+        "enabled": true,
+        "variant": null
+      }
+    },
+    "is-set-plan": {
+      "user-0": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-1": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-2": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-3": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-4": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-5": {
+        "enabled": false,
+        "variant": null
+      },
+      "\u00FCn\u00EFcode-\u7528\u6237": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-7": {
+        "enabled": true,
+        "variant": null
+      }
+    },
+    "is-not-set-plan": {
+      "user-0": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-1": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-2": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-3": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-4": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-5": {
+        "enabled": true,
+        "variant": null
+      },
+      "\u00FCn\u00EFcode-\u7528\u6237": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-7": {
+        "enabled": false,
+        "variant": null
+      }
+    },
+    "in-cohort": {
+      "user-0": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-1": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-2": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-3": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-4": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-5": {
+        "enabled": false,
+        "variant": null
+      },
+      "\u00FCn\u00EFcode-\u7528\u6237": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-7": {
+        "enabled": false,
+        "variant": null
+      }
+    },
+    "not-in-cohort": {
+      "user-0": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-1": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-2": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-3": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-4": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-5": {
+        "enabled": true,
+        "variant": null
+      },
+      "\u00FCn\u00EFcode-\u7528\u6237": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-7": {
+        "enabled": true,
+        "variant": null
+      }
+    },
+    "vip": {
+      "user-0": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-1": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-2": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-3": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-4": {
+        "enabled": false,
+        "variant": null
+      },
+      "user-5": {
+        "enabled": false,
+        "variant": null
+      },
+      "\u00FCn\u00EFcode-\u7528\u6237": {
+        "enabled": true,
+        "variant": null
+      },
+      "user-7": {
+        "enabled": true,
+        "variant": null
+      }
+    }
+  }
+}

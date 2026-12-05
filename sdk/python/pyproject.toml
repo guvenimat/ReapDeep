@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "reapdeep"
+dynamic = ["version"]
+description = "Server-side Python client for ReapDeep: event import with a server key and local feature flag evaluation."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Guven Imat" }]
+dependencies = []
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "License :: OSI Approved :: Apache Software License",
+]
+
+[project.urls]
+Repository = "https://github.com/guvenimat/ReapDeep"
+
+[tool.hatch.version]
+path = "reapdeep/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["reapdeep"]

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Xml.Linq;
 using ReapDeep.Analytics.Flags;
 using ReapDeep.Ingestion.Capture;
 using ReapDeep.Server;
@@ -56,6 +57,55 @@ public class ServerSdkTests
         }
         Assert.Equal(0, mismatches);
         Assert.Equal(FlagHashing.Bucket("k", "s", "r", "ünïcode-id"), LocalFlag.Bucket("k", "s", "r", "ünïcode-id"));
+    }
+
+    [Fact]
+    public void The_shared_flag_vectors_match_both_evaluators()
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(FindRoot(), "sdk", "testdata", "flag-vectors.json")));
+        var flags = doc.RootElement.GetProperty("flags");
+        var definitions = "{\"flags\":" + flags.GetRawText() + "}";
+        var local = LocalFlag.ParseDefinitions(definitions).ToDictionary(f => f.Key, StringComparer.Ordinal);
+        var compiled = flags.EnumerateArray().ToDictionary(
+            f => f.GetProperty("key").GetString()!,
+            f => new CompiledFlag(f.GetProperty("key").GetString()!, f.GetProperty("salt").GetString()!, f.GetProperty("rollout_percentage").GetInt32(),
+                FlagRules.ParseVariants(f.GetProperty("variants").GetRawText()), FlagRules.ParseConditions(f.GetProperty("conditions").GetRawText())),
+            StringComparer.Ordinal);
+        var expected = doc.RootElement.GetProperty("expected");
+        var checkedCount = 0;
+        foreach (var person in doc.RootElement.GetProperty("people").EnumerateArray())
+        {
+            var identity = person.GetProperty("identity").GetString()!;
+            var properties = person.GetProperty("properties").EnumerateObject()
+                .ToDictionary(p => p.Name, p => FlagRules.Text(p.Value), StringComparer.Ordinal);
+            foreach (var flag in flags.EnumerateArray())
+            {
+                var key = flag.GetProperty("key").GetString()!;
+                var expectedResult = expected.GetProperty(key).GetProperty(identity);
+                var expectedEnabled = expectedResult.GetProperty("enabled").GetBoolean();
+                var expectedVariant = expectedResult.GetProperty("variant").ValueKind == JsonValueKind.Null ? null : expectedResult.GetProperty("variant").GetString();
+                var localResult = local[key].Evaluate(identity, properties);
+                var compiledResult = compiled[key].Evaluate(identity, properties);
+                Assert.True(localResult.Enabled == expectedEnabled && localResult.Variant == expectedVariant, $"LocalFlag mismatch for {key}/{identity}");
+                Assert.True(compiledResult.Enabled == expectedEnabled && compiledResult.Variant == expectedVariant, $"CompiledFlag mismatch for {key}/{identity}");
+                checkedCount++;
+            }
+        }
+        Assert.Equal(18 * 8, checkedCount);
+    }
+
+    [Fact]
+    public void The_sdk_version_matches_the_package_version()
+    {
+        var document = XDocument.Load(Path.Combine(FindRoot(), "sdk", "dotnet", "src", "ReapDeep.Server", "ReapDeep.Server.csproj"));
+        Assert.Equal(EventJson.Version, document.Descendants("Version").Single().Value);
+    }
+
+    static string FindRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "ReapDeep.sln"))) dir = dir.Parent;
+        return dir?.FullName ?? throw new InvalidOperationException("Repository root not found");
     }
 
     [Fact]
