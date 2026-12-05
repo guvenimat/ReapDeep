@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 Set-Location -Path $PSScriptRoot
 . (Join-Path $PSScriptRoot "env.ps1")
 Add-Type -AssemblyName System.Net.Http
@@ -234,7 +234,61 @@ try {
     $r = (S POST "/alerts/$($per.id)/check").Json
     Check "formula insight: sum / unique users = 60 / 3 = 20 < 25 -> firing -> $($r.value)" ($r.state -eq "firing" -and $r.value -eq 20)
 
-    Write-Host "`n6) Errors and cleanup"
+    Write-Host "`n6) Root cause"
+    $rcEvent = "rc_$tag"
+    $rcNow = [DateTimeOffset]::UtcNow
+    $rcBase = $rcNow.AddMinutes(-100).ToString("o")
+    $rcCurrent = $rcNow.AddMinutes(-10).ToString("o")
+    $rcRows = @(
+        @{ event = $rcEvent; distinct_id = "rc-b1-$tag"; timestamp = $rcBase; properties = @{ '$device_type' = "mobile"; '$browser' = "Chrome"; '$os' = "Android"; plan = "pro" } },
+        @{ event = $rcEvent; distinct_id = "rc-b2-$tag"; timestamp = $rcBase; properties = @{ '$device_type' = "desktop"; '$browser' = "Chrome"; '$os' = "Windows"; plan = "free" } },
+        @{ event = $rcEvent; distinct_id = "rc-b3-$tag"; timestamp = $rcBase; properties = @{ '$device_type' = "desktop"; '$browser' = "Chrome"; '$os' = "Windows"; plan = "free" } },
+        @{ event = $rcEvent; distinct_id = "rc-b4-$tag"; timestamp = $rcBase; properties = @{ '$device_type' = "desktop"; '$browser' = "Firefox"; '$os' = "macOS"; plan = "free" } },
+        @{ event = $rcEvent; distinct_id = "rc-c1-$tag"; timestamp = $rcCurrent; properties = @{ '$device_type' = "mobile"; '$browser' = "Chrome"; '$os' = "Android"; plan = "pro" } },
+        @{ event = $rcEvent; distinct_id = "rc-c2-$tag"; timestamp = $rcCurrent; properties = @{ '$device_type' = "mobile"; '$browser' = "Chrome"; '$os' = "Android"; plan = "pro" } },
+        @{ event = $rcEvent; distinct_id = "rc-c3-$tag"; timestamp = $rcCurrent; properties = @{ '$device_type' = "mobile"; '$browser' = "Chrome"; '$os' = "Android"; plan = "free" } },
+        @{ event = $rcEvent; distinct_id = "rc-c4-$tag"; timestamp = $rcCurrent; properties = @{ '$device_type' = "mobile"; '$browser' = "Safari"; '$os' = "iOS"; plan = "free" } },
+        @{ event = $rcEvent; distinct_id = "rc-c5-$tag"; timestamp = $rcCurrent; properties = @{ '$device_type' = "mobile"; '$browser' = "Safari"; '$os' = "iOS"; plan = "free" } },
+        @{ event = $rcEvent; distinct_id = "rc-c6-$tag"; timestamp = $rcCurrent; properties = @{ '$device_type' = "desktop"; '$browser' = "Chrome"; '$os' = "Windows"; plan = "free" } }
+    )
+    $rcBody = @{ api_key = "pk_dev_local"; batch = $rcRows } | ConvertTo-Json -Depth 6 -Compress
+    $rcResponse = $plain.PostAsync("http://localhost:8000/capture", (New-Object System.Net.Http.StringContent($rcBody, [Text.Encoding]::UTF8, "text/plain"))).Result
+    Check "root cause events accepted" ([int]$rcResponse.StatusCode -eq 202)
+    $rcIngested = WaitFor { (S POST "/query/trends" @{ series = @(@{ event = $rcEvent }) }).Json.results[0].total -eq 10 } 60
+    Check "10 root cause events are queryable" $rcIngested
+    $rcInsight = (S POST "/insights" @{ name = "Root cause $tag"; kind = "trends"; query = @{ series = @(@{ event = $rcEvent; metric = "total" }); filters = @(); deduplicate = $false; chart = "line" } }).Json
+    $rcAlert = (S POST "/alerts" @{ name = "Root cause alert $tag"; insight_id = $rcInsight.id; condition = "increase"; threshold = 40; window = "hour";
+        webhook_url = $hookUrl; enabled = $false; root_cause_dimensions = @(@{ scope = "event"; property = "plan" }) }).Json
+    Check "an alert keeps its extra root cause dimension" (@($rcAlert.root_cause_dimensions).Count -eq 1 -and $rcAlert.root_cause_dimensions[0].property -eq "plan")
+    $rcCheck = (S POST "/alerts/$($rcAlert.id)/check").Json
+    Check "the root cause alert fires" ($rcCheck.state -eq "firing" -and $null -ne $rcCheck.event)
+    $rcEventId = $rcCheck.event.id
+    $rcReady = WaitFor {
+        $event = @((S GET "/alerts/$($rcAlert.id)/events").Json.events) | Where-Object { $_.id -eq $rcEventId } | Select-Object -First 1
+        $event.root_cause_status -eq "ready"
+    } 60
+    Check "the fired event stores a ready root cause" $rcReady
+    $rootCause = (S GET "/alerts/$($rcAlert.id)/events/$rcEventId/root-cause").Json
+    Check "root cause totals are 6 current against 4 baseline" ($rootCause.status -eq "ready" -and $rootCause.result.current_total -eq 6 -and $rootCause.result.baseline_total -eq 4 -and $rootCause.result.delta -eq 2)
+    $top = @($rootCause.result.top_segments)[0]
+    Check "mobile explains the jump" ($top.scope -eq "event" -and $top.property -eq '$device_type' -and $top.value -eq "mobile" -and $top.current -eq 5 -and $top.baseline -eq 1 -and $top.delta -eq 4)
+    $rcDimensions = @($rootCause.result.dimensions | ForEach-Object { $_.property })
+    Check "the extra plan dimension was scanned" ($rcDimensions -contains "plan" -and $rcDimensions -contains '$device_type')
+    $project = (S GET "/project").Json
+    if ($project.ai_model -eq "fake model (tests)" -and @($project.ai_features) -contains "insight_explain") {
+        $rcExplain = S POST "/alerts/$($rcAlert.id)/events/$rcEventId/root-cause/explain"
+        Check "the fake model narrates the stored root cause" ($rcExplain.Status -eq 200 -and -not [string]::IsNullOrWhiteSpace($rcExplain.Json.summary))
+    }
+    else {
+        Write-Host "  SKIP root cause explanation (fake model with insight_explain is required)"
+    }
+    $null = S PUT "/alerts/$($funnelAlert.Json.id)" @{ condition = "below"; threshold = 100 }
+    $funnelCheck = (S POST "/alerts/$($funnelAlert.Json.id)/check").Json
+    $funnelRoot = (S GET "/alerts/$($funnelAlert.Json.id)/events/$($funnelCheck.event.id)/root-cause").Json
+    Check "a funnel alert stores an unsupported root cause reason" ($funnelCheck.state -eq "firing" -and $funnelRoot.status -eq "unsupported" -and $funnelRoot.error -eq "insight_kind")
+    $null = S DELETE "/insights/$($rcInsight.id)"
+
+    Write-Host "`n7) Errors and cleanup"
     $bad = (S POST "/alerts" (With @{ name = "Broken $tag"; insight_id = $broken.id; enabled = $false })).Json
     $r = (S POST "/alerts/$($bad.id)/check").Json
     Check "an insight that cannot run puts the alert in error with a message" ($r.state -eq "error" -and $r.message -match "property" -and $r.event.kind -eq "error")
