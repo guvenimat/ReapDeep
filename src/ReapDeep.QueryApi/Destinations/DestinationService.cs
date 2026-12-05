@@ -151,7 +151,7 @@ public sealed class DestinationService(
             case DestinationTypes.S3:
             {
                 var s3 = DestinationConfigParser.ParseS3(config);
-                ValidateS3(s3, secrets);
+                ValidateS3(s3, secrets, options.AllowPrivateTargets);
                 return secrets;
             }
             default:
@@ -190,14 +190,18 @@ public sealed class DestinationService(
         }
     }
 
-    static void ValidateS3(S3Config s3, DestinationSecrets secrets)
+    static void ValidateS3(S3Config s3, DestinationSecrets secrets, bool allowPrivateTargets)
     {
         Ensure.That(!string.IsNullOrWhiteSpace(s3.Bucket), DestinationErrors.S3BucketRequired);
         Ensure.That(!string.IsNullOrWhiteSpace(s3.Region), DestinationErrors.S3RegionRequired);
         Ensure.That(s3.BackfillDays is >= 0 and <= 30, DestinationErrors.S3BackfillRange);
-        if (!string.IsNullOrWhiteSpace(s3.Endpoint) &&
-            (!Uri.TryCreate(s3.Endpoint, UriKind.Absolute, out var endpoint) || endpoint.Scheme is not ("http" or "https")))
-            throw new ValidationException(DestinationErrors.S3EndpointInvalid);
+        if (!string.IsNullOrWhiteSpace(s3.Endpoint))
+        {
+            if (!Uri.TryCreate(s3.Endpoint, UriKind.Absolute, out var endpoint) || endpoint.Scheme is not ("http" or "https"))
+                throw new ValidationException(DestinationErrors.S3EndpointInvalid);
+            if (endpoint.Scheme == "http" && !allowPrivateTargets)
+                throw new ValidationException(DestinationErrors.S3HttpsRequired);
+        }
         Ensure.That(!string.IsNullOrWhiteSpace(secrets.AccessKey) && !string.IsNullOrWhiteSpace(secrets.SecretKey),
             DestinationErrors.S3CredentialsRequired);
     }

@@ -33,6 +33,7 @@ public static class DestinationErrors
     public static ApiError S3BucketRequired = new("destination.s3_bucket_required", "bucket is required");
     public static ApiError S3RegionRequired = new("destination.s3_region_required", "region is required");
     public static ApiError S3EndpointInvalid = new("destination.s3_endpoint_invalid", "endpoint must be an absolute http or https URL");
+    public static readonly ApiError S3HttpsRequired = new("destination.s3_https_required", "endpoint must use https");
     public static ApiError S3BackfillRange = new("destination.s3_backfill_range", "backfill_days must be between 0 and 30");
     public static ApiError S3CredentialsRequired = new("destination.s3_credentials_required", "S3 destinations need an access key and a secret key");
 }
