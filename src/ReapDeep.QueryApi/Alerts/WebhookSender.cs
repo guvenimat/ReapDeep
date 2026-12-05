@@ -73,6 +73,7 @@ public sealed class WebhookSender : IDisposable
     {
         var body = Encoding.UTF8.GetBytes(payload);
         using var req = new HttpRequestMessage(HttpMethod.Post, uri) { Content = new ByteArrayContent(body) };
+        req.Headers.ConnectionClose = true;
         req.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
         req.Headers.TryAddWithoutValidation("X-ReapDeep-Signature", "sha256=" + Sign(secret, body));
         req.Headers.TryAddWithoutValidation("X-ReapDeep-Alert", alertId.ToString(CultureInfo.InvariantCulture));
