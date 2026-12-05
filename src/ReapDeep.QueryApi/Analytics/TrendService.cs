@@ -51,7 +51,7 @@ public sealed class TrendService(StarRocksClient starRocks, CohortService cohort
         return new TrendResponse(plan.Interval, project.TimeZoneId, results, sw.Elapsed.TotalMilliseconds);
     }
 
-    async Task<Plan> BuildPlanAsync(ProjectContext project, TrendRequest req, CancellationToken ct)
+    internal async Task<List<Series>> PrepareSeriesAsync(ProjectContext project, TrendRequest req, CancellationToken ct)
     {
         var requested = await actions.ApplyAsync(project.ProjectId, req.Series ?? [], ct);
         Ensure.That(requested.Count is > 0 and <= 10, AnalysisErrors.SeriesMustContainItems);
@@ -62,11 +62,20 @@ public sealed class TrendService(StarRocksClient starRocks, CohortService cohort
             if (TrendSql.PropertyMetrics.Contains(s.Metric))
                 Ensure.That(!string.IsNullOrWhiteSpace(s.Property), AnalysisErrors.MetricNeedsNumericEventProperty(s.Metric));
         }
+        return requested;
+    }
+
+    internal async Task<IReadOnlyDictionary<long, CohortRef>> ResolveCohortsAsync(ProjectContext project, TrendRequest req, CancellationToken ct) =>
+        await cohorts.ResolveAsync(project, req.Filters, req.Breakdown, ct);
+
+    async Task<Plan> BuildPlanAsync(ProjectContext project, TrendRequest req, CancellationToken ct)
+    {
+        var requested = await PrepareSeriesAsync(project, req, ct);
         var formula = string.IsNullOrWhiteSpace(req.Formula) ? null : TrendFormula.Parse(req.Formula, requested.Count);
         var interval = Ensure.OneOf(req.Interval ?? "day", "interval", TimeRange.Intervals);
         var range = TimeRange.Parse(req.DateFrom, req.DateTo, project.TimeZone, TimeSpan.FromDays(7));
         TimeRange? previous = req.Compare ? TimeRange.Between(range.FromUtc - (range.ToUtc - range.FromUtc), range.FromUtc, project.TimeZone) : null;
-        var refs = await cohorts.ResolveAsync(project, req.Filters, req.Breakdown, ct);
+        var refs = await ResolveCohortsAsync(project, req, ct);
 
         SqlBuilder NewBuilder(TimeRange r, CohortRef? cohort)
         {

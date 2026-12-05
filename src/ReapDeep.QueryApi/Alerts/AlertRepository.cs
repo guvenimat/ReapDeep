@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Dapper;
 using Npgsql;
+using ReapDeep.QueryApi.Infrastructure;
 
 namespace ReapDeep.QueryApi.Alerts;
 
@@ -8,11 +10,14 @@ public sealed class AlertRepository(NpgsqlDataSource db)
     internal sealed record AlertRecord(
         long Id, long ProjectId, string TimeZone, string Name, long InsightId, string InsightName, string? Metric, string Condition, double Threshold,
         string WindowUnit, string Channel, string? WebhookUrl, string[]? EmailTo, string Secret, bool Enabled, string State, double? LastValue, double? PreviousValue,
-        string? LastError, DateTime? LastCheckedAt, DateTime NextCheckAt, string? CreatedBy, DateTime CreatedAt)
+        string? LastError, DateTime? LastCheckedAt, DateTime NextCheckAt, string? CreatedBy, DateTime CreatedAt, string RootCauseDimensions)
     {
         public AlertRow ToContract(bool withSecret) => new(Id, Name, InsightId, InsightName, Metric, Condition, Threshold, WindowUnit, Channel, WebhookUrl,
             EmailTo, withSecret && Channel == AlertChannels.Webhook ? Secret : null, Enabled, State, LastValue, PreviousValue, LastError,
-            LastCheckedAt, NextCheckAt, CreatedBy, CreatedAt);
+            LastCheckedAt, NextCheckAt, CreatedBy, CreatedAt, DimensionList());
+
+        public List<RootCauseDimension> DimensionList() =>
+            JsonSerializer.Deserialize(RootCauseDimensions, AppJsonContext.Default.ListRootCauseDimension) ?? [];
     }
 
     internal sealed record AlertEventRecord(long Id, string Kind, double? Value, double? PreviousValue, string Message, int? ResponseStatus,
@@ -20,6 +25,13 @@ public sealed class AlertRepository(NpgsqlDataSource db)
     {
         public AlertEventRow ToContract() => new(Id, Kind, Value, PreviousValue, Message, ResponseStatus, DeliveryError, DeliveryStatus, Attempts,
             NextAttemptAt, DeliveredAt, CreatedAt);
+    }
+
+    internal sealed record AlertEventHistoryRecord(long Id, string Kind, double? Value, double? PreviousValue, string Message, int? ResponseStatus,
+        string? DeliveryError, string DeliveryStatus, int Attempts, DateTime? NextAttemptAt, DateTime? DeliveredAt, DateTime CreatedAt, string? RootCauseStatus)
+    {
+        public AlertEventRow ToContract() => new(Id, Kind, Value, PreviousValue, Message, ResponseStatus, DeliveryError, DeliveryStatus, Attempts,
+            NextAttemptAt, DeliveredAt, CreatedAt, RootCauseStatus);
     }
 
     internal sealed record DeliveryRecord(long EventId, long AlertId, string Channel, string? WebhookUrl, string[]? EmailTo, string Secret, string Payload,
@@ -31,7 +43,7 @@ public sealed class AlertRepository(NpgsqlDataSource db)
     const string Select = """
         SELECT a.id, a.project_id, p.timezone AS time_zone, a.name, a.insight_id, i.name AS insight_name, a.metric, a.condition, a.threshold,
                a.window_unit, a.channel, a.webhook_url, a.email_to, a.secret, a.enabled, a.state, a.last_value, a.previous_value, a.last_error,
-               a.last_checked_at, a.next_check_at, u.email AS created_by, a.created_at
+               a.last_checked_at, a.next_check_at, u.email AS created_by, a.created_at, a.root_cause_dimensions::text AS root_cause_dimensions
         FROM alerts a
         JOIN projects p ON p.id = a.project_id
         JOIN insights i ON i.id = a.insight_id
@@ -51,27 +63,30 @@ public sealed class AlertRepository(NpgsqlDataSource db)
     }
 
     public async Task<long> CreateAsync(long projectId, string name, long insightId, string? metric, string condition, double threshold, string window,
-        AlertTarget target, string secret, bool enabled, long createdBy, CancellationToken ct)
+        AlertTarget target, string secret, bool enabled, long createdBy, string rootCauseDimensions, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         return await conn.ExecuteScalarAsync<long>("""
-            INSERT INTO alerts (project_id, name, insight_id, metric, condition, threshold, window_unit, channel, webhook_url, email_to, secret, enabled, created_by)
-            VALUES (@ProjectId, @Name, @InsightId, @Metric, @Condition, @Threshold, @Window, @Channel, @WebhookUrl, @EmailTo, @Secret, @Enabled, @CreatedBy) RETURNING id
+            INSERT INTO alerts (project_id, name, insight_id, metric, condition, threshold, window_unit, channel, webhook_url, email_to, secret, enabled, created_by, root_cause_dimensions)
+            VALUES (@ProjectId, @Name, @InsightId, @Metric, @Condition, @Threshold, @Window, @Channel, @WebhookUrl, @EmailTo, @Secret, @Enabled, @CreatedBy, @RootCauseDimensions::jsonb) RETURNING id
             """, new { ProjectId = projectId, Name = name, InsightId = insightId, Metric = metric, Condition = condition, Threshold = threshold,
-            Window = window, target.Channel, target.WebhookUrl, target.EmailTo, Secret = secret, Enabled = enabled, CreatedBy = createdBy });
+            Window = window, target.Channel, target.WebhookUrl, target.EmailTo, Secret = secret, Enabled = enabled, CreatedBy = createdBy,
+            RootCauseDimensions = rootCauseDimensions });
     }
 
     public async Task<bool> UpdateAsync(long projectId, long id, string name, long insightId, string? metric, string condition, double threshold,
-        string window, AlertTarget target, bool enabled, bool rulesChanged, CancellationToken ct)
+        string window, AlertTarget target, bool enabled, bool rulesChanged, string rootCauseDimensions, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         return await conn.ExecuteAsync("""
             UPDATE alerts SET name = @Name, insight_id = @InsightId, metric = @Metric, condition = @Condition, threshold = @Threshold, window_unit = @Window,
                    channel = @Channel, webhook_url = @WebhookUrl, email_to = @EmailTo, enabled = @Enabled, updated_at = now(),
+                   root_cause_dimensions = @RootCauseDimensions::jsonb,
                    next_check_at = CASE WHEN @RulesChanged THEN now() ELSE next_check_at END
             WHERE id = @Id AND project_id = @ProjectId
             """, new { Name = name, InsightId = insightId, Metric = metric, Condition = condition, Threshold = threshold, Window = window,
-            target.Channel, target.WebhookUrl, target.EmailTo, Enabled = enabled, RulesChanged = rulesChanged, Id = id, ProjectId = projectId }) > 0;
+            target.Channel, target.WebhookUrl, target.EmailTo, Enabled = enabled, RulesChanged = rulesChanged, RootCauseDimensions = rootCauseDimensions,
+            Id = id, ProjectId = projectId }) > 0;
     }
 
     public async Task<bool> DeleteAsync(long projectId, long id, CancellationToken ct)
@@ -83,9 +98,13 @@ public sealed class AlertRepository(NpgsqlDataSource db)
     public async Task<List<AlertEventRow>> EventsAsync(long projectId, long id, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
-        var rows = await conn.QueryAsync<AlertEventRecord>($"""
-            SELECT {EventColumns}
-            FROM alert_events WHERE alert_id = @Id AND project_id = @ProjectId ORDER BY created_at DESC, id DESC LIMIT 50
+        var rows = await conn.QueryAsync<AlertEventHistoryRecord>("""
+            SELECT e.id, e.kind, e.value, e.previous_value, e.message, e.response_status, e.delivery_error, e.delivery_status,
+                   e.attempts, e.next_attempt_at, e.delivered_at, e.created_at, rc.status AS root_cause_status
+            FROM alert_events e
+            LEFT JOIN alert_root_causes rc ON rc.alert_event_id = e.id AND rc.project_id = e.project_id
+            WHERE e.alert_id = @Id AND e.project_id = @ProjectId
+            ORDER BY e.created_at DESC, e.id DESC LIMIT 50
             """, new { Id = id, ProjectId = projectId });
         return rows.Select(r => r.ToContract()).ToList();
     }

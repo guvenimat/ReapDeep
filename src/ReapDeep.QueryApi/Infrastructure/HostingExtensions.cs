@@ -116,6 +116,8 @@ public static class HostingExtensions
         services.AddSingleton<CatalogRepository>();
         services.AddSingleton<CatalogService>();
         services.AddSingleton<AlertRepository>();
+        services.AddSingleton<RootCauseRepository>();
+        services.AddSingleton<RootCauseService>();
         services.AddSingleton<WebhookSender>();
         services.AddSingleton<IChatModel>(sp => ai.Kind == AiOptions.Fake ? new FakeChatModel()
             : new OpenAiCompatibleChatModel(new HttpClient { Timeout = ai.Timeout + TimeSpan.FromSeconds(10) }, sp.GetRequiredService<AiOptions>()));

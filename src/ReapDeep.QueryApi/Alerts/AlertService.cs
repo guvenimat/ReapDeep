@@ -11,19 +11,21 @@ namespace ReapDeep.QueryApi.Alerts;
 
 public sealed class AlertService(AlertRepository alerts, InsightRepository insights, TrendService trends, FunnelService funnels, RfmService rfm,
     WebhookSender webhooks, EmailSender email, AlertOptions options, ILogger<AlertService> log,
-    ReapDeep.QueryApi.Notifications.NotificationRepository notifications)
+    ReapDeep.QueryApi.Notifications.NotificationRepository notifications, RootCauseService rootCause)
 {
     readonly IReadOnlyList<TimeSpan> _retryDelays = AlertRules.ParseDelays(options.RetryDelaysSeconds);
 
     public const int MaxAlertsPerProject = 50;
 
+    sealed record Measurement(double Value, double? Previous, DateTime Now, InsightRow Insight);
+
     public async Task<AlertRow> CreateAsync(ProjectContext project, AlertBody req, CancellationToken ct)
     {
-        var (name, insight, metric, condition, threshold, window, target) = await ValidateAsync(project, req, ct);
+        var (name, insight, metric, condition, threshold, window, target, dimensions) = await ValidateAsync(project, req, ct);
         Ensure.That((await alerts.ListAsync(project.ProjectId, ct)).Count < MaxAlertsPerProject, AlertErrors.TooManyAlerts(MaxAlertsPerProject));
         var secret = "whsec_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24));
         var id = await alerts.CreateAsync(project.ProjectId, name, insight.Id, metric, condition, threshold, window, target, secret, req.Enabled ?? true,
-            project.UserId!.Value, ct);
+            project.UserId!.Value, Serialize(dimensions), ct);
         return (await alerts.GetAsync(project.ProjectId, id, ct))!.ToContract(withSecret: true);
     }
 
@@ -35,13 +37,17 @@ public sealed class AlertService(AlertRepository alerts, InsightRepository insig
         var merged = new AlertBody(req.Name ?? current.Name, req.InsightId ?? current.InsightId, req.Condition ?? current.Condition,
             req.Threshold ?? current.Threshold, req.Window ?? current.WindowUnit, req.WebhookUrl ?? (sameChannel ? current.WebhookUrl : null),
             req.Enabled ?? current.Enabled, channel, req.EmailTo ?? (sameChannel ? current.EmailTo?.ToList() : null),
-            req.Metric ?? current.Metric);
-        var (name, insight, metric, condition, threshold, window, target) = await ValidateAsync(project, merged, ct);
+            req.Metric ?? current.Metric, req.RootCauseDimensions ?? current.DimensionList());
+        var (name, insight, metric, condition, threshold, window, target, dimensions) = await ValidateAsync(project, merged, ct);
         var rulesChanged = insight.Id != current.InsightId || metric != current.Metric || condition != current.Condition || threshold != current.Threshold ||
                            window != current.WindowUnit;
-        await alerts.UpdateAsync(project.ProjectId, id, name, insight.Id, metric, condition, threshold, window, target, merged.Enabled!.Value, rulesChanged, ct);
+        await alerts.UpdateAsync(project.ProjectId, id, name, insight.Id, metric, condition, threshold, window, target, merged.Enabled!.Value, rulesChanged,
+            Serialize(dimensions), ct);
         return (await alerts.GetAsync(project.ProjectId, id, ct))!.ToContract(withSecret: true);
     }
+
+    static string Serialize(List<RootCauseDimension> dimensions) =>
+        JsonSerializer.Serialize(dimensions, AppJsonContext.Default.ListRootCauseDimension);
 
     public async Task<AlertCheckResponse?> CheckNowAsync(ProjectContext project, long id, CancellationToken ct) =>
         await alerts.GetAsync(project.ProjectId, id, ct) is { } alert ? await EvaluateAsync(alert, ct) : null;
@@ -49,11 +55,11 @@ public sealed class AlertService(AlertRepository alerts, InsightRepository insig
     internal async Task<AlertCheckResponse> EvaluateAsync(AlertRepository.AlertRecord alert, CancellationToken ct)
     {
         var next = DateTime.UtcNow + AlertRules.CheckEvery(alert.WindowUnit, alert.Metric);
-        double value;
-        double? previous;
+        var project = ProjectContext.Create(alert.ProjectId, alert.TimeZone, null, null, log);
+        Measurement measurement;
         try
         {
-            (value, previous) = await MeasureAsync(alert, ct);
+            measurement = await MeasureAsync(alert, project, ct);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -69,10 +75,12 @@ public sealed class AlertService(AlertRepository alerts, InsightRepository insig
             return new AlertCheckResponse(AlertRules.Error, null, null, message, errorEvent);
         }
 
+        var (value, previous) = (measurement.Value, measurement.Previous);
         var (firing, text) = AlertRules.Evaluate(alert.Condition, alert.Threshold, value, previous);
         var state = firing ? AlertRules.Firing : AlertRules.Ok;
         AlertEventRow? evt = null;
-        if (AlertRules.Transition(alert.State, firing) is { } kind)
+        var kind = AlertRules.Transition(alert.State, firing);
+        if (kind is not null)
         {
             var payload = new AlertWebhookPayload(alert.Id, alert.Name, alert.ProjectId, firing ? AlertRules.Firing : AlertRules.Resolved,
                 alert.Condition, alert.Threshold, alert.WindowUnit, value, previous, text, new AlertWebhookInsight(alert.InsightId, alert.InsightName), DateTime.UtcNow);
@@ -85,6 +93,21 @@ public sealed class AlertService(AlertRepository alerts, InsightRepository insig
                 firing ? $"Alert \"{alert.Name}\" fired" : $"Alert \"{alert.Name}\" is back to normal", text, "#/alerts", ct);
         }
         await alerts.SaveResultAsync(alert.Id, state, value, previous, null, next, ct);
+        if (kind == AlertRules.Fired && evt is not null)
+        {
+            try
+            {
+                await rootCause.ComputeAsync(alert, measurement.Insight, project, measurement.Now, evt.Id, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                log.LogWarning(e, "Root cause failed after alert {Alert} fired", alert.Id);
+            }
+        }
         return new AlertCheckResponse(state, value, previous, text, evt);
     }
 
@@ -138,25 +161,27 @@ public sealed class AlertService(AlertRepository alerts, InsightRepository insig
             retryIn is null ? AlertRules.DeliveryFailed : AlertRules.DeliveryPending, DateTime.UtcNow + retryIn, ct);
     }
 
-    async Task<(double Value, double? Previous)> MeasureAsync(AlertRepository.AlertRecord alert, CancellationToken ct)
+    async Task<Measurement> MeasureAsync(AlertRepository.AlertRecord alert, ProjectContext project, CancellationToken ct)
     {
         var insight = await insights.GetAsync(alert.ProjectId, alert.InsightId, ct);
         if (insight is null) throw new InsightGoneException(AlertErrors.InsightMissing);
-        var project = ProjectContext.Create(alert.ProjectId, alert.TimeZone, null, null, log);
+        var now = DateTime.UtcNow;
         return insight.Kind switch
         {
-            "trends" => await MeasureTrendAsync(alert, insight, project, ct),
-            "funnels" => await MeasureFunnelAsync(alert, insight, project, ct),
-            "rfm" => (await MeasureRfmAsync(alert, insight, project, ct), null),
+            "trends" => Measured(await MeasureTrendAsync(alert, insight, project, now, ct), now, insight),
+            "funnels" => Measured(await MeasureFunnelAsync(alert, insight, project, now, ct), now, insight),
+            "rfm" => new Measurement(await MeasureRfmAsync(alert, insight, project, ct), null, now, insight),
             _ => throw new InsightGoneException(AlertErrors.InsightTrendFunnelRfmAnalysis),
         };
     }
 
+    static Measurement Measured((double Value, double? Previous) value, DateTime now, InsightRow insight) =>
+        new(value.Value, value.Previous, now, insight);
+
     async Task<(double Value, double? Previous)> MeasureTrendAsync(AlertRepository.AlertRecord alert, InsightRow insight, ProjectContext project,
-        CancellationToken ct)
+        DateTime now, CancellationToken ct)
     {
         var saved = insight.Query.Deserialize(AppJsonContext.Default.TrendRequest) ?? throw new InsightGoneException(AlertErrors.InsightQuery);
-        var now = DateTime.UtcNow;
         var req = saved with
         {
             DateFrom = (now - AlertRules.Span(alert.WindowUnit)).ToString("o"),
@@ -174,10 +199,9 @@ public sealed class AlertService(AlertRepository alerts, InsightRepository insig
     }
 
     async Task<(double Value, double? Previous)> MeasureFunnelAsync(AlertRepository.AlertRecord alert, InsightRow insight, ProjectContext project,
-        CancellationToken ct)
+        DateTime now, CancellationToken ct)
     {
         var saved = ParseFunnel(insight.Query);
-        var now = DateTime.UtcNow;
         var span = AlertRules.Span(alert.WindowUnit);
         var current = await FunnelValueAsync(saved, now - span, now);
         var previous = AlertRules.ComparesPeriods(alert.Condition) ? await FunnelValueAsync(saved, now - span - span, now - span) : (double?)null;
@@ -243,13 +267,14 @@ public sealed class AlertService(AlertRepository alerts, InsightRepository insig
         return parts[0] == "rfm_revenue" ? segment.Revenue : segment.Persons;
     }
 
-    async Task<(string Name, InsightRow Insight, string Metric, string Condition, double Threshold, string Window, AlertTarget Target)> ValidateAsync(
-        ProjectContext project, AlertBody req, CancellationToken ct)
+    async Task<(string Name, InsightRow Insight, string Metric, string Condition, double Threshold, string Window, AlertTarget Target,
+        List<RootCauseDimension> Dimensions)> ValidateAsync(ProjectContext project, AlertBody req, CancellationToken ct)
     {
         var name = Ensure.NotBlank(req.Name, "name");
         Ensure.That(req.InsightId is > 0, AlertErrors.InsightIdRequired);
         var insight = await insights.GetAsync(project.ProjectId, req.InsightId!.Value, ct);
         Ensure.That(insight is not null, AlertErrors.UnknownInsight(req.InsightId));
+        var dimensions = AlertRules.NormalizeRootCauseDimensions(req.RootCauseDimensions);
         var condition = req.Condition ?? AlertRules.Above;
         var threshold = req.Threshold ?? 0;
         AlertRules.Validate(condition, threshold);
@@ -284,11 +309,11 @@ public sealed class AlertService(AlertRepository alerts, InsightRepository insig
         if (channel == AlertChannels.Email)
         {
             Ensure.That(email.Configured, AlertErrors.EmailAlertsNeedSmtpServerAlerts);
-            return (name, insight, metric, condition, threshold, window, new AlertTarget(channel, null, EmailSender.ParseRecipients(req.EmailTo)));
+            return (name, insight, metric, condition, threshold, window, new AlertTarget(channel, null, EmailSender.ParseRecipients(req.EmailTo)), dimensions);
         }
         var url = WebhookSender.ParseUrl(req.WebhookUrl);
         await webhooks.CheckDestinationAsync(url, ct);
-        return (name, insight, metric, condition, threshold, window, new AlertTarget(channel, url.ToString(), null));
+        return (name, insight, metric, condition, threshold, window, new AlertTarget(channel, url.ToString(), null), dimensions);
     }
 }
 

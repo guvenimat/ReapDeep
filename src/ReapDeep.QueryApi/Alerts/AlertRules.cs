@@ -1,5 +1,6 @@
 using System.Globalization;
 using ReapDeep.Analytics;
+using ReapDeep.Analytics.Sql;
 
 namespace ReapDeep.QueryApi.Alerts;
 
@@ -11,6 +12,18 @@ public static class AlertRules
     public const string Decrease = "decrease";
     public static readonly string[] Conditions = [Above, Below, Increase, Decrease];
     public static readonly string[] Windows = ["hour", "day", "week"];
+
+    public const int MaxRootCauseDimensions = 5;
+    public static readonly RootCauseDimension[] DefaultRootCauseDimensions =
+    [
+        new("event", "$device_type"),
+        new("event", "$browser"),
+        new("event", "$os"),
+        new("event", "$referring_domain"),
+        new("event", "utm_source"),
+        new("event", "utm_medium"),
+        new("event", "utm_campaign"),
+    ];
 
     public const string Pending = "pending";
     public const string Ok = "ok";
@@ -54,6 +67,32 @@ public static class AlertRules
         Ensure.OneOf(condition, "condition", Conditions);
         Ensure.That(double.IsFinite(threshold), AlertErrors.ThresholdMustNumber);
         if (ComparesPeriods(condition)) Ensure.That(threshold is > 0 and <= 10_000, AlertErrors.ThresholdChangeConditionPercentageBetween);
+    }
+
+    public static List<RootCauseDimension> NormalizeRootCauseDimensions(IReadOnlyList<RootCauseDimension>? requested)
+    {
+        if (requested is null || requested.Count == 0) return [];
+        Ensure.That(requested.Count <= MaxRootCauseDimensions, AlertErrors.TooManyRootCauseDimensions(MaxRootCauseDimensions));
+        var defaults = DefaultRootCauseDimensions.Select(d => (d.Scope, d.Property)).ToHashSet();
+        var result = new List<RootCauseDimension>();
+        foreach (var dimension in requested)
+        {
+            var scope = dimension.Scope;
+            Ensure.That(scope is "event" or "person", AlertErrors.RootCauseDimensionScope);
+            string property;
+            try
+            {
+                property = ColumnMapper.Validate(dimension.Property);
+            }
+            catch (ValidationException)
+            {
+                throw new ValidationException(AlertErrors.RootCauseDimensionProperty(dimension.Property));
+            }
+            var normalized = new RootCauseDimension(scope, property);
+            if (defaults.Contains((scope, property)) || result.Contains(normalized)) continue;
+            result.Add(normalized);
+        }
+        return result;
     }
 
     public static (bool Firing, string Message) Evaluate(string condition, double threshold, double value, double? previous)
