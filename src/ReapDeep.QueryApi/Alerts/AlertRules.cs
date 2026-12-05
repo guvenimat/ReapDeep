@@ -23,6 +23,7 @@ public static class AlertRules
         new("event", "utm_source"),
         new("event", "utm_medium"),
         new("event", "utm_campaign"),
+        new("event", "$country_code"),
     ];
 
     public const string Pending = "pending";

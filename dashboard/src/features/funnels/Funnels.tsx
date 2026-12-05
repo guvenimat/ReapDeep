@@ -6,7 +6,7 @@ import { Legend, MAX_SERIES, seriesColor } from '../../components/charts/common'
 import { FunnelChart, type FunnelGroup } from '../../components/charts/FunnelChart'
 import { AddButton, BreakdownEditor, completeBreakdown, completeFilters, EditorSection, FilterEditor, SuggestInput, eventOrAction } from '../../components/editors'
 import { Card, FormMessage, IconButton, Segmented, StatTile, Status } from '../../components/ui'
-import { duration, ms, num, pct, shortId } from '../../lib/format'
+import { breakdownLabel, duration, ms, num, pct, shortId } from '../../lib/format'
 import { useDebounced, useQuery } from '../../lib/hooks'
 import { SaveInsight } from '../insights/SaveInsight'
 import { funnelsCsv } from '../../lib/csv'
@@ -62,9 +62,9 @@ export function funnelCohortDefinition(body: ReturnType<typeof funnelBody>, step
   }
 }
 
-export function funnelGroups(data?: FunnelResponse): FunnelGroup[] {
+export function funnelGroups(data?: FunnelResponse, breakdownProperty?: string | null): FunnelGroup[] {
   return (data?.results ?? []).slice(0, MAX_SERIES).map((r, i) => ({
-    label: r.breakdown_value ?? 'All', colorIndex: i, counts: r.steps.map((s) => s.count),
+    label: r.breakdown_value === null ? 'All' : breakdownLabel(r.breakdown_value, breakdownProperty), colorIndex: i, counts: r.steps.map((s) => s.count),
   }))
 }
 
@@ -81,7 +81,7 @@ export function Funnels({ params, range, onChange, onInsight }: {
   }, [request])
 
   const results = (q.data?.results ?? []).slice(0, MAX_SERIES)
-  const groups = funnelGroups(q.data)
+  const groups = funnelGroups(q.data, state.breakdown?.property)
   const stepNames = q.data?.results[0]?.steps.map((s) => s.event) ?? []
   const overall = q.data?.results.length === 1 ? q.data.results[0].steps : undefined
   const last = overall?.[overall.length - 1]

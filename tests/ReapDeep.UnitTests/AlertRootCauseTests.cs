@@ -40,6 +40,10 @@ public class AlertRootCauseTests
     }
 
     [Fact]
+    public void Country_is_a_default_root_cause_dimension() =>
+        Assert.Contains(AlertRules.DefaultRootCauseDimensions, d => d.Scope == "event" && d.Property == "$country_code");
+
+    [Fact]
     public void Duplicate_extra_dimensions_are_kept_once()
     {
         var normalized = AlertRules.NormalizeRootCauseDimensions(

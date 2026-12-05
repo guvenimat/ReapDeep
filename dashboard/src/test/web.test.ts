@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Range } from '../app/route'
+import { regionName } from '../lib/format'
 import { change, pointChange, valueLabel, webBody, WEB_DEFAULT } from '../features/web/Web'
 
 describe('web analytics helpers', () => {
@@ -27,5 +28,7 @@ describe('web analytics helpers', () => {
     expect(valueLabel('referring_domain', null)).toBe('Direct')
     expect(valueLabel('utm_source', null)).toBe('(none)')
     expect(valueLabel('pathname', '/pricing')).toBe('/pricing')
+    expect(valueLabel('country', 'TR')).toBe(regionName('TR'))
+    expect(valueLabel('country', null)).toBe('Unknown')
   })
 })

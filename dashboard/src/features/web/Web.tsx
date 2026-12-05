@@ -6,14 +6,14 @@ import { TimeChart } from '../../components/charts/TimeChart'
 import { completeFilters, FilterEditor } from '../../components/editors'
 import { Card, Segmented, StatTile, Status } from '../../components/ui'
 import { webCsv } from '../../lib/csv'
-import { duration, ms, num, pct } from '../../lib/format'
+import { duration, ms, num, pct, regionName } from '../../lib/format'
 import { useDebounced, useQuery } from '../../lib/hooks'
 import { AnnotationNotes, useAnnotations } from '../insights/Annotations'
 import { SaveInsight } from '../insights/SaveInsight'
 
 type PagesView = 'top' | 'entry'
 type SourceView = 'referring_domain' | 'utm_source' | 'utm_medium' | 'utm_campaign'
-type DeviceView = 'device_type' | 'browser' | 'os'
+type DeviceView = 'device_type' | 'browser' | 'os' | 'country'
 export interface WebState { filters: Filter[]; interval?: Interval; pages: PagesView; sources: SourceView; devices: DeviceView }
 
 export const WEB_DEFAULT: WebState = { filters: [], pages: 'top', sources: 'referring_domain', devices: 'device_type' }
@@ -28,6 +28,7 @@ const DEVICE_VIEWS: { id: DeviceView; label: string }[] = [
   { id: 'device_type', label: 'Device' },
   { id: 'browser', label: 'Browser' },
   { id: 'os', label: 'OS' },
+  { id: 'country', label: 'Countries' },
 ]
 const INTERVALS: { id: Interval; label: string }[] = [
   { id: 'hour', label: 'Hour' }, { id: 'day', label: 'Day' }, { id: 'week', label: 'Week' }, { id: 'month', label: 'Month' },
@@ -51,6 +52,7 @@ export function pointChange(current: number | null, previous: number | null): st
 
 export function valueLabel(dimension: WebDimension | 'pathname', value: string | null): string {
   if (dimension === 'referring_domain' && (value === null || value === '$direct')) return 'Direct'
+  if (dimension === 'country') return regionName(value)
   return value === null || value === '' ? '(none)' : value
 }
 
@@ -124,6 +126,7 @@ function WebReport({ d, state, set }: { d: WebAnalyticsResponse; state: WebState
           <Segmented<DeviceView> size="sm" label="Device view" value={state.devices} onChange={(devices) => set({ devices })} options={DEVICE_VIEWS} />
         }>
           <SessionTable dimension={state.devices} label={DEVICE_VIEWS.find((v) => v.id === state.devices)!.label} rows={rows(state.devices)} />
+          {state.devices === 'country' && <p className="footnote">IP geolocation by <a href="https://db-ip.com" target="_blank" rel="noreferrer">DB-IP</a></p>}
         </Card>
       </div>
     </>
