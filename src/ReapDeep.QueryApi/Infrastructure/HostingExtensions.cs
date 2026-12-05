@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.HttpOverrides;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using MySqlConnector;

@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using ReapDeep.Analytics;
 using ReapDeep.Analytics.Groups;
 using ReapDeep.Analytics.Sql;

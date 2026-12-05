@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using ReapDeep.Analytics;
 
 namespace ReapDeep.QueryApi.Analytics;

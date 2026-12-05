@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using MySqlConnector;
 using ReapDeep.Analytics;
 using ReapDeep.Analytics.Sql;

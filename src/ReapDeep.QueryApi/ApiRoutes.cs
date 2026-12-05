@@ -1,4 +1,4 @@
-﻿using ReapDeep.QueryApi.Actions;
+using ReapDeep.QueryApi.Actions;
 using ReapDeep.QueryApi.Ai;
 using ReapDeep.QueryApi.Alerts;
 using ReapDeep.QueryApi.Annotations;

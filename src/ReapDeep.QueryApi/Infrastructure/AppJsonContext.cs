@@ -1,4 +1,4 @@
-﻿using System.Text.Json.Serialization;
+using System.Text.Json.Serialization;
 using ReapDeep.Analytics;
 using ReapDeep.Analytics.Experiments;
 using ReapDeep.Analytics.RootCause;

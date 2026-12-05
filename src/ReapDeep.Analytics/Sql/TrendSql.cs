@@ -1,4 +1,4 @@
-﻿namespace ReapDeep.Analytics.Sql;
+namespace ReapDeep.Analytics.Sql;
 
 public static class TrendSql
 {

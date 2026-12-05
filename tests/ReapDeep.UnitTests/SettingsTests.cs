@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using ReapDeep.Ingestion.Geo;
 using ReapDeep.Ingestion.Infrastructure;
