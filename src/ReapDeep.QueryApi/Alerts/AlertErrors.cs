@@ -65,6 +65,19 @@ public static class AlertErrors
     public static ApiError WebhookUrlResolvesPrivateLocalAddress(object? host, object? blocked) =>
         new("alert.webhook_url_resolves_private_local_address", $"webhook_url: {host} resolves to a private or local address ({blocked}); set Alerts__AllowPrivateWebhooks to allow it");
 
+    public static ApiError TooManyRootCauseDimensions(object? maxDimensions) =>
+        new("alert.too_many_root_cause_dimensions", $"An alert can have at most {maxDimensions} extra root cause dimensions");
+
+    public static ApiError RootCauseDimensionProperty(object? property) =>
+        new("alert.root_cause_dimension_property", $"Invalid root cause dimension property: '{property}'");
+
+    public static readonly ApiError RootCauseDimensionScope = new("alert.root_cause_dimension_scope", "A root cause dimension scope must be event or person");
+
+    public static readonly ApiError RootCauseNotFound = new("alert_root_cause.not_found", "Root cause not found for this alert event");
+
+    public static ApiError RootCauseNotReady(object? status) =>
+        new("alert_root_cause.not_ready", $"The root cause is not ready; its status is '{status}'");
+
     public static readonly ApiError EventNotFound = new("alert_event.not_found", "Alert event not found");
 
     public static readonly ApiError RetryPending = new("alert.retry_pending", "This delivery is still being retried automatically");
