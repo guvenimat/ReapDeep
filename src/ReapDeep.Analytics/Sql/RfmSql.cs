@@ -18,15 +18,15 @@ public static class RfmSql
         var orders = b.EventsOnly(OrderColumns(b, purchaseEvent, amountProperty, conversion), "1, 2, 3");
         var scored = Scored(b, $"({orders}) o{b.PersonJoins("o")}{b.PersonWhere()}", nowUtc);
         return b.Build(
-            $"WITH s AS ({scored}) SELECT s.r, s.fs, COUNT(*) AS n, SUM(s.rd), MIN(s.rd), MAX(s.rd), SUM(s.f), MIN(s.f), MAX(s.f), SUM(s.m) " +
-            "FROM s GROUP BY s.r, s.fs");
+            $"WITH s AS ({scored}) SELECT {(conversion is null ? "" : CurrencySql.LowCardinalityOffHint)}s.r, s.fs, COUNT(*) AS n, " +
+            "SUM(s.rd), MIN(s.rd), MAX(s.rd), SUM(s.f), MIN(s.f), MAX(s.f), SUM(s.m) FROM s GROUP BY s.r, s.fs");
     }
 
     public static SqlQuery Currencies(SqlBuilder b, string purchaseEvent, int limit)
     {
         b.Where($"e.event = {b.P(purchaseEvent)}");
         var currency = ColumnMapper.Expression(b, "event", CurrencyProperty);
-        return b.Build($"SELECT DISTINCT c FROM ({b.Select($"{currency} AS c")}) x WHERE c IS NOT NULL AND c <> '' ORDER BY c LIMIT {limit}");
+        return b.Build($"SELECT {CurrencySql.LowCardinalityOffHint}DISTINCT c FROM ({b.Select($"{currency} AS c")}) x WHERE c IS NOT NULL AND c <> '' ORDER BY c LIMIT {limit}");
     }
 
     public static string Members(SqlBuilder b, string project, string purchaseEvent, int windowDays, IReadOnlyList<string> segments, DateTime nowUtc)
@@ -41,7 +41,7 @@ public static class RfmSql
     {
         var b = new SqlBuilder(projectId, nowUtc.AddDays(-windowDays), nowUtc);
         var all = AllCustomers(b, b.P(projectId), purchaseEvent, amountProperty, windowDays, nowUtc, conversion);
-        return b.Build($"SELECT s.r, s.fs, s.rd, s.f, s.m FROM ({all}) s WHERE s.person = {b.P(person)}");
+        return b.Build($"SELECT {(conversion is null ? "" : CurrencySql.LowCardinalityOffHint)}s.r, s.fs, s.rd, s.f, s.m FROM ({all}) s WHERE s.person = {b.P(person)}");
     }
 
     public static SqlQuery Migration(long projectId, string purchaseEvent, int windowDays, DateTime nowUtc, DateTime pastUtc)
@@ -74,7 +74,8 @@ public static class RfmSql
             var value = conversion is null ? amount : $"({amount} * {CurrencySql.Factor(b, conversion)})";
             money = $"SUM(IF({amount} > 0, IF({isPurchase}, {value}, -{value}), 0))";
         }
-        return $"e.project_id, e.distinct_id, COALESCE(NULLIF({order}, ''), e.event_id) AS ok, MAX(IF({isPurchase}, e.timestamp, NULL)) AS ts, {money} AS m";
+        return $"{(conversion is null ? "" : CurrencySql.LowCardinalityOffHint)}e.project_id, e.distinct_id, COALESCE(NULLIF({order}, ''), e.event_id) AS ok, " +
+               $"MAX(IF({isPurchase}, e.timestamp, NULL)) AS ts, {money} AS m";
     }
 
     static string Scored(SqlBuilder b, string ordersFrom, DateTime nowUtc) =>

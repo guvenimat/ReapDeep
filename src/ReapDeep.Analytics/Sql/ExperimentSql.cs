@@ -19,7 +19,7 @@ public static class ExperimentSql
             $"WITH base AS ({rows}), " +
             $"{Exposures}, " +
             $"outcomes AS ({Outcomes(b, metric)}) " +
-            "SELECT IF(x.variants = 1, x.variant, NULL) AS variant, COUNT(*) AS persons, SUM(IF(o.value > 0, 1, 0)) AS converted, " +
+            $"SELECT {(conversion is null ? "" : CurrencySql.LowCardinalityOffHint)}IF(x.variants = 1, x.variant, NULL) AS variant, COUNT(*) AS persons, SUM(IF(o.value > 0, 1, 0)) AS converted, " +
             "AVG(COALESCE(o.value, 0)) AS mean, VAR_SAMP(COALESCE(o.value, 0)) AS variance " +
             "FROM exposures x LEFT JOIN outcomes o ON o.person = x.person GROUP BY 1");
     }
@@ -34,7 +34,7 @@ public static class ExperimentSql
             $"WITH base AS ({rows}), " +
             $"{Exposures}, " +
             $"outcomes AS ({Outcomes(b, metric)}) " +
-            $"SELECT IF(x.variants = 1, x.variant, NULL) AS variant, {bucket} AS bucket, COUNT(*) AS persons, {outcome} AS outcome " +
+            $"SELECT {(conversion is null ? "" : CurrencySql.LowCardinalityOffHint)}IF(x.variants = 1, x.variant, NULL) AS variant, {bucket} AS bucket, COUNT(*) AS persons, {outcome} AS outcome " +
             "FROM exposures x LEFT JOIN outcomes o ON o.person = x.person WHERE x.variants = 1 GROUP BY 1, 2 ORDER BY 2, 1");
     }
 
@@ -52,7 +52,8 @@ public static class ExperimentSql
         var person = b.Person();
         var amount = metric.Kind == MetricKinds.Revenue ? $"CAST({ColumnMapper.Expression(b, "event", metric.Property!)} AS DOUBLE)" : "NULL";
         if (metric.Kind == MetricKinds.Revenue && conversion is not null) amount = $"({amount} * {CurrencySql.Factor(b, conversion)})";
-        var select = $"{person} AS person, e.timestamp AS ts, e.event AS event, IF({exposure}, {response}, NULL) AS variant, {amount} AS amount";
+        var select = $"{(conversion is null ? "" : CurrencySql.LowCardinalityOffHint)}{person} AS person, e.timestamp AS ts, e.event AS event, " +
+                     $"IF({exposure}, {response}, NULL) AS variant, {amount} AS amount";
         if (filters.Count == 0)
         {
             b.Where($"(({exposure}) OR {goal})");

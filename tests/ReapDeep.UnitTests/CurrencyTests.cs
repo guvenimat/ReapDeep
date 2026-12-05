@@ -102,8 +102,8 @@ public class CurrencySqlTests
         var b = Builder();
         var factor = CurrencySql.Factor(b, Conversion);
 
-        Assert.StartsWith("CASE WHEN COALESCE(UPPER(TRIM(", factor);
-        Assert.Contains("IN ('', @p", factor);
+        Assert.StartsWith("CASE COALESCE(UPPER(TRIM(", factor);
+        Assert.Contains("WHEN '' THEN 1", factor);
         Assert.DoesNotContain("EUR", factor);
         Assert.DoesNotContain("USD", factor);
         Assert.DoesNotContain("0.9", factor);
@@ -117,7 +117,7 @@ public class CurrencySqlTests
     {
         var q = RfmSql.Report(Builder(), "purchase", "amount", Now, Conversion);
 
-        Assert.Contains("* CASE WHEN COALESCE(UPPER(TRIM(", q.Sql);
+        Assert.Contains("* CASE COALESCE(UPPER(TRIM(", q.Sql);
         Assert.Contains("SUM(IF(", q.Sql);
         Assert.Contains("COUNT(DISTINCT IF(o.ts IS NULL, NULL, o.ok)) AS f", q.Sql);
         Assert.Contains("LEAST(5, 1 + FLOOR(5 * (RANK() OVER (ORDER BY pp.f) - 1) / COUNT(*) OVER ())) AS fs", q.Sql);
@@ -142,7 +142,7 @@ public class CurrencySqlTests
     {
         var q = RfmSql.Person(Project, "purchase", "amount", 365, Now, "user-1", Conversion);
 
-        Assert.Contains("* CASE WHEN COALESCE(UPPER(TRIM(", q.Sql);
+        Assert.Contains("* CASE COALESCE(UPPER(TRIM(", q.Sql);
         Assert.Contains("s WHERE s.person = @p", q.Sql);
     }
 
@@ -152,7 +152,7 @@ public class CurrencySqlTests
         var metric = new ExperimentMetric(MetricKinds.Revenue, "purchase", Property: "amount");
         var q = ExperimentSql.Build(Builder(), "flag", ["control", "test"], metric, Conversion);
 
-        Assert.Contains("* CASE WHEN COALESCE(UPPER(TRIM(", q.Sql);
+        Assert.Contains("* CASE COALESCE(UPPER(TRIM(", q.Sql);
         Assert.Contains("SUM(m.amount) AS value", q.Sql);
         Assert.DoesNotContain("USD", q.Sql);
         Assert.DoesNotContain("0.9", q.Sql);
@@ -164,7 +164,7 @@ public class CurrencySqlTests
         var metric = new ExperimentMetric(MetricKinds.Conversion, "purchase");
         var q = ExperimentSql.Build(Builder(), "flag", ["control", "test"], metric, Conversion);
 
-        Assert.DoesNotContain("CASE WHEN", q.Sql);
+        Assert.DoesNotContain("CASE COALESCE", q.Sql);
         Assert.DoesNotContain("UPPER(TRIM", q.Sql);
     }
 }
