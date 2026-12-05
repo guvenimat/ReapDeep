@@ -49,6 +49,8 @@ await client.shutdown()
 | `sendFlagExposures` | `true` | Send `$feature_flag_called` on flag reads |
 | `onError` | | Receives background send and refresh errors |
 
+Queued events are flushed on normal process exit. Call `shutdown()` on `SIGTERM` or before `process.exit()`, which do not wait for asynchronous work.
+
 The server takes no IP address or user agent from these requests. Pass `$ip` to attribute an event to a visitor's address.
 
 ## Events

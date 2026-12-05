@@ -166,6 +166,7 @@ export class ReapDeep {
   private closed = false
   private timer: ReturnType<typeof setTimeout> | undefined
   private flagTimer: ReturnType<typeof setTimeout> | undefined
+  private beforeExit: (() => void) | undefined
   private flushLock: Promise<void> = Promise.resolve()
   private flags: Map<string, LocalFlag> | null = null
   private exposures = new Map<string, string>()
@@ -200,6 +201,10 @@ export class ReapDeep {
     this.batchUrl = this.options.ingestionUrl.replace(/\/+$/, '') + '/batch'
     this.flagsUrl = this.options.recommenderUrl.replace(/\/+$/, '') + '/flags/definitions'
     this.background = background
+    if (this.background) {
+      this.beforeExit = () => { void this.shutdown() }
+      process.once('beforeExit', this.beforeExit)
+    }
     this.scheduleFlush()
   }
 
@@ -356,6 +361,10 @@ export class ReapDeep {
   }
 
   async shutdown(): Promise<void> {
+    if (this.beforeExit !== undefined) {
+      process.removeListener('beforeExit', this.beforeExit)
+      this.beforeExit = undefined
+    }
     if (this.closed) return
     this.closed = true
     this.stopped = true

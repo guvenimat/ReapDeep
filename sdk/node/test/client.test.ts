@@ -284,6 +284,26 @@ describe('client', () => {
     expect(calls.reduce((total, call) => total + bodyOf(call).batch.length, 0)).toBe(3)
   })
 
+  it('flushes queued events on beforeExit without leaking listeners', async () => {
+    const before = process.listenerCount('beforeExit')
+    const instance = new ReapDeep({
+      serverKey: 'sk_test',
+      ingestionUrl: 'http://ingest',
+      recommenderUrl: 'http://reco',
+      flushInterval: 3_600_000,
+    }, true)
+    ;(instance as unknown as { sleep: (milliseconds: number) => Promise<void> }).sleep = async () => {}
+    try {
+      instance.capture('view', 'u1')
+      process.emit('beforeExit', 0)
+      await vi.waitFor(() => expect(calls).toHaveLength(1), { timeout: 1000 })
+      expect(bodyOf(calls[0]!).batch[0]!.event).toBe('view')
+    } finally {
+      await instance.shutdown()
+    }
+    expect(process.listenerCount('beforeExit')).toBe(before)
+  })
+
   it('keeps the periodic flush alive after a size-triggered flush', async () => {
     vi.useFakeTimers()
     const instance = new ReapDeep({
