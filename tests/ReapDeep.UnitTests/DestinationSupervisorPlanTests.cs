@@ -59,4 +59,14 @@ public class DestinationSupervisorPlanTests
         var plan = DestinationReconcilePlan.Build([Destination(1, type: DestinationTypes.S3)], [], 20);
         Assert.Empty(plan.Start);
     }
+
+    [Fact]
+    public void Worker_writes_do_not_restart_the_runner()
+    {
+        var record = new DestinationRepository.DestinationRecord(1, 1, "d1", DestinationTypes.Webhook, DestinationStatuses.Active, "{}", null, null,
+            Now, "temporary", null, null, null, Now, Now);
+        var plan = DestinationReconcilePlan.Build([record], [new RunnerState(1, Now)], 20);
+        Assert.Empty(plan.Restart);
+        Assert.Empty(plan.Start);
+    }
 }

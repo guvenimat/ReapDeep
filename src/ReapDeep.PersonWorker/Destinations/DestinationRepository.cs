@@ -62,7 +62,7 @@ public sealed class DestinationRepository(NpgsqlDataSource db)
         await conn.ExecuteAsync("""
             UPDATE destinations
             SET status = 'active', last_error = NULL, last_error_at = NULL, failing_since = NULL,
-                last_delivered_at = @DeliveredAt, delivered_events = delivered_events + @Count, updated_at = now()
+                last_delivered_at = @DeliveredAt, delivered_events = delivered_events + @Count
             WHERE id = @Id AND status = 'active'
             """, new { Id = id, Count = count, DeliveredAt = deliveredAt });
     }
@@ -88,7 +88,7 @@ public sealed class DestinationRepository(NpgsqlDataSource db)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         await conn.ExecuteAsync("""
-            UPDATE destinations SET last_test_result = @Result, last_test_at = @Now, updated_at = now()
+            UPDATE destinations SET last_test_result = @Result, last_test_at = @Now
             WHERE id = @Id
             """, new { Id = id, Result = result, Now = now });
     }
@@ -99,7 +99,7 @@ public sealed class DestinationRepository(NpgsqlDataSource db)
         await conn.ExecuteAsync("""
             UPDATE destinations
             SET status = 'failing', last_error = @Error, last_error_at = @Now,
-                failing_since = COALESCE(failing_since, @Now), updated_at = now()
+                failing_since = COALESCE(failing_since, @Now)
             WHERE id = @Id AND status = 'active'
             """, new { Id = id, Error = error, Now = now });
     }
@@ -110,7 +110,7 @@ public sealed class DestinationRepository(NpgsqlDataSource db)
         await conn.ExecuteAsync("""
             UPDATE destinations
             SET last_error = @Error, last_error_at = @Now,
-                failing_since = COALESCE(failing_since, @FirstFailure), updated_at = now()
+                failing_since = COALESCE(failing_since, @FirstFailure)
             WHERE id = @Id AND status = 'active'
             """, new { Id = id, Error = error, FirstFailure = firstFailure, Now = now });
     }

@@ -115,7 +115,7 @@ public sealed class DestinationRepository(NpgsqlDataSource db)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         return await conn.ExecuteAsync("""
-            UPDATE destinations SET test_requested_at = now(), updated_at = now()
+            UPDATE destinations SET test_requested_at = now()
             WHERE project_id = @ProjectId AND id = @Id AND type = 'kafka'
             """, new { ProjectId = projectId, Id = id }) > 0;
     }
