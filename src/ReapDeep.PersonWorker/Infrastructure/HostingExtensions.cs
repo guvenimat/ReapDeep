@@ -3,6 +3,7 @@ using Npgsql;
 using ReapDeep.Kafka;
 using ReapDeep.PersonWorker.Cohorts;
 using ReapDeep.PersonWorker.Deletion;
+using ReapDeep.PersonWorker.Destinations;
 using ReapDeep.PersonWorker.Groups;
 using ReapDeep.PersonWorker.Identity;
 using ReapDeep.PersonWorker.Operations;
@@ -10,6 +11,7 @@ using ReapDeep.PersonWorker.Outbox;
 using ReapDeep.PersonWorker.Recommendations;
 using ReapDeep.PersonWorker.Replay;
 using ReapDeep.Replay;
+using ReapDeep.Destinations;
 using ReapDeep.ServiceDefaults;
 
 namespace ReapDeep.PersonWorker.Infrastructure;
@@ -39,6 +41,15 @@ public static class HostingExtensions
         services.AddOptions<GroupsOptions>().BindConfiguration(GroupsOptions.Section).Validated<GroupsOptions, GroupsOptionsValidator>();
         services.AddOptions<ReplayOptions>().BindConfiguration(ReplayOptions.Section).Validated<ReplayOptions, ReplayOptionsValidator>();
         services.AddOptions<ObjectStoreOptions>().BindConfiguration(ObjectStoreOptions.Section).Validated<ObjectStoreOptions, ObjectStoreOptionsValidator>();
+        services.AddOptions<DestinationsOptions>().BindConfiguration(DestinationsOptions.Section).Validated<DestinationsOptions, DestinationsOptionsValidator>();
+        services.AddSingleton(sp => sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<DestinationsOptions>>().Value);
+        services.AddSingleton<DestinationRepository>();
+        services.AddSingleton<DestinationSettingsReader>();
+        services.AddSingleton(sp => new DestinationExportRepository(sp.GetService<StarRocksStore>()));
+        services.AddSingleton<EventFileWriterFactory>();
+        services.AddSingleton<DestinationExportJob>();
+        services.AddSingleton<DestinationTestJob>();
+        services.AddSingleton<DestinationSupervisor>();
         var objectStore = cfg.GetSection(ObjectStoreOptions.Section).Get<ObjectStoreOptions>();
         if (objectStore is { IsConfigured: true }) services.AddSingleton<IObjectStore>(new S3ObjectStore(objectStore));
         services.AddSingleton<IdentityResolver>();
@@ -60,6 +71,9 @@ public static class HostingExtensions
         services.AddHostedService<RoutineLoadWatchdog>();
         services.AddSingleton<OutboxRepository>();
         services.AddHostedService<OutboxPublisher>();
+        services.AddHostedService(sp => sp.GetRequiredService<DestinationSupervisor>());
+        services.AddHostedService(sp => sp.GetRequiredService<DestinationExportJob>());
+        services.AddHostedService(sp => sp.GetRequiredService<DestinationTestJob>());
 
         var starRocks = cfg.GetConnectionString("StarRocks");
         if (!string.IsNullOrEmpty(starRocks))
