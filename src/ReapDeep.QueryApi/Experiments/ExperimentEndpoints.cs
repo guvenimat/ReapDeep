@@ -112,6 +112,7 @@ public static class ExperimentEndpoints
         var control = ExperimentRules.Control(req.ControlVariant ?? (sameFlag ? current!.ControlVariant : null), flag.Variants);
         var metric = ExperimentRules.Metric(req.Metric ?? current?.Metric);
         var secondary = ExperimentRules.SecondaryMetrics(req.SecondaryMetrics ?? current?.SecondaryMetrics);
+        var analysis = ExperimentRules.Analysis(req.Analysis ?? current?.Analysis);
         var start = Date(req.StartDate, current?.StartDate, project.TimeZone, isEnd: false, "start_date");
         var end = Date(req.EndDate, current?.EndDate, project.TimeZone, isEnd: true, "end_date");
         Ensure.That(start is not null || current is null || current.Status == ExperimentStatus.Draft, ExperimentErrors.StartDateCannotRemovedOnceExperiment);
@@ -119,7 +120,7 @@ public static class ExperimentEndpoints
         if (start is not null && end is not null)
             Ensure.That(end.Value - start.Value <= TimeSpan.FromDays(ExperimentRules.MaxRangeDays), ExperimentErrors.ExperimentRunDays(ExperimentRules.MaxRangeDays));
         return new ExperimentRepository.ExperimentValues(name, description, flagId, control, ExperimentRules.MetricJson(metric),
-            ExperimentRules.MetricsJson(secondary), start, end);
+            ExperimentRules.MetricsJson(secondary), ExperimentRules.AnalysisJson(analysis), start, end);
     }
 
     static DateTime? Date(string? requested, DateTime? current, TimeZoneInfo tz, bool isEnd, string name) => requested switch

@@ -15,7 +15,7 @@ public sealed class ExperimentService(StarRocksClient starRocks, ILogger<Experim
     {
         var (from, _) = ExperimentRules.Range(x.StartDate, x.EndDate, now);
         DateTime? to = x.EndDate is { } end && end < now ? end : null;
-        return new ExperimentResultsKey(x.Id, x.FlagKey, x.Variants, x.ControlVariant, x.Metric, x.SecondaryMetrics, from, to);
+        return new ExperimentResultsKey(x.Id, x.FlagKey, x.Variants, x.ControlVariant, x.Metric, x.SecondaryMetrics, x.Analysis, from, to);
     }
 
     public async Task<ExperimentResults> RunAsync(ProjectContext project, Experiment x, CancellationToken ct)

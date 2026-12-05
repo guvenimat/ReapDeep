@@ -5,17 +5,17 @@ namespace ReapDeep.QueryApi.Experiments;
 
 public sealed record ExperimentBody(
     string? Name, string? Description, long? FlagId, string? ControlVariant, ExperimentMetric? Metric, string? StartDate, string? EndDate,
-    List<ExperimentMetric>? SecondaryMetrics = null);
+    List<ExperimentMetric>? SecondaryMetrics = null, ExperimentAnalysis? Analysis = null);
 
 public sealed record Experiment(
     long Id, string Name, string Description, long FlagId, string FlagKey, bool FlagEnabled, List<FlagVariant> Variants, string ControlVariant,
-    string Status, ExperimentMetric Metric, List<ExperimentMetric> SecondaryMetrics, DateTime? StartDate, DateTime? EndDate, string? CreatedBy,
-    string? UpdatedBy, DateTime CreatedAt, DateTime UpdatedAt);
+    string Status, ExperimentMetric Metric, List<ExperimentMetric> SecondaryMetrics, ExperimentAnalysis Analysis, DateTime? StartDate, DateTime? EndDate,
+    string? CreatedBy, string? UpdatedBy, DateTime CreatedAt, DateTime UpdatedAt);
 
 public sealed record ExperimentsResponse(List<Experiment> Experiments);
 
 public sealed record ExperimentResultsKey(long Id, string FlagKey, List<FlagVariant> Variants, string ControlVariant, ExperimentMetric Metric,
-    List<ExperimentMetric> SecondaryMetrics, DateTime From, DateTime? To);
+    List<ExperimentMetric> SecondaryMetrics, ExperimentAnalysis Analysis, DateTime From, DateTime? To);
 
 public sealed record ExperimentComparison(
     double Difference, double? DifferenceLow, double? DifferenceHigh, double? RelativeLift, double? RelativeLow, double? RelativeHigh,
