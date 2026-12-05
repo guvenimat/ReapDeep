@@ -1,32 +1,40 @@
 using System.Diagnostics;
+using ReapDeep.Analytics;
 using ReapDeep.Analytics.Experiments;
 using ReapDeep.Analytics.Sql;
 using ReapDeep.QueryApi.Auth;
+using ReapDeep.QueryApi.Currency;
 using ReapDeep.QueryApi.Infrastructure;
 
 namespace ReapDeep.QueryApi.Experiments;
 
-public sealed class ExperimentService(StarRocksClient starRocks, ILogger<ExperimentService> log)
+public sealed class ExperimentService(StarRocksClient starRocks, CurrencyRepository currencies, ILogger<ExperimentService> log)
 {
     public sealed record VariantRow(string? Variant, long Persons, long Converted, double Mean, double? Variance);
     public sealed record SeriesRow(string? Variant, string Bucket, long Persons, double Outcome);
 
-    public static ExperimentResultsKey Key(Experiment x, DateTime now)
+    public static ExperimentResultsKey Key(Experiment x, DateTime now, string? currency = null)
     {
         var (from, _) = ExperimentRules.Range(x.StartDate, x.EndDate, now);
         DateTime? to = x.EndDate is { } end && end < now ? end : null;
-        return new ExperimentResultsKey(x.Id, x.FlagKey, x.Variants, x.ControlVariant, x.Metric, x.SecondaryMetrics, x.Analysis, from, to);
+        return new ExperimentResultsKey(x.Id, x.FlagKey, x.Variants, x.ControlVariant, x.Metric, x.SecondaryMetrics, x.Analysis, from, to, currency);
     }
 
-    public async Task<ExperimentResults> RunAsync(ProjectContext project, Experiment x, CancellationToken ct)
+    public Task<ExperimentResults> RunAsync(ProjectContext project, Experiment x, CancellationToken ct) =>
+        RunAsync(project, x, null, ct);
+
+    public async Task<ExperimentResults> RunAsync(ProjectContext project, Experiment x, CurrencySettings? settings, CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
+        var currency = settings ?? await currencies.GetAsync(project.ProjectId, ct);
+        var conversion = CurrencyRules.Conversion(currency);
+        var baseCurrency = x.Metric.Kind == MetricKinds.Revenue ? conversion?.BaseCurrency : null;
         var (from, to) = ExperimentRules.Range(x.StartDate, x.EndDate, DateTime.UtcNow);
         var interval = to - from <= TimeSpan.FromDays(92) ? "day" : "week";
         using var gate = StarRocksClient.RequestGate();
-        var primary = MeasureAsync(project, x, x.Metric, from, to, gate, ct);
-        var series = SeriesAsync(project, x, from, to, interval, gate, ct);
-        var secondary = x.SecondaryMetrics.Select(m => SecondaryAsync(m, x.Analysis, () => MeasureAsync(project, x, m, from, to, gate, ct), log, ct)).ToList();
+        var primary = MeasureAsync(project, x, x.Metric, from, to, conversion, baseCurrency, gate, ct);
+        var series = SeriesAsync(project, x, from, to, interval, conversion, gate, ct);
+        var secondary = x.SecondaryMetrics.Select(m => SecondaryAsync(m, x.Analysis, () => MeasureAsync(project, x, m, from, to, conversion, null, gate, ct), log, ct)).ToList();
         var primaryResult = await primary;
         var secondaryResults = await Task.WhenAll(secondary);
         return primaryResult with
@@ -38,12 +46,12 @@ public sealed class ExperimentService(StarRocksClient starRocks, ILogger<Experim
         };
     }
 
-    async Task<List<ExperimentSeries>> SeriesAsync(ProjectContext project, Experiment x, DateTime from, DateTime to, string interval, SemaphoreSlim gate,
-        CancellationToken ct)
+    async Task<List<ExperimentSeries>> SeriesAsync(ProjectContext project, Experiment x, DateTime from, DateTime to, string interval,
+        CurrencyConversion? conversion, SemaphoreSlim gate, CancellationToken ct)
     {
         var range = TimeRange.Between(from, to, project.TimeZone);
         var query = ExperimentSql.Series(new SqlBuilder(project.ProjectId, from, to), x.FlagKey, x.Variants.Select(v => v.Key).ToList(), x.Metric,
-            interval, range, project.TimeZoneId);
+            interval, range, project.TimeZoneId, conversion);
         var rows = await starRocks.QueryAsync(query, r => new SeriesRow(
             r.IsDBNull(0) ? null : r.GetString(0), TimeRange.Format(r.GetDateTime(1)), Convert.ToInt64(r.GetValue(2)),
             r.IsDBNull(3) ? 0 : Convert.ToDouble(r.GetValue(3))), gate, ct);
@@ -93,19 +101,19 @@ public sealed class ExperimentService(StarRocksClient starRocks, ILogger<Experim
     }
 
     async Task<ExperimentResults> MeasureAsync(ProjectContext project, Experiment x, ExperimentMetric metric, DateTime from, DateTime to,
-        SemaphoreSlim gate, CancellationToken ct)
+        CurrencyConversion? conversion, string? baseCurrency, SemaphoreSlim gate, CancellationToken ct)
     {
-        var query = ExperimentSql.Build(new SqlBuilder(project.ProjectId, from, to), x.FlagKey, x.Variants.Select(v => v.Key).ToList(), metric);
+        var query = ExperimentSql.Build(new SqlBuilder(project.ProjectId, from, to), x.FlagKey, x.Variants.Select(v => v.Key).ToList(), metric, conversion);
         var rows = await starRocks.QueryAsync(query, r => new VariantRow(
             r.IsDBNull(0) ? null : r.GetString(0),
             Convert.ToInt64(r.GetValue(1)),
             r.IsDBNull(2) ? 0 : Convert.ToInt64(r.GetValue(2)),
             r.IsDBNull(3) ? 0 : Convert.ToDouble(r.GetValue(3)),
             r.IsDBNull(4) ? null : Convert.ToDouble(r.GetValue(4))), gate, ct);
-        return Analyse(x with { Metric = metric }, rows, from, to);
+        return Analyse(x with { Metric = metric }, rows, from, to, baseCurrency);
     }
 
-    public static ExperimentResults Analyse(Experiment x, IReadOnlyList<VariantRow> rows, DateTime from, DateTime to)
+    public static ExperimentResults Analyse(Experiment x, IReadOnlyList<VariantRow> rows, DateTime from, DateTime to, string? baseCurrency = null)
     {
         var byKey = rows.Where(r => r.Variant is not null).ToDictionary(r => r.Variant!, StringComparer.Ordinal);
         var excluded = rows.Where(r => r.Variant is null).Sum(r => r.Persons);
@@ -142,7 +150,7 @@ public sealed class ExperimentService(StarRocksClient starRocks, ILogger<Experim
         if (analysis.Mode == ExperimentModes.Sequential) test += "_sequential";
         return new ExperimentResults(x.Id, x.Metric.Kind ?? MetricKinds.Conversion, analysis, test, x.ControlVariant,
             from, to, variants, excluded, srm is null ? null : new ExperimentSrm(srm.ChiSquare, srm.PValue, srm.Mismatch, ExperimentStats.SrmAlpha),
-            "", [], [], 0);
+            "", [], [], 0, baseCurrency);
     }
 
     static ExperimentComparison? Compare(ExperimentAnalysis analysis, bool revenue, VariantRow control, VariantRow row, double controlValue,

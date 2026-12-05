@@ -53,6 +53,7 @@ namespace ReapDeep.QueryApi.Infrastructure;
 [JsonSerializable(typeof(PathsRequest))]
 [JsonSerializable(typeof(PathsResponse))]
 [JsonSerializable(typeof(RfmRequest))]
+[JsonSerializable(typeof(RfmCacheKey))]
 [JsonSerializable(typeof(RfmResponse))]
 [JsonSerializable(typeof(RfmMigrationRequest))]
 [JsonSerializable(typeof(RfmMigrationResponse))]

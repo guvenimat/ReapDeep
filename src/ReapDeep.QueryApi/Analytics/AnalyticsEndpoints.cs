@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using ReapDeep.QueryApi.Auth;
+using ReapDeep.QueryApi.Currency;
 using ReapDeep.QueryApi.Infrastructure;
 
 namespace ReapDeep.QueryApi.Analytics;
@@ -55,12 +56,16 @@ public static class AnalyticsEndpoints
             AppJsonContext.Default.PathsResponse, () => paths.RunAsync(project, req, ct), (r, ms) => r with { TookMs = ms }, ct),
             AppJsonContext.Default.PathsResponse);
 
-    static async Task<IResult> Rfm(RfmRequest req, ProjectContext project, RfmService rfm, AnalyticsCache cache, HttpContext http,
-        CancellationToken ct) => req.Explain
-        ? ApiResults.Ok(await rfm.ExplainAsync(project, req, ct), AppJsonContext.Default.ExplainResponse)
-        : ApiResults.Ok(await cache.GetOrRunAsync(http, project, "rfm", req, AppJsonContext.Default.RfmRequest, req.Filters, null,
-            AppJsonContext.Default.RfmResponse, () => rfm.RunAsync(project, req, ct), (r, ms) => r with { TookMs = ms }, ct),
+    static async Task<IResult> Rfm(RfmRequest req, ProjectContext project, RfmService rfm, CurrencyRepository currencies, AnalyticsCache cache,
+        HttpContext http, CancellationToken ct)
+    {
+        if (req.Explain) return ApiResults.Ok(await rfm.ExplainAsync(project, req, ct), AppJsonContext.Default.ExplainResponse);
+        var currency = await currencies.GetAsync(project.ProjectId, ct);
+        var key = new RfmCacheKey(req, CurrencyRules.CacheKey(currency));
+        return ApiResults.Ok(await cache.GetOrRunAsync(http, project, "rfm", key, AppJsonContext.Default.RfmCacheKey, req.Filters, null,
+            AppJsonContext.Default.RfmResponse, () => rfm.RunAsync(project, req, currency, ct), (r, ms) => r with { TookMs = ms }, ct),
             AppJsonContext.Default.RfmResponse);
+    }
 
     static async Task<IResult> RfmMigration(RfmMigrationRequest req, ProjectContext project, RfmService rfm, CancellationToken ct) =>
         ApiResults.Ok(await rfm.MigrationAsync(project, req, ct), AppJsonContext.Default.RfmMigrationResponse);
