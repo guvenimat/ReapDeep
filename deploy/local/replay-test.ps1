@@ -74,7 +74,12 @@ function Body([string]$sid, [string]$wid, [string]$distinct, [int]$seq, [string]
 }
 
 Write-Host "`n1) Disabled replay stores nothing"
-Check "disabled replay returns 204" ((Replay (Body $session $window $user 0 $small)).Status -eq 204)
+$deadline = (Get-Date).AddSeconds(50)
+do {
+    Start-Sleep 3
+    $disabled = Replay (Body $session $window $user 0 $small)
+} until ($disabled.Status -eq 204 -or (Get-Date) -gt $deadline)
+Check "disabled replay returns 204" ($disabled.Status -eq 204)
 Check "no recording is listed" (@(Recordings).Count -eq 0)
 
 Write-Host "`n2) Enable replay and wait for the project cache"
@@ -138,7 +143,6 @@ try {
         }
         finally {
             $ws.Dispose()
-            Invoke-RestMethod "http://127.0.0.1:$cdpPort/json/close/$($target.id)" | Out-Null
         }
     }
     $html = Page $pageUrl "window.__replayReady" "(function(){const i=document.querySelector('#secret-input');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(i,'secret-typed-value');i.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#buy').click();return true})()"

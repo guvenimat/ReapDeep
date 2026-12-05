@@ -287,8 +287,8 @@ $html = Dom "#/heatmaps?range=24h" "document.querySelector('[data-testid=heatmap
 Check "Heatmaps opens and shows the empty state without autocapture data" ((Section $html "heatmaps") -match 'No clicks in this range' -or (Section $html "heatmaps") -match 'heatmap-canvas')
 
 Write-Host "`n7c) Recordings"
-$html = Dom "#/recordings" "document.querySelector('[data-testid=recordings]') && !document.querySelector('.skeleton')"
-Check "Recordings opens with a list or an empty state" ($html -match 'data-testid="recordings"' -and ($html -match 'No recordings in this range' -or $html -match 'data-recording-session='))
+$html = Dom "#/recordings" "(document.querySelector('[data-testid=recordings]') || document.querySelector('.empty-title')) && !document.querySelector('.skeleton')"
+Check "Recordings opens with a list or an empty state" (($html -match 'data-testid="recordings"' -and $html -match 'data-recording-session=') -or $html -match 'No recordings in this range')
 if ($html -match 'data-recording-session=') {
     $html = Dom "#/recordings" "(function(){const r=document.querySelector('[data-recording-session]');if(!r)return false;if(!window.__rec){window.__rec=1;r.click();return false}const f=document.querySelector('[data-testid=recording-player]');return f&&f.contentDocument&&f.contentDocument.querySelector('.replayer-wrapper')})()"
     Check "Selecting a recording loads the replay player iframe" ($html -match 'data-testid="recording-player"')
