@@ -80,7 +80,7 @@ public sealed class S3ObjectStore : IObjectStore, IDisposable
                 Prefix = prefix,
                 ContinuationToken = token,
             }, ct);
-            keys.AddRange(response.S3Objects.Select(item => item.Key));
+            keys.AddRange((response.S3Objects ?? []).Select(item => item.Key));
             token = response.IsTruncated == true ? response.NextContinuationToken : null;
         } while (token is not null);
         return keys;
