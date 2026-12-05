@@ -18,12 +18,21 @@ const CONDITIONS: { id: AlertCondition; label: string; unit: string }[] = [
 const WINDOWS: { id: AlertWindow; label: string }[] = [
   { id: 'hour', label: 'last hour' }, { id: 'day', label: 'last day' }, { id: 'week', label: 'last week' },
 ]
+const WEB_METRICS = [
+  { id: 'web:visitors', label: 'Visitors' },
+  { id: 'web:pageviews', label: 'Pageviews' },
+  { id: 'web:sessions', label: 'Sessions' },
+  { id: 'web:bounce_rate', label: 'Bounce rate' },
+  { id: 'web:avg_session_seconds', label: 'Avg. session duration' },
+]
 const DEFAULT_ROOT_CAUSE_DIMENSIONS = '$device_type, $browser, $os, $referring_domain, utm_source, utm_medium, utm_campaign'
 const MAX_ROOT_CAUSE_DIMENSIONS = 5
 
 const metricLabel = (metric: string | null) => {
   if (!metric || metric === 'trend') return ''
   if (metric === 'funnel_conversion') return 'conversion'
+  const web = WEB_METRICS.find((m) => m.id === metric)
+  if (web) return web.label.toLowerCase()
   const [kind, key] = metric.split(':')
   return `${RFM_SEGMENT_NAMES[key as RfmSegmentKey] ?? key} ${kind === 'rfm_revenue' ? 'revenue' : 'customers'}`
 }
@@ -85,7 +94,7 @@ export function Alerts({ canManage }: { canManage: boolean }) {
         actions={canManage && !editing ? <button type="button" className="primary" onClick={() => setEditing('new')} data-testid="new-alert">New alert</button> : undefined}>
         <FormMessage error={message?.error ? message.text : undefined} success={message?.error ? undefined : message?.text} />
         <Status state={list} empty={alerts.length === 0} emptyTitle="No alerts yet"
-          emptyText="Save a trend, funnel or RFM insight, then create an alert to be notified when it crosses a threshold or changes sharply.">
+          emptyText="Save a trend, funnel, RFM or web analytics insight, then create an alert to be notified when it crosses a threshold or changes sharply.">
           <div className="table-wrap">
             <table data-testid="alerts-table">
               <thead>
@@ -295,7 +304,7 @@ function AlertHistory({ alert, canManage }: { alert: Alert; canManage: boolean }
 
 function AlertEditor({ alert, onSaved, onCancel }: { alert?: Alert; onSaved: (a: Alert, created: boolean) => void; onCancel: () => void }) {
   const insights = useQuery((signal) => api.insights(signal), [])
-  const candidates = (insights.data?.insights ?? []).filter((i) => i.kind === 'trends' || i.kind === 'funnels' || i.kind === 'rfm')
+  const candidates = (insights.data?.insights ?? []).filter((i) => i.kind === 'trends' || i.kind === 'funnels' || i.kind === 'rfm' || i.kind === 'web')
   const [name, setName] = useState(alert?.name ?? '')
   const [insightId, setInsightId] = useState<number | ''>(alert?.insight_id ?? '')
   const [metric, setMetric] = useState(alert?.metric ?? '')
@@ -315,13 +324,14 @@ function AlertEditor({ alert, onSaved, onCancel }: { alert?: Alert; onSaved: (a:
   const selected = candidates.find((i) => i.id === insightId)
   const rfm = selected?.kind === 'rfm'
   const funnel = selected?.kind === 'funnels'
-  const effectiveMetric = metric || (rfm ? 'rfm_persons:champions' : funnel ? 'funnel_conversion' : 'trend')
+  const web = selected?.kind === 'web'
+  const effectiveMetric = metric || (rfm ? 'rfm_persons:champions' : funnel ? 'funnel_conversion' : web ? 'web:visitors' : 'trend')
   const conditions = rfm ? CONDITIONS.filter((c) => c.id === 'above' || c.id === 'below') : CONDITIONS
-  const unit = funnel ? '%' : CONDITIONS.find((c) => c.id === condition)!.unit
+  const unit = funnel ? '%' : web ? '' : CONDITIONS.find((c) => c.id === condition)!.unit
   const chooseInsight = (id: number) => {
     const chosen = candidates.find((i) => i.id === id)
     setInsightId(id)
-    setMetric(chosen?.kind === 'rfm' ? 'rfm_persons:champions' : chosen?.kind === 'funnels' ? 'funnel_conversion' : 'trend')
+    setMetric(chosen?.kind === 'rfm' ? 'rfm_persons:champions' : chosen?.kind === 'funnels' ? 'funnel_conversion' : chosen?.kind === 'web' ? 'web:visitors' : 'trend')
     if (chosen?.kind === 'rfm') {
       setSpan('day')
       if (condition === 'increase' || condition === 'decrease') setCondition('above')
@@ -384,7 +394,7 @@ function AlertEditor({ alert, onSaved, onCancel }: { alert?: Alert; onSaved: (a:
           </label>
           <label className="field"><span>Saved analysis</span>
             <select value={insightId} onChange={(e) => e.target.value ? chooseInsight(Number(e.target.value)) : setInsightId('')} aria-label="Saved analysis">
-              <option value="">{candidates.length ? 'Choose a saved analysis' : 'Save a trend, funnel or RFM insight first'}</option>
+              <option value="">{candidates.length ? 'Choose a saved analysis' : 'Save a trend, funnel, RFM or web insight first'}</option>
               {candidates.map((i) => <option key={i.id} value={i.id}>{i.name} ({i.kind})</option>)}
             </select>
           </label>
@@ -403,6 +413,16 @@ function AlertEditor({ alert, onSaved, onCancel }: { alert?: Alert; onSaved: (a:
           </div>
         )}
         {funnel && <p className="editor-hint">A funnel alert watches the funnel's overall conversion: the last step divided by the first.</p>}
+        {web && (
+          <div className="field-pair">
+            <label className="field" htmlFor="alert-web-metric"><span>Measure</span>
+              <select id="alert-web-metric" value={effectiveMetric} onChange={(e) => setMetric(e.target.value)} aria-label="Web metric">
+                {WEB_METRICS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+              </select>
+            </label>
+            <span className="editor-hint">Web alerts use the saved view's filters and the alert window.</span>
+          </div>
+        )}
         <div className="row sentence alert-rule">
           <span>Notify when the</span>
           {rfm ? <span>metric</span> : (
@@ -464,7 +484,7 @@ function AlertEditor({ alert, onSaved, onCancel }: { alert?: Alert; onSaved: (a:
           <span className="switch-track" aria-hidden />
           Check automatically
         </label>
-        <p className="footnote">The alert follows a trend's first series or formula, a funnel's overall conversion, or one RFM segment. Breakdowns are ignored. It is checked every 10 minutes for an hourly window, hourly for a day and every 6 hours for a week; RFM alerts are checked daily.</p>
+        <p className="footnote">The alert follows a trend's first series or formula, a funnel's overall conversion, one RFM segment, or a web analytics metric. Breakdowns are ignored. It is checked every 10 minutes for an hourly window, hourly for a day and every 6 hours for a week; RFM alerts are checked daily.</p>
         <div data-testid="alert-editor-message"><FormMessage error={error} success={error ? undefined : testResult} /></div>
       </Card>
     </form>

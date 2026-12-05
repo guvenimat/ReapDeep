@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, errorMessage } from '../../api/client'
-import type { Breakdown, Filter, FunnelResponse } from '../../api/types'
+import type { Breakdown, CohortDefinition, Filter, FunnelResponse } from '../../api/types'
 import { readState, toDateRange, type Range } from '../../app/route'
 import { Legend, MAX_SERIES, seriesColor } from '../../components/charts/common'
 import { FunnelChart, type FunnelGroup } from '../../components/charts/FunnelChart'
@@ -13,7 +13,7 @@ import { funnelsCsv } from '../../lib/csv'
 import { ExplainCard } from '../ai/AiAnswer'
 import { CorrelationCard } from './Correlation'
 
-export interface FunnelState { steps: string[]; window_seconds: number; filters: Filter[]; breakdown?: Breakdown; sampling: number }
+export interface FunnelState { steps: string[]; step_filters?: Filter[][]; window_seconds: number; filters: Filter[]; breakdown?: Breakdown; sampling: number }
 
 export const FUNNEL_DEFAULT: FunnelState = { steps: ['$pageview', '$identify'], window_seconds: 7 * 86400, filters: [], sampling: 1 }
 const WINDOWS = [
@@ -27,12 +27,38 @@ const stepName = (s: { event: string } | { action: string }) => ('action' in s ?
 
 export function funnelBody(state: FunnelState, range: Range) {
   return {
-    steps: state.steps.filter((s) => s.trim()).map(eventOrAction),
+    steps: state.steps
+      .map((s, i) => ({ step: s, filters: completeFilters(state.step_filters?.[i] ?? []) }))
+      .filter((s) => s.step.trim())
+      .map(({ step, filters }) => ({ ...eventOrAction(step), ...(filters.length ? { filters } : {}) })),
     window_seconds: state.window_seconds,
     filters: completeFilters(state.filters),
     breakdown: completeBreakdown(state.breakdown),
     sampling: state.sampling,
     ...toDateRange(range),
+  }
+}
+
+export function funnelCohortDefinition(body: ReturnType<typeof funnelBody>, step: number, rangeDays: number): CohortDefinition {
+  if (body.steps.some((s) => 'action' in s)) throw new Error('A dynamic cohort cannot follow a funnel with actions yet; save a static cohort instead')
+  if (body.filters.some((f) => f.scope !== 'event'))
+    throw new Error('A dynamic funnel cohort cannot keep filters; save a fixed list instead')
+  const stepFilters = body.steps.map((s) => {
+    const own = s.filters ?? []
+    if (own.some((f) => f.scope !== 'event'))
+      throw new Error('A dynamic funnel cohort cannot keep filters; save a fixed list instead')
+    return [...own, ...body.filters]
+  })
+  return {
+    groups: [{ conditions: [{
+      type: 'funnel',
+      steps: body.steps.map(stepName),
+      ...(stepFilters.some((f) => f.length > 0) ? { step_filters: stepFilters } : {}),
+      outcome: 'dropped',
+      step,
+      window_seconds: Math.min(90 * 86400, Math.max(60, body.window_seconds)),
+      within_days: Math.min(90, Math.max(1, rangeDays || 30)),
+    }] }],
   }
 }
 
@@ -65,21 +91,42 @@ export function Funnels({ params, range, onChange, onInsight }: {
   const [dropped, setDropped] = useState<number>()
   const body = JSON.parse(request)
 
+  const changeSteps = (steps: string[], removed?: number) => {
+    const filters = state.step_filters
+      ? steps.map((_, i) => state.step_filters![removed === undefined || i < removed ? i : i + 1] ?? [])
+      : undefined
+    set({ steps, step_filters: filters?.some((f) => f.length > 0) ? filters : undefined })
+  }
+  const setStepFilters = (index: number, filters: Filter[]) => {
+    const all = state.steps.map((_, i) => state.step_filters?.[i] ?? [])
+    all[index] = filters
+    set({ step_filters: all.some((f) => f.length > 0) ? all : undefined })
+  }
+
   return (
     <div className="layout">
       <aside className="panel">
         <EditorSection title="Steps">
           {state.steps.map((s, i) => (
-            <div className="row step-row" key={i}>
-              <span className="step-no">{i + 1}</span>
-              <SuggestInput list="events-actions" placeholder="event or action" value={s} aria-label={`Step ${i + 1}`}
-                onChange={(v) => set({ steps: state.steps.map((x, k) => (k === i ? v : x)) })} />
-              {state.steps.length > 2 && (
-                <IconButton icon="close" label="Remove step" onClick={() => set({ steps: state.steps.filter((_, k) => k !== i) })} />
+            <div key={i}>
+              <div className="row step-row">
+                <span className="step-no">{i + 1}</span>
+                <SuggestInput list="events-actions" placeholder="event or action" value={s} aria-label={`Step ${i + 1}`}
+                  onChange={(v) => set({ steps: state.steps.map((x, k) => (k === i ? v : x)) })} />
+                {state.steps.length > 2 && (
+                  <IconButton icon="close" label="Remove step" onClick={() => changeSteps(state.steps.filter((_, k) => k !== i), i)} />
+                )}
+              </div>
+              {(state.step_filters?.[i]?.length ?? 0) > 0 ? (
+                <FilterEditor filters={state.step_filters![i]} onChange={(filters) => setStepFilters(i, filters)} eventOnly />
+              ) : (
+                <button type="button" className="link small" onClick={() => setStepFilters(i, [{ scope: 'event', property: '', op: 'eq', value: '' }])}>
+                  + filter
+                </button>
               )}
             </div>
           ))}
-          {state.steps.length < 8 && <AddButton onClick={() => set({ steps: [...state.steps, ''] })}>Add step</AddButton>}
+          {state.steps.length < 8 && <AddButton onClick={() => changeSteps([...state.steps, ''])}>Add step</AddButton>}
         </EditorSection>
         <EditorSection title="Conversion window">
           <Segmented<number> size="sm" label="Conversion window" value={state.window_seconds} options={WINDOWS} onChange={(v) => set({ window_seconds: v })} />
@@ -176,7 +223,9 @@ function DroppedPersons({ body, step, from, to, onClose }: {
   const q = useQuery((signal) => api.funnelPersons({ ...request, limit: 100 }, signal), [JSON.stringify(request)])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ text: string; id?: number; error?: boolean }>()
-  const filtered = body.filters.length > 0
+  const actionBlocked = body.steps.some((s) => 'action' in s)
+  const filterBlocked = body.filters.some((f: Filter) => f.scope !== 'event')
+  const blocked = actionBlocked || filterBlocked
 
   const saveDynamic = async () => {
     const rangeEnd = body.date_to ? new Date(body.date_to).getTime() + (body.date_to.length === 10 ? 86400000 : 0) : Date.now()
@@ -184,17 +233,12 @@ function DroppedPersons({ body, step, from, to, onClose }: {
     setBusy(true)
     setMessage(undefined)
     try {
-      if (body.steps.some((s) => 'action' in s)) throw new Error('A dynamic cohort cannot follow a funnel with actions yet; save a static cohort instead')
       const steps = body.steps.map(stepName)
       const cohort = await api.createCohort({
         name: `Dropped after ${from} (dynamic)`,
         description: `Reached ${from} but not ${to} in the funnel ${steps.join(' > ')}; recalculated with the cohorts`,
         kind: 'dynamic',
-        definition: { groups: [{ conditions: [{
-          type: 'funnel', steps, outcome: 'dropped', step,
-          window_seconds: Math.min(90 * 86400, Math.max(60, body.window_seconds)),
-          within_days: Math.min(90, Math.max(1, rangeDays || 30)),
-        }] }] },
+        definition: funnelCohortDefinition(body, step, rangeDays),
       })
       setMessage({ text: `Saved "${cohort.name}"; it follows the funnel over the last ${Math.min(90, Math.max(1, rangeDays || 30))} days`, id: cohort.id })
     } catch (err) {
@@ -230,10 +274,13 @@ function DroppedPersons({ body, step, from, to, onClose }: {
         <button type="button" className="small" onClick={saveCohort} disabled={busy || !q.data?.total} data-testid="save-dropped-cohort">
           {busy ? 'Saving…' : 'Save as cohort'}
         </button>
-        <button type="button" className="small" onClick={saveDynamic} disabled={busy || filtered} data-action="save-dynamic-cohort"
-          title={filtered ? 'A dynamic funnel cohort cannot keep filters; save a fixed list instead' : 'Keeps following this funnel as new events arrive'}>
+        <button type="button" className="small" onClick={saveDynamic} disabled={busy || blocked} data-action="save-dynamic-cohort"
+          title={actionBlocked ? 'A dynamic cohort cannot follow a funnel with actions yet; save a static cohort instead'
+            : filterBlocked ? 'A dynamic funnel cohort cannot keep filters; save a fixed list instead'
+              : 'Keeps following this funnel as new events arrive'}>
           Save as dynamic cohort
         </button>
+        {(body.breakdown || body.sampling < 1) && <span className="muted small">The cohort ignores the breakdown and sampling</span>}
         <IconButton icon="close" label="Close" onClick={onClose} />
       </>}>
       <FormMessage error={message?.error ? message.text : undefined} />

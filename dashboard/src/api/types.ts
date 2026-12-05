@@ -25,7 +25,8 @@ export interface FunnelResponse {
   window_seconds: number; sampling: number; results: { breakdown_value: string | null; steps: FunnelStepResult[] }[]; took_ms: number; times: FunnelTimes | null
 }
 export interface FunnelPersonsResponse { step: number; kind: 'dropped' | 'converted'; total: number; persons: CohortPerson[]; took_ms: number }
-export interface FunnelRequest extends DateRange { steps: { event: string }[]; window_seconds: number; filters: Filter[]; breakdown?: Breakdown; sampling: number }
+export interface FunnelStepRequest { event?: string; action?: string; filters?: Filter[] }
+export interface FunnelRequest extends DateRange { steps: FunnelStepRequest[]; window_seconds: number; filters: Filter[]; breakdown?: Breakdown; sampling: number }
 
 export interface RetentionResponse {
   period: 'day' | 'week'; periods: number; timezone: string
@@ -252,9 +253,11 @@ export interface ExperimentMetricResults {
   metric_kind: MetricKind; metric: ExperimentMetric; test: 'two_proportion_z' | 'welch_t'; variants: ExperimentVariantResult[]
   excluded_persons: number; srm: ExperimentSrm | null; error?: string | null
 }
+export interface ExperimentSeries { variant: string; buckets: string[]; values: (number | null)[]; persons: number[] }
 export interface ExperimentResults {
   experiment_id: number; metric_kind: MetricKind; test: 'two_proportion_z' | 'welch_t'; control_variant: string; date_from: string; date_to: string
-  variants: ExperimentVariantResult[]; excluded_persons: number; srm: ExperimentSrm | null; secondary: ExperimentMetricResults[]; took_ms: number
+  variants: ExperimentVariantResult[]; excluded_persons: number; srm: ExperimentSrm | null; interval: Interval; series: ExperimentSeries[]
+  secondary: ExperimentMetricResults[]; took_ms: number
 }
 export interface SampleSize {
   per_variant: number; total: number; baseline_rate: number; relative_lift: number; alpha: number; power: number; variants: number
@@ -287,12 +290,12 @@ export interface StickinessResponse {
   buckets: { periods: number; persons: number; share: number }[]; took_ms: number
 }
 export interface FunnelCorrelation { event: string; converted_with: number; dropped_with: number; converted_share: number; dropped_share: number; odds_ratio: number }
-export interface FunnelCorrelationResponse { converted: number; dropped: number; positive: FunnelCorrelation[]; negative: FunnelCorrelation[]; min_persons: number; took_ms: number }
+export interface FunnelCorrelationResponse { converted: number; dropped: number; positive: FunnelCorrelation[]; negative: FunnelCorrelation[]; min_persons: number; sampling: number; took_ms: number }
 export interface FunnelPropertyValue {
   value: string; converted_with: number; dropped_with: number; converted_share: number; dropped_share: number; odds_ratio: number; p_value: number | null
 }
 export interface FunnelPropertyResponse {
-  converted: number; dropped: number; event: string; property: string; values: FunnelPropertyValue[]; min_persons: number; took_ms: number
+  converted: number; dropped: number; event: string; property: string; values: FunnelPropertyValue[]; min_persons: number; sampling: number; took_ms: number
 }
 export interface NotificationItem { id: number; kind: string; title: string; body: string; link: string; created_at: string; unread: boolean }
 export interface NotificationPreference { kind: string; enabled: boolean }

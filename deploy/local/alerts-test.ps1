@@ -288,6 +288,31 @@ try {
     Check "a funnel alert stores an unsupported root cause reason" ($funnelCheck.state -eq "firing" -and $funnelRoot.status -eq "unsupported" -and $funnelRoot.error -eq "insight_kind")
     $null = S DELETE "/insights/$($rcInsight.id)"
 
+    Write-Host "`n6b) Web analytics alerts"
+    $webNow = [DateTimeOffset]::UtcNow
+    $webPath = "/web-alert-$tag"
+    $webRows = @()
+    foreach ($k in 1..3) {
+        $webRows += @{ event = '$pageview'; distinct_id = "web$k-$tag"; timestamp = $webNow.AddMinutes(-5).ToString("o");
+            properties = @{ '$pathname' = $webPath; '$session_id' = "webs-$k-$tag"; '$device_type' = "Desktop"; '$browser' = "Chrome"; '$os' = "Windows" } }
+    }
+    $webBody = @{ api_key = "pk_dev_local"; batch = $webRows } | ConvertTo-Json -Depth 6 -Compress
+    $webResponse = $plain.PostAsync("http://localhost:8000/capture", (New-Object System.Net.Http.StringContent($webBody, [Text.Encoding]::UTF8, "text/plain"))).Result
+    Check "web alert events accepted" ([int]$webResponse.StatusCode -eq 202)
+    $webFilter = @(@{ scope = "event"; property = "pathname"; op = "eq"; value = $webPath })
+    $webRange = @{ date_from = $webNow.AddHours(-1).ToString("o"); date_to = $webNow.AddMinutes(1).ToString("o"); interval = "hour"; filters = $webFilter }
+    $webReady = WaitFor { (S POST "/query/web" $webRange).Json.current.pageviews -eq 3 } 120
+    Check "3 web pageviews are queryable" $webReady
+    $webInsight = (S POST "/insights" @{ name = "Web alert $tag"; kind = "web"; query = @{ filters = $webFilter; interval = "hour" } }).Json
+    $webAlert = S POST "/alerts" @{ name = "Web alerts $tag"; insight_id = $webInsight.id; metric = "web:pageviews"; condition = "above"; threshold = 2; window = "hour"; webhook_url = $hookUrl; enabled = $false }
+    Check "web insight -> 201 with web:pageviews" ($webAlert.Status -eq 201 -and $webAlert.Json.metric -eq "web:pageviews")
+    $webCheck = S POST "/alerts/$($webAlert.Json.id)/check"
+    Check "web alert check uses the exact pageviews -> $($webCheck.Json.value)" ($webCheck.Json.state -eq "firing" -and $webCheck.Json.value -eq 3)
+    $badWeb = S POST "/alerts" @{ name = "Bad web $tag"; insight_id = $webInsight.id; metric = "web:nope"; condition = "above"; threshold = 1; window = "hour"; webhook_url = $hookUrl; enabled = $false }
+    Check "unknown web metric -> 400 alert.unknown_web_metric" ($badWeb.Status -eq 400 -and $badWeb.Json.code -eq "alert.unknown_web_metric")
+    $null = S DELETE "/alerts/$($webAlert.Json.id)"
+    $null = S DELETE "/insights/$($webInsight.id)"
+
     Write-Host "`n7) Errors and cleanup"
     $bad = (S POST "/alerts" (With @{ name = "Broken $tag"; insight_id = $broken.id; enabled = $false })).Json
     $r = (S POST "/alerts/$($bad.id)/check").Json

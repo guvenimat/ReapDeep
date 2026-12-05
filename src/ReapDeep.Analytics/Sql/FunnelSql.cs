@@ -54,7 +54,7 @@ public static class FunnelSql
     public const int MinCorrelationPersons = 3;
     public const double MinOddsRatio = 1.25;
 
-    public static SqlQuery Correlation(SqlBuilder b, IReadOnlyList<FunnelStep> steps, long windowSeconds, int limit)
+    public static SqlQuery Correlation(SqlBuilder b, IReadOnlyList<FunnelStep> steps, long windowSeconds, int limit, double sampling)
     {
         var conds = steps.Select(st =>
         {
@@ -64,7 +64,8 @@ public static class FunnelSql
         }).ToList();
         var stepEvents = steps.SelectMany(st => st.Events is { Count: > 0 } events ? events : [st.Event]).Distinct().Select(e => b.P(e));
         var other = $"e.event NOT IN ({string.Join(", ", stepEvents)})";
-        var inner = b.Select($"{b.Person()} AS person, window_funnel({windowSeconds}, e.timestamp, 0, [{string.Join(", ", conds)}]) AS lvl, " +
+        var person = Sample(b, $"xx_hash3_64({b.Person()})", sampling);
+        var inner = b.Select($"{person} AS person, window_funnel({windowSeconds}, e.timestamp, 0, [{string.Join(", ", conds)}]) AS lvl, " +
                              $"array_distinct(array_agg(IF({other}, e.event, NULL))) AS evs", groupBy: "1");
         return b.Build(
             $"WITH p AS (SELECT person, IF(lvl >= {steps.Count}, 1, 0) AS ok, evs FROM ({inner}) x WHERE lvl > 0), " +
@@ -77,7 +78,8 @@ public static class FunnelSql
     public static double OddsRatio(long convertedWith, long convertedTotal, long droppedWith, long droppedTotal) =>
         ((convertedWith + 1.0) / (convertedTotal - convertedWith + 1.0)) / ((droppedWith + 1.0) / (droppedTotal - droppedWith + 1.0));
 
-    public static SqlQuery PropertyCorrelation(SqlBuilder b, IReadOnlyList<FunnelStep> steps, long windowSeconds, string eventName, string property, int limit)
+    public static SqlQuery PropertyCorrelation(SqlBuilder b, IReadOnlyList<FunnelStep> steps, long windowSeconds, string eventName, string property, int limit,
+        double sampling)
     {
         var conds = steps.Select(st =>
         {
@@ -88,7 +90,8 @@ public static class FunnelSql
         var scanned = steps.SelectMany(st => st.Events is { Count: > 0 } events ? events : [st.Event]).Append(eventName).Distinct().ToList();
         b.Where($"e.event IN ({string.Join(", ", scanned.Select(b.P))})");
         var value = $"CAST({ColumnMapper.Expression(b, "event", property)} AS VARCHAR)";
-        var inner = b.Select($"{b.Person()} AS person, window_funnel({windowSeconds}, e.timestamp, 0, [{string.Join(", ", conds)}]) AS lvl, " +
+        var person = Sample(b, $"xx_hash3_64({b.Person()})", sampling);
+        var inner = b.Select($"{person} AS person, window_funnel({windowSeconds}, e.timestamp, 0, [{string.Join(", ", conds)}]) AS lvl, " +
                              $"min_by({value}, IF(e.event = {b.P(eventName)}, e.timestamp, NULL)) AS value", groupBy: "1");
         return b.Build(
             $"WITH p AS (SELECT person, IF(lvl >= {steps.Count}, 1, 0) AS ok, value FROM ({inner}) x WHERE lvl > 0 AND value IS NOT NULL), " +

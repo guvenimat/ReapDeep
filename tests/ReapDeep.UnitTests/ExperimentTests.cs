@@ -349,6 +349,35 @@ public class ExperimentSqlTests
         Assert.Contains("VAR_SAMP(COALESCE(o.value, 0))", revenue.Sql);
     }
 
+    [Fact]
+    public void Series_buckets_the_first_exposure_and_counts_funnel_conversions()
+    {
+        var range = TimeRange.Between(From, To, TimeZoneInfo.Utc);
+        var q = ExperimentSql.Series(new SqlBuilder(Project, From, To), "new-checkout", ["control", "test"], Metric("funnel"), "day", range, "UTC");
+
+        Assert.Contains("e.project_id = @p0", q.Sql);
+        Assert.Contains("e.timestamp >= @p1", q.Sql);
+        Assert.Contains("e.timestamp < @p2", q.Sql);
+        Assert.Contains("LEFT JOIN analytics.person_distinct_ids pdi", q.Sql);
+        Assert.DoesNotContain("INNER JOIN", q.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("date_trunc('day', seconds_add(x.first_ts, 0)) AS bucket", q.Sql);
+        Assert.Contains("SUM(IF(o.value > 0, 1, 0)) AS outcome", q.Sql);
+        Assert.Contains("WHERE x.variants = 1 GROUP BY 1, 2 ORDER BY 2, 1", q.Sql);
+    }
+
+    [Fact]
+    public void Series_uses_week_buckets_and_sums_revenue_values()
+    {
+        var from = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var to = new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc);
+        var range = TimeRange.Between(from, to, TimeZoneInfo.Utc);
+        var q = ExperimentSql.Series(new SqlBuilder(Project, from, to), "new-checkout", ["control", "test"], Metric("revenue"), "week", range, "UTC");
+
+        Assert.Contains("date_trunc('week', seconds_add(x.first_ts, 0)) AS bucket", q.Sql);
+        Assert.Contains("SUM(m.amount) AS value", q.Sql);
+        Assert.Contains("SUM(COALESCE(o.value, 0)) AS outcome", q.Sql);
+    }
+
     [Theory]
     [MemberData(nameof(Kinds))]
     public void Metric_filters_apply_to_goal_events_not_to_exposure(string kind)
@@ -431,6 +460,46 @@ public class ExperimentResultTests
         Assert.All(none.Variants, v => Assert.Equal(0, v.Persons));
         Assert.Null(none.Variants.Single(v => v.Key == "test").Comparison);
         Assert.Null(none.Srm);
+    }
+
+    [Fact]
+    public void Cumulative_series_add_up_buckets_and_keep_empty_variants_null()
+    {
+        var buckets = new[] { "2026-10-01", "2026-10-02", "2026-10-03" };
+        var rows = new List<ExperimentService.SeriesRow>
+        {
+            new("control", "2026-10-01", 10, 2),
+            new("control", "2026-10-03", 10, 3),
+            new("test", "2026-10-02", 5, 1),
+        };
+
+        var series = ExperimentService.CumulativeSeries(buckets, rows, ["control", "test", "empty"], true);
+        var control = series.Single(s => s.Variant == "control");
+        var test = series.Single(s => s.Variant == "test");
+        var empty = series.Single(s => s.Variant == "empty");
+
+        Assert.Equal([10L, 10L, 20L], control.Persons);
+        Assert.Equal([20.0, 20.0, 25.0], control.Values);
+        Assert.Equal([0L, 5L, 5L], test.Persons);
+        Assert.Equal([null, 20.0, 20.0], test.Values);
+        Assert.Equal([0L, 0L, 0L], empty.Persons);
+        Assert.Equal([null, null, null], empty.Values);
+    }
+
+    [Fact]
+    public void Cumulative_revenue_series_uses_the_mean_per_person()
+    {
+        var buckets = new[] { "2026-10-01", "2026-10-02", "2026-10-03" };
+        var rows = new List<ExperimentService.SeriesRow>
+        {
+            new("control", "2026-10-01", 2, 10),
+            new("control", "2026-10-03", 2, 30),
+        };
+
+        var series = ExperimentService.CumulativeSeries(buckets, rows, ["control"], false);
+
+        Assert.Equal([5.0, 5.0, 10.0], series[0].Values);
+        Assert.Equal([2L, 2L, 4L], series[0].Persons);
     }
 
     [Fact]

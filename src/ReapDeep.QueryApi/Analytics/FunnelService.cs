@@ -34,7 +34,7 @@ public sealed class FunnelService(StarRocksClient starRocks, CohortService cohor
             var found = await starRocks.QueryAsync(q.Query, r => (
                 Breakdown: q.Cohort ?? (r.IsDBNull(0) ? null : r.GetString(0)),
                 Counts: Enumerable.Range(1, plan.Steps.Count)
-                    .Select(i => r.IsDBNull(i) ? 0L : (long)Math.Round(Convert.ToInt64(r.GetValue(i)) / plan.Sampling))
+                    .Select(i => r.IsDBNull(i) ? 0L : ScaleCount(Convert.ToInt64(r.GetValue(i)), plan.Sampling))
                     .ToArray()), gate, ct);
             return found.Count == 0 && q.Cohort is not null ? [(q.Cohort, new long[plan.Steps.Count])] : found;
         }));
@@ -75,24 +75,26 @@ public sealed class FunnelService(StarRocksClient starRocks, CohortService cohor
         var sw = Stopwatch.StartNew();
         var steps = Steps(await actions.ApplyAsync(project.ProjectId, req.Steps ?? [], ct));
         var window = Window(req.WindowSeconds);
+        var sampling = Sampling(req.Sampling);
         var range = TimeRange.Parse(req.DateFrom, req.DateTo, project.TimeZone, TimeSpan.FromDays(30));
         var b = new SqlBuilder(project.ProjectId, range.FromUtc, range.ToUtc);
         b.AddFilters(req.Filters, await cohorts.ResolveAsync(project, req.Filters, null, ct));
-        var rows = await starRocks.QueryAsync(FunnelSql.Correlation(b, steps, window, 300), r => (
+        var rows = await starRocks.QueryAsync(FunnelSql.Correlation(b, steps, window, 300, sampling), r => (
             Event: r.GetString(0), ConvertedWith: Convert.ToInt64(r.GetValue(1)), DroppedWith: Convert.ToInt64(r.GetValue(2)),
             Converted: Convert.ToInt64(r.GetValue(3)), Dropped: Convert.ToInt64(r.GetValue(4))), ct);
         var (converted, dropped) = rows.Count == 0 ? (0L, 0L) : (rows[0].Converted, rows[0].Dropped);
         var scored = rows.Select(r =>
         {
             var odds = FunnelSql.OddsRatio(r.ConvertedWith, converted, r.DroppedWith, dropped);
-            return new FunnelCorrelation(r.Event, r.ConvertedWith, r.DroppedWith, converted == 0 ? 0 : Math.Round(r.ConvertedWith / (double)converted, 4),
+            return new FunnelCorrelation(r.Event, ScaleCount(r.ConvertedWith, sampling), ScaleCount(r.DroppedWith, sampling),
+                converted == 0 ? 0 : Math.Round(r.ConvertedWith / (double)converted, 4),
                 dropped == 0 ? 0 : Math.Round(r.DroppedWith / (double)dropped, 4), Math.Round(odds, 3));
         }).ToList();
         const int Top = 8;
-        return new FunnelCorrelationResponse(converted, dropped,
+        return new FunnelCorrelationResponse(ScaleCount(converted, sampling), ScaleCount(dropped, sampling),
             [.. scored.Where(c => c.OddsRatio >= FunnelSql.MinOddsRatio).OrderByDescending(c => c.OddsRatio).ThenBy(c => c.Event, StringComparer.Ordinal).Take(Top)],
             [.. scored.Where(c => c.OddsRatio <= 1 / FunnelSql.MinOddsRatio).OrderBy(c => c.OddsRatio).ThenBy(c => c.Event, StringComparer.Ordinal).Take(Top)],
-            FunnelSql.MinCorrelationPersons, sw.Elapsed.TotalMilliseconds);
+            FunnelSql.MinCorrelationPersons, sampling, sw.Elapsed.TotalMilliseconds);
     }
 
     public async Task<FunnelPropertyResponse> PropertyCorrelationAsync(ProjectContext project, FunnelPropertyRequest req, CancellationToken ct)
@@ -103,10 +105,11 @@ public sealed class FunnelService(StarRocksClient starRocks, CohortService cohor
         var eventName = Ensure.NotBlank(req.Event, "event");
         var property = ColumnMapper.Validate(Ensure.NotBlank(req.Property, "property"));
         var limit = Ensure.InRange(req.Limit ?? 25, 1, 100, "limit");
+        var sampling = Sampling(req.Sampling);
         var range = TimeRange.Parse(req.DateFrom, req.DateTo, project.TimeZone, TimeSpan.FromDays(30));
         var b = new SqlBuilder(project.ProjectId, range.FromUtc, range.ToUtc);
         b.AddFilters(req.Filters, await cohorts.ResolveAsync(project, req.Filters, null, ct));
-        var rows = await starRocks.QueryAsync(FunnelSql.PropertyCorrelation(b, steps, window, eventName, property, limit), r => (
+        var rows = await starRocks.QueryAsync(FunnelSql.PropertyCorrelation(b, steps, window, eventName, property, limit, sampling), r => (
             Value: r.GetString(0), ConvertedWith: Convert.ToInt64(r.GetValue(1)), DroppedWith: Convert.ToInt64(r.GetValue(2)),
             Converted: Convert.ToInt64(r.GetValue(3)), Dropped: Convert.ToInt64(r.GetValue(4))), ct);
         var converted = rows.Count == 0 ? 0 : rows[0].Converted;
@@ -116,21 +119,20 @@ public sealed class FunnelService(StarRocksClient starRocks, CohortService cohor
             double? p = converted > 0 && dropped > 0
                 ? ExperimentStats.TwoProportion(converted, r.ConvertedWith, dropped, r.DroppedWith).PValue
                 : null;
-            return new FunnelPropertyValue(r.Value, r.ConvertedWith, r.DroppedWith,
+            return new FunnelPropertyValue(r.Value, ScaleCount(r.ConvertedWith, sampling), ScaleCount(r.DroppedWith, sampling),
                 converted == 0 ? 0 : Math.Round(r.ConvertedWith / (double)converted, 4),
                 dropped == 0 ? 0 : Math.Round(r.DroppedWith / (double)dropped, 4),
                 Math.Round(FunnelSql.OddsRatio(r.ConvertedWith, converted, r.DroppedWith, dropped), 3), p);
         }).OrderByDescending(v => v.OddsRatio).ThenBy(v => v.Value, StringComparer.Ordinal).ToList();
-        return new FunnelPropertyResponse(converted, dropped, eventName, property, values, FunnelSql.MinCorrelationPersons,
-            sw.Elapsed.TotalMilliseconds);
+        return new FunnelPropertyResponse(ScaleCount(converted, sampling), ScaleCount(dropped, sampling), eventName, property, values,
+            FunnelSql.MinCorrelationPersons, sampling, sw.Elapsed.TotalMilliseconds);
     }
 
     async Task<Plan> BuildPlanAsync(ProjectContext project, FunnelRequest req, CancellationToken ct)
     {
         var steps = Steps(await actions.ApplyAsync(project.ProjectId, req.Steps ?? [], ct));
         var window = Window(req.WindowSeconds);
-        var sampling = req.Sampling ?? 1;
-        Ensure.That(sampling is >= 0.01 and <= 1, AnalysisErrors.SamplingMustBetween);
+        var sampling = Sampling(req.Sampling);
 
         var range = TimeRange.Parse(req.DateFrom, req.DateTo, project.TimeZone, TimeSpan.FromDays(30));
         var refs = await cohorts.ResolveAsync(project, req.Filters, req.Breakdown, ct);
@@ -164,6 +166,15 @@ public sealed class FunnelService(StarRocksClient starRocks, CohortService cohor
         Ensure.That(window is >= 1 and <= MaxWindowSeconds, AnalysisErrors.WindowOutOfRange);
         return window;
     }
+
+    static double Sampling(double? requested)
+    {
+        var sampling = requested ?? 1;
+        Ensure.That(sampling is >= 0.01 and <= 1, AnalysisErrors.SamplingMustBetween);
+        return sampling;
+    }
+
+    public static long ScaleCount(long value, double sampling) => (long)Math.Round(value / sampling);
 
     static FunnelTimes ReadTimes(MySqlConnector.MySqlDataReader r, int stepCount)
     {

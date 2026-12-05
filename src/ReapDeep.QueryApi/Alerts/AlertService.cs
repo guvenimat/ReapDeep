@@ -10,7 +10,7 @@ using ReapDeep.QueryApi.Insights;
 namespace ReapDeep.QueryApi.Alerts;
 
 public sealed class AlertService(AlertRepository alerts, InsightRepository insights, TrendService trends, FunnelService funnels, RfmService rfm,
-    WebhookSender webhooks, EmailSender email, AlertOptions options, ILogger<AlertService> log,
+    WebAnalyticsService web, WebhookSender webhooks, EmailSender email, AlertOptions options, ILogger<AlertService> log,
     ReapDeep.QueryApi.Notifications.NotificationRepository notifications, RootCauseService rootCause)
 {
     readonly IReadOnlyList<TimeSpan> _retryDelays = AlertRules.ParseDelays(options.RetryDelaysSeconds);
@@ -171,6 +171,7 @@ public sealed class AlertService(AlertRepository alerts, InsightRepository insig
             "trends" => Measured(await MeasureTrendAsync(alert, insight, project, now, ct), now, insight),
             "funnels" => Measured(await MeasureFunnelAsync(alert, insight, project, now, ct), now, insight),
             "rfm" => new Measurement(await MeasureRfmAsync(alert, insight, project, ct), null, now, insight),
+            "web" => Measured(await MeasureWebAsync(alert, insight, project, now, ct), now, insight),
             _ => throw new InsightGoneException(AlertErrors.InsightTrendFunnelRfmAnalysis),
         };
     }
@@ -257,6 +258,18 @@ public sealed class AlertService(AlertRepository alerts, InsightRepository insig
         return new FunnelRequest(steps, from, to, window, queryFilters, null, 1, false);
     }
 
+    async Task<(double Value, double? Previous)> MeasureWebAsync(AlertRepository.AlertRecord alert, InsightRow insight, ProjectContext project, DateTime now,
+        CancellationToken ct)
+    {
+        var saved = insight.Query.Deserialize(AppJsonContext.Default.WebInsightQuery) ?? throw new InsightGoneException(AlertErrors.InsightQuery);
+        var span = AlertRules.Span(alert.WindowUnit);
+        var result = await web.RunAsync(project, new WebAnalyticsRequest((now - span).ToString("o"), now.ToString("o"),
+            alert.WindowUnit == "week" ? "day" : "hour", saved.Filters, null, false), ct);
+        var metric = WebAlertMetrics.Normalize(alert.Metric);
+        var previous = AlertRules.ComparesPeriods(alert.Condition) ? WebAlertMetrics.Value(metric, result.Previous) : (double?)null;
+        return (WebAlertMetrics.Value(metric, result.Current), previous);
+    }
+
     async Task<double> MeasureRfmAsync(AlertRepository.AlertRecord alert, InsightRow insight, ProjectContext project, CancellationToken ct)
     {
         var saved = insight.Query.Deserialize(AppJsonContext.Default.RfmRequest) ?? throw new InsightGoneException(AlertErrors.InsightQuery);
@@ -300,6 +313,9 @@ public sealed class AlertService(AlertRepository alerts, InsightRepository insig
                 Ensure.That(RfmSegments.Keys.Contains(parts[1]), AlertErrors.UnknownRfmSegment(parts[1]));
                 Ensure.That(condition is AlertRules.Above or AlertRules.Below, AlertErrors.RfmAlertsSupportAboveBelowConditions);
                 window = "day";
+                break;
+            case "web":
+                metric = WebAlertMetrics.Normalize(req.Metric);
                 break;
             default:
                 throw new ValidationException(AlertErrors.AlertsWatchSavedTrendFunnelRfm);

@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { api, errorMessage } from '../../api/client'
-import type { Experiment, ExperimentComparison, ExperimentInput, ExperimentMetric, ExperimentStatus, ExperimentVariantResult, Filter, MetricKind, SampleSize } from '../../api/types'
+import type { Experiment, ExperimentComparison, ExperimentInput, ExperimentMetric, ExperimentResults, ExperimentSeries, ExperimentStatus, ExperimentVariantResult, Filter, MetricKind, SampleSize } from '../../api/types'
+import { Legend } from '../../components/charts/common'
+import { TimeChart, type ChartSeries } from '../../components/charts/TimeChart'
 import { FilterEditor, SuggestInput } from '../../components/editors'
 import { Icon } from '../../components/icons'
 import { Badge, Card, FormMessage, IconButton, Segmented, StatTile, Status } from '../../components/ui'
@@ -8,6 +10,7 @@ import { downloadCsv, experimentCsv } from '../../lib/csv'
 import { ago, dateTime, duration, num } from '../../lib/format'
 import { useQuery } from '../../lib/hooks'
 import { ExplainCard } from '../ai/AiAnswer'
+import { AnnotationNotes, useAnnotations } from '../insights/Annotations'
 
 const KINDS: { id: MetricKind; label: string }[] = [
   { id: 'conversion', label: 'Conversion' },
@@ -20,11 +23,18 @@ const signed = (n: number, digits = 1) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${
 const rate = (r: number) => `${(r * 100).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
 const pValue = (p: number | null) => (p === null ? '—' : p < 0.0001 ? '< 0.0001' : p.toFixed(4))
 
+const filterText = (filters?: Filter[] | null) =>
+  (filters ?? []).map((f) => `${f.property} ${f.op}${f.op === 'is_set' || f.op === 'is_not_set' ? '' : ` ${f.value ?? ''}`}`).join(' and ')
+
 export function describeMetric(m: ExperimentMetric) {
   const within = m.window_seconds ? ` within ${duration(m.window_seconds)}` : ''
-  if (m.kind === 'funnel') return `Funnel ${(m.steps ?? []).join(' → ')}${within}`
-  if (m.kind === 'revenue') return `Sum of ${m.property} on ${m.event} per person${within}`
-  return `Did ${m.event}${within}`
+  const base = m.kind === 'funnel'
+    ? `Funnel ${(m.steps ?? []).join(' → ')}${within}`
+    : m.kind === 'revenue'
+      ? `Sum of ${m.property} on ${m.event} per person${within}`
+      : `Did ${m.event}${within}`
+  const where = filterText(m.filters)
+  return where ? `${base} where ${where}` : base
 }
 
 function StatusBadge({ status }: { status: ExperimentStatus }) {
@@ -231,7 +241,7 @@ function ExperimentResultsCard({ experiment, version }: { experiment: Experiment
     <Card testId="experiment-results" title="Results"
       meta={r && `${r.test === 'welch_t' ? "Welch's t-test" : 'Two-proportion z-test'} against ${r.control_variant} · 95% confidence intervals · ${dateTime(r.date_from)} – ${dateTime(r.date_to)}`}
       actions={r && (
-        <button type="button" className="icon-button" onClick={() => downloadCsv(experimentCsv(r))}
+        <button type="button" className="icon-button" onClick={() => downloadCsv(experimentCsv(r, experiment.metric))}
           aria-label="Download CSV" title="Download CSV" data-testid="experiment-export-csv"><Icon name="download" /></button>
       )}>
       <Status state={results} empty={exposed === 0} emptyTitle="No exposures yet"
@@ -251,6 +261,7 @@ function ExperimentResultsCard({ experiment, version }: { experiment: Experiment
               <StatTile label="Sample ratio" value={r.srm ? (r.srm.warning ? 'Mismatch' : 'OK') : '—'} hint={r.srm ? `p = ${pValue(r.srm.p_value)}` : 'Needs exposures'} />
               <StatTile label="Goal" value={revenue ? 'Revenue' : experiment.metric.kind === 'funnel' ? 'Funnel' : 'Conversion'} hint={describeMetric(experiment.metric)} />
             </div>
+            {r.series.length > 0 && <ExperimentChart results={r} metric={experiment.metric} />}
             <ResultsTable variants={r.variants} revenue={revenue} />
             {r.secondary.map((s, i) => (
               <div className="editor-block" key={i} data-testid="secondary-result">
@@ -263,6 +274,40 @@ function ExperimentResultsCard({ experiment, version }: { experiment: Experiment
           </div>
         )}
       </Status>
+    </Card>
+  )
+}
+
+export function chartableSeries(buckets: string[], input: ExperimentSeries[]): { buckets: string[]; series: ChartSeries[] } {
+  const first = buckets.findIndex((_, i) => input.some((s) => s.values[i] != null))
+  if (first < 0) return { buckets: [], series: [] }
+  const trimmed = buckets.slice(first)
+  return {
+    buckets: trimmed,
+    series: input.map((s, i) => {
+      let previous: number | null = null
+      const values = trimmed.map((_, j) => {
+        const value = s.values[first + j] ?? previous ?? 0
+        previous = value
+        return value
+      })
+      return { key: s.variant, label: s.variant, colorIndex: i, values }
+    }),
+  }
+}
+
+function ExperimentChart({ results, metric }: { results: ExperimentResults; metric: ExperimentMetric }) {
+  const chart = chartableSeries(results.series[0]?.buckets ?? [], results.series)
+  const annotations = useAnnotations(chart.buckets, results.interval)
+  const title = metric.kind === 'revenue' ? 'Cumulative revenue per person by exposure date'
+    : metric.kind === 'funnel' ? 'Cumulative funnel conversion by exposure date'
+      : 'Cumulative conversion rate by exposure date'
+  if (chart.buckets.length === 0) return null
+  return (
+    <Card testId="experiment-chart" title={title} meta={describeMetric(metric)}>
+      <Legend items={chart.series.map((s) => ({ label: s.label, colorIndex: s.colorIndex }))} />
+      <TimeChart buckets={chart.buckets} interval={results.interval} series={chart.series} mode="line" notes={annotations.notes} />
+      <AnnotationNotes notes={annotations.notes} from={annotations.from} to={annotations.to} onChange={annotations.reload} />
     </Card>
   )
 }
