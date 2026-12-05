@@ -42,6 +42,8 @@ public sealed class SqlBuilder
 
     public void Where(string condition) => _where.Add(condition);
 
+    public string WhereClause() => string.Join(" AND ", _where);
+
     public string Person()
     {
         _joinPdi = true;

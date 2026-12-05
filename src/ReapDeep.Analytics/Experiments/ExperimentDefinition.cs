@@ -9,9 +9,12 @@ namespace ReapDeep.Analytics.Experiments;
 public sealed record ExperimentMetric(string? Kind, string? Event = null, List<string>? Steps = null, long? WindowSeconds = null,
     string? Property = null, List<Filter>? Filters = null);
 
+public sealed record ExperimentAnalysis(string? Mode, string? Correction, double? MinimumEffect);
+
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(ExperimentMetric))]
 [JsonSerializable(typeof(List<ExperimentMetric>))]
+[JsonSerializable(typeof(ExperimentAnalysis))]
 public partial class ExperimentJsonContext : JsonSerializerContext;
 
 public static class ExperimentStatus
@@ -30,6 +33,23 @@ public static class MetricKinds
     public static readonly string[] All = [Conversion, Funnel, Revenue];
 }
 
+public static class ExperimentModes
+{
+    public const string Fixed = "fixed";
+    public const string Sequential = "sequential";
+
+    public static readonly string[] All = [Fixed, Sequential];
+}
+
+public static class ExperimentCorrections
+{
+    public const string None = "none";
+    public const string Holm = "holm";
+    public const string Bh = "bh";
+
+    public static readonly string[] All = [None, Holm, Bh];
+}
+
 public static class ExperimentRules
 {
     public const int MaxExperimentsPerProject = 200;
@@ -42,12 +62,26 @@ public static class ExperimentRules
     public const long MaxWindowSeconds = 90 * 24 * 3600;
     public const int MaxRangeDays = 366;
     public const int MaxSecondaryMetrics = 3;
+    public const double DefaultMinimumEffect = 0.1;
+    public const double MinMinimumEffect = 0.01;
+    public const double MaxMinimumEffect = 1;
 
     public static List<ExperimentMetric> SecondaryMetrics(IEnumerable<ExperimentMetric>? metrics)
     {
         var list = (metrics ?? []).ToList();
         Ensure.That(list.Count <= MaxSecondaryMetrics, ExperimentRuleErrors.TooManySecondaryMetrics(MaxSecondaryMetrics));
         return list.Select(m => Metric(m, "secondary metric")).ToList();
+    }
+
+    public static ExperimentAnalysis Analysis(ExperimentAnalysis? analysis)
+    {
+        var mode = string.IsNullOrWhiteSpace(analysis?.Mode) ? ExperimentModes.Fixed : analysis!.Mode.Trim();
+        Ensure.That(ExperimentModes.All.Contains(mode), ExperimentRuleErrors.UnknownAnalysisMode(mode));
+        var correction = string.IsNullOrWhiteSpace(analysis?.Correction) ? ExperimentCorrections.None : analysis!.Correction.Trim();
+        Ensure.That(ExperimentCorrections.All.Contains(correction), ExperimentRuleErrors.UnknownCorrection(correction));
+        var minimum = analysis?.MinimumEffect ?? DefaultMinimumEffect;
+        Ensure.That(minimum is >= MinMinimumEffect and <= MaxMinimumEffect, ExperimentRuleErrors.MinimumEffectOutOfRange(MinMinimumEffect, MaxMinimumEffect));
+        return new ExperimentAnalysis(mode, correction, minimum);
     }
 
     public static ExperimentMetric Metric(ExperimentMetric? metric, string field = "metric")
@@ -103,6 +137,11 @@ public static class ExperimentRules
 
     public static ExperimentMetric ParseMetric(string json) =>
         JsonSerializer.Deserialize(json, ExperimentJsonContext.Default.ExperimentMetric) ?? new ExperimentMetric(MetricKinds.Conversion);
+
+    public static string AnalysisJson(ExperimentAnalysis analysis) => JsonSerializer.Serialize(analysis, ExperimentJsonContext.Default.ExperimentAnalysis);
+
+    public static ExperimentAnalysis ParseAnalysis(string json) =>
+        Analysis(JsonSerializer.Deserialize(json, ExperimentJsonContext.Default.ExperimentAnalysis) ?? new ExperimentAnalysis(null, null, null));
 
     public static string MetricsJson(IEnumerable<ExperimentMetric> metrics) =>
         JsonSerializer.Serialize(metrics.ToList(), ExperimentJsonContext.Default.ListExperimentMetric);

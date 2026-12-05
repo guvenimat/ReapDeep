@@ -151,6 +151,7 @@ namespace ReapDeep.QueryApi.Infrastructure;
 [JsonSerializable(typeof(ExperimentSeries))]
 [JsonSerializable(typeof(ExperimentMetricResults))]
 [JsonSerializable(typeof(ExperimentMetric))]
+[JsonSerializable(typeof(ExperimentAnalysis))]
 [JsonSerializable(typeof(SampleSizeRequest))]
 [JsonSerializable(typeof(SampleSize))]
 internal partial class AppJsonContext : JsonSerializerContext;

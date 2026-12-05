@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { api, errorMessage } from '../../api/client'
-import type { Experiment, ExperimentComparison, ExperimentInput, ExperimentMetric, ExperimentResults, ExperimentSeries, ExperimentStatus, ExperimentVariantResult, Filter, MetricKind, SampleSize } from '../../api/types'
+import type { Experiment, ExperimentAnalysis, ExperimentComparison, ExperimentCorrection, ExperimentInput, ExperimentMetric, ExperimentResults, ExperimentSeries, ExperimentStatus, ExperimentVariantResult, Filter, MetricKind, SampleSize } from '../../api/types'
 import { Legend } from '../../components/charts/common'
 import { TimeChart, type ChartSeries } from '../../components/charts/TimeChart'
 import { FilterEditor, SuggestInput } from '../../components/editors'
@@ -22,6 +22,26 @@ const money = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximum
 const signed = (n: number, digits = 1) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: digits })}`
 const rate = (r: number) => `${(r * 100).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
 const pValue = (p: number | null) => (p === null ? '—' : p < 0.0001 ? '< 0.0001' : p.toFixed(4))
+
+export function testLabel(test: ExperimentResults['test']) {
+  return test.startsWith('welch_t') ? "Welch's t-test" : 'Two-proportion z-test'
+}
+
+export function correctionLabel(correction: ExperimentCorrection) {
+  if (correction === 'holm') return 'Holm correction'
+  if (correction === 'bh') return 'Benjamini–Hochberg correction'
+  return 'no correction'
+}
+
+export function analysisLabel(analysis: ExperimentAnalysis) {
+  return `${analysis.mode === 'sequential' ? 'sequential (always valid)' : 'fixed horizon'} · ${correctionLabel(analysis.correction)}`
+}
+
+export function pValueHeader(correction: ExperimentCorrection) {
+  if (correction === 'holm') return 'p (Holm)'
+  if (correction === 'bh') return 'p (BH)'
+  return 'p'
+}
 
 const filterText = (filters?: Filter[] | null) =>
   (filters ?? []).map((f) => `${f.property} ${f.op}${f.op === 'is_set' || f.op === 'is_not_set' ? '' : ` ${f.value ?? ''}`}`).join(' and ')
@@ -239,7 +259,7 @@ function ExperimentResultsCard({ experiment, version }: { experiment: Experiment
 
   return (
     <Card testId="experiment-results" title="Results"
-      meta={r && `${r.test === 'welch_t' ? "Welch's t-test" : 'Two-proportion z-test'} against ${r.control_variant} · 95% confidence intervals · ${dateTime(r.date_from)} – ${dateTime(r.date_to)}`}
+      meta={r && `${testLabel(r.test)} against ${r.control_variant} · ${analysisLabel(r.analysis)} · ${dateTime(r.date_from)} – ${dateTime(r.date_to)}`}
       actions={r && (
         <button type="button" className="icon-button" onClick={() => downloadCsv(experimentCsv(r, experiment.metric))}
           aria-label="Download CSV" title="Download CSV" data-testid="experiment-export-csv"><Icon name="download" /></button>
@@ -262,11 +282,11 @@ function ExperimentResultsCard({ experiment, version }: { experiment: Experiment
               <StatTile label="Goal" value={revenue ? 'Revenue' : experiment.metric.kind === 'funnel' ? 'Funnel' : 'Conversion'} hint={describeMetric(experiment.metric)} />
             </div>
             {r.series.length > 0 && <ExperimentChart results={r} metric={experiment.metric} />}
-            <ResultsTable variants={r.variants} revenue={revenue} />
+            <ResultsTable variants={r.variants} revenue={revenue} analysis={r.analysis} />
             {r.secondary.map((s, i) => (
               <div className="editor-block" key={i} data-testid="secondary-result">
                 <div className="editor-title">Secondary: {describeMetric(s.metric)}</div>
-                {s.error ? <p className="form-message error">{s.error}</p> : <ResultsTable variants={s.variants} revenue={s.metric.kind === 'revenue'} />}
+                {s.error ? <p className="form-message error">{s.error}</p> : <ResultsTable variants={s.variants} revenue={s.metric.kind === 'revenue'} analysis={s.analysis} />}
               </div>
             ))}
             <ExplainCard title="AI interpretation" feature="experiment_explain" load={() => api.explainExperiment(experiment.id)}
@@ -312,12 +332,13 @@ function ExperimentChart({ results, metric }: { results: ExperimentResults; metr
   )
 }
 
-function ResultsTable({ variants, revenue }: { variants: ExperimentVariantResult[]; revenue: boolean }) {
+function ResultsTable({ variants, revenue, analysis }: { variants: ExperimentVariantResult[]; revenue: boolean; analysis: ExperimentAnalysis }) {
   const values = variants.flatMap((v) => (v.comparison ? [v.comparison.relative_low, v.comparison.relative_high, v.comparison.relative_lift] : []))
     .filter((n): n is number => n !== null)
   const extent = Math.max(0.05, ...values.map(Math.abs))
   const value = (v: ExperimentVariantResult) => (revenue ? money.format(v.mean) : rate(v.mean))
   const diff = (n: number) => (revenue ? signed(n, 2) : `${signed(n * 100)} pp`)
+  const interval = analysis.mode === 'sequential' ? 'confidence sequence' : '95% CI'
 
   return (
     <div className="table-wrap">
@@ -325,8 +346,9 @@ function ResultsTable({ variants, revenue }: { variants: ExperimentVariantResult
         <thead>
           <tr>
             <th>Variant</th><th className="num">Persons</th><th className="num">{revenue ? 'Buyers' : 'Converted'}</th>
-            <th className="num">{revenue ? 'Mean per person' : 'Conversion rate'}</th><th className="num">Difference (95% CI)</th>
-            <th>Relative lift (95% CI)</th><th className="num">p-value</th><th>Result</th>
+            <th className="num">{revenue ? 'Mean per person' : 'Conversion rate'}</th><th className="num">Difference ({interval})</th>
+            <th>Relative lift ({interval})</th><th className="num">Chance to beat control</th><th className="num">Chance to be best</th>
+            <th className="num">{pValueHeader(analysis.correction)}</th><th>Result</th>
           </tr>
         </thead>
         <tbody>
@@ -338,7 +360,9 @@ function ResultsTable({ variants, revenue }: { variants: ExperimentVariantResult
               <td className="num strong">{value(v)}{revenue && v.standard_deviation !== null && <span className="cell-sub">sd {money.format(v.standard_deviation)}</span>}</td>
               <td className="num">{v.comparison ? <>{diff(v.comparison.difference)}<CiText c={v.comparison} format={diff} /></> : <span className="muted">—</span>}</td>
               <td>{v.comparison ? <LiftBar c={v.comparison} extent={extent} /> : <span className="muted">{v.is_control ? 'baseline' : 'not enough data'}</span>}</td>
-              <td className="num">{v.comparison ? pValue(v.comparison.p_value) : '—'}</td>
+              <td className="num">{v.comparison?.probability_to_beat_control == null ? <span className="muted">—</span> : rate(v.comparison.probability_to_beat_control)}</td>
+              <td className="num">{v.probability_to_be_best === null ? <span className="muted">—</span> : rate(v.probability_to_be_best)}</td>
+              <td className="num">{v.comparison ? pValue(v.comparison.adjusted_p_value ?? v.comparison.p_value) : '—'}</td>
               <td>{v.comparison ? <Verdict c={v.comparison} /> : null}</td>
             </tr>
           ))}
@@ -444,6 +468,8 @@ function ExperimentEditor({ experiment, onSaved, onCancel }: { experiment?: Expe
   const [filters, setFilters] = useState<Filter[]>(experiment?.metric.filters ?? [])
   const [windowHours, setWindowHours] = useState(hours(experiment?.metric.window_seconds))
   const [secondary, setSecondary] = useState<ExperimentMetric[]>(experiment?.secondary_metrics ?? [])
+  const [analysis, setAnalysis] = useState<ExperimentAnalysis>(experiment?.analysis ?? { mode: 'fixed', correction: 'none', minimum_effect: 0.1 })
+  const [minimumEffect, setMinimumEffect] = useState(Math.round((experiment?.analysis.minimum_effect ?? 0.1) * 100))
   const [startDate, setStartDate] = useState(toDay(experiment?.start_date ?? null))
   const [endDate, setEndDate] = useState(toDay(experiment?.end_date ?? null))
   const [busy, setBusy] = useState(false)
@@ -471,6 +497,7 @@ function ExperimentEditor({ experiment, onSaved, onCancel }: { experiment?: Expe
         name: name.trim(), description: description.trim(), flag_id: selectedFlag!, control_variant: variants.some((v) => v.key === control) ? control : '',
         metric,
         secondary_metrics: secondary.map(normalizeMetric),
+        analysis: { ...analysis, minimum_effect: Math.max(0.01, Math.min(1, minimumEffect / 100)) },
         start_date: startDate === toDay(experiment?.start_date ?? null) && experiment ? undefined : startDate,
         end_date: endDate === toDay(experiment?.end_date ?? null) && experiment ? undefined : endDate,
       }
@@ -553,6 +580,34 @@ function ExperimentEditor({ experiment, onSaved, onCancel }: { experiment?: Expe
             {secondary.length < 3 && (
               <button type="button" className="add-button" data-testid="add-secondary-metric"
                 onClick={() => setSecondary([...secondary, { kind: 'conversion', event: '' }])}>+ Add secondary metric</button>
+            )}
+          </div>
+
+          <div className="editor-block">
+            <span className="editor-title">Analysis</span>
+            <div className="field-pair">
+              <label className="field" htmlFor="experiment-mode"><span>Mode</span>
+                <select id="experiment-mode" value={analysis.mode} onChange={(e) => setAnalysis({ ...analysis, mode: e.target.value as ExperimentAnalysis['mode'] })}>
+                  <option value="fixed">Fixed horizon</option>
+                  <option value="sequential">Sequential — look any time</option>
+                </select>
+                <span className="editor-hint">Fixed compares at the planned end; sequential keeps p-values valid when you look early.</span>
+              </label>
+              <label className="field" htmlFor="experiment-correction"><span>Correction</span>
+                <select id="experiment-correction" value={analysis.correction} onChange={(e) => setAnalysis({ ...analysis, correction: e.target.value as ExperimentAnalysis['correction'] })}>
+                  <option value="none">None</option>
+                  <option value="holm">Holm</option>
+                  <option value="bh">Benjamini–Hochberg</option>
+                </select>
+                <span className="editor-hint">Holm controls any false win; Benjamini–Hochberg controls the false discovery rate.</span>
+              </label>
+            </div>
+            {analysis.mode === 'sequential' && (
+              <label className="field" htmlFor="experiment-minimum-effect"><span>Minimum effect</span>
+                <span className="inline"><input id="experiment-minimum-effect" type="number" min={1} max={100} value={minimumEffect}
+                  onChange={(e) => setMinimumEffect(Math.max(1, Math.min(100, Number(e.target.value) || 1)))} />%</span>
+                <span className="editor-hint">The relative effect the sequential test is tuned to detect.</span>
+              </label>
             )}
           </div>
 

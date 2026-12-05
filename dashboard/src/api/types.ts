@@ -229,33 +229,38 @@ export interface FlagInput {
 
 export type ExperimentStatus = 'draft' | 'running' | 'stopped'
 export type MetricKind = 'conversion' | 'funnel' | 'revenue'
+export type ExperimentMode = 'fixed' | 'sequential'
+export type ExperimentCorrection = 'none' | 'holm' | 'bh'
+export interface ExperimentAnalysis { mode: ExperimentMode; correction: ExperimentCorrection; minimum_effect: number }
 export interface ExperimentMetric { kind: MetricKind; event?: string | null; steps?: string[] | null; window_seconds?: number | null; property?: string | null; filters?: Filter[] | null }
 export interface Experiment {
   id: number; name: string; description: string; flag_id: number; flag_key: string; flag_enabled: boolean; variants: FlagVariant[]; control_variant: string
-  status: ExperimentStatus; metric: ExperimentMetric; secondary_metrics: ExperimentMetric[]; start_date: string | null; end_date: string | null
+  status: ExperimentStatus; metric: ExperimentMetric; secondary_metrics: ExperimentMetric[]; analysis: ExperimentAnalysis; start_date: string | null; end_date: string | null
   created_by: string | null; updated_by: string | null; created_at: string; updated_at: string
 }
 export interface ExperimentInput {
   name: string; description: string; flag_id: number; control_variant: string; metric: ExperimentMetric; secondary_metrics?: ExperimentMetric[]
-  start_date?: string; end_date?: string
+  analysis?: ExperimentAnalysis; start_date?: string; end_date?: string
 }
 export interface ExperimentComparison {
   difference: number; difference_low: number | null; difference_high: number | null
   relative_lift: number | null; relative_low: number | null; relative_high: number | null
-  statistic: number | null; p_value: number | null; degrees_of_freedom: number | null; significant: boolean
+  statistic: number | null; p_value: number | null; degrees_of_freedom: number | null; adjusted_p_value: number | null
+  probability_to_beat_control: number | null; credible_low: number | null; credible_high: number | null; significant: boolean
 }
 export interface ExperimentVariantResult {
   key: string; percentage: number; is_control: boolean; persons: number; conversions: number; mean: number; standard_deviation: number | null
-  comparison: ExperimentComparison | null
+  comparison: ExperimentComparison | null; probability_to_be_best: number | null
 }
 export interface ExperimentSrm { chi_square: number; p_value: number; warning: boolean; threshold: number }
 export interface ExperimentMetricResults {
-  metric_kind: MetricKind; metric: ExperimentMetric; test: 'two_proportion_z' | 'welch_t'; variants: ExperimentVariantResult[]
-  excluded_persons: number; srm: ExperimentSrm | null; error?: string | null
+  metric_kind: MetricKind; metric: ExperimentMetric; analysis: ExperimentAnalysis; test: 'two_proportion_z' | 'welch_t' | 'two_proportion_z_sequential' | 'welch_t_sequential'
+  variants: ExperimentVariantResult[]; excluded_persons: number; srm: ExperimentSrm | null; error?: string | null
 }
 export interface ExperimentSeries { variant: string; buckets: string[]; values: (number | null)[]; persons: number[] }
 export interface ExperimentResults {
-  experiment_id: number; metric_kind: MetricKind; test: 'two_proportion_z' | 'welch_t'; control_variant: string; date_from: string; date_to: string
+  experiment_id: number; metric_kind: MetricKind; analysis: ExperimentAnalysis
+  test: 'two_proportion_z' | 'welch_t' | 'two_proportion_z_sequential' | 'welch_t_sequential'; control_variant: string; date_from: string; date_to: string
   variants: ExperimentVariantResult[]; excluded_persons: number; srm: ExperimentSrm | null; interval: Interval; series: ExperimentSeries[]
   secondary: ExperimentMetricResults[]; took_ms: number
 }

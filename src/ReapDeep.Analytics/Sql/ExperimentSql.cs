@@ -48,11 +48,18 @@ public static class ExperimentSql
                        $"AND {response} IN ({string.Join(", ", keys.Select(k => b.P(k)))})";
         var goal = $"e.event IN ({string.Join(", ", events.Select(e => b.P(e)))})";
         var filters = (metric.Filters ?? []).Select(b.Condition).ToList();
-        b.Where(filters.Count == 0
-            ? $"(({exposure}) OR {goal})"
-            : $"(({exposure}) OR ({string.Join(" AND ", filters.Prepend(goal))}))");
+        var person = b.Person();
         var amount = metric.Kind == MetricKinds.Revenue ? $"CAST({ColumnMapper.Expression(b, "event", metric.Property!)} AS DOUBLE)" : "NULL";
-        return b.Select($"{b.Person()} AS person, e.timestamp AS ts, e.event AS event, IF({exposure}, {response}, NULL) AS variant, {amount} AS amount");
+        var select = $"{person} AS person, e.timestamp AS ts, e.event AS event, IF({exposure}, {response}, NULL) AS variant, {amount} AS amount";
+        if (filters.Count == 0)
+        {
+            b.Where($"(({exposure}) OR {goal})");
+            return b.Select(select);
+        }
+
+        var from = $"FROM analytics.events e{b.PersonJoins("e")}";
+        var where = b.WhereClause();
+        return $"SELECT {select} {from} WHERE {where} AND ({exposure}) UNION ALL SELECT {select} {from} WHERE {where} AND ({string.Join(" AND ", filters.Prepend(goal))})";
     }
 
     static string Outcomes(SqlBuilder b, ExperimentMetric metric)

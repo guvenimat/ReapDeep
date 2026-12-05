@@ -3,7 +3,7 @@ namespace ReapDeep.Analytics.Experiments;
 public sealed record Comparison(
     double Difference, double? DifferenceLow, double? DifferenceHigh,
     double? RelativeLift, double? RelativeLow, double? RelativeHigh,
-    double? Statistic, double? PValue, double? DegreesOfFreedom, bool Significant);
+    double? Statistic, double? PValue, double? DegreesOfFreedom, double? StandardError, bool Significant);
 
 public sealed record SrmCheck(double ChiSquare, double PValue, bool Mismatch);
 public sealed record SampleSize(long PerVariant, long Total, double BaselineRate, double RelativeLift, double Alpha, double Power, int Variants);
@@ -66,7 +66,7 @@ public static class ExperimentStats
                 liftHigh = lift + critical * liftSe;
             }
         }
-        return new Comparison(diff, low, high, lift, liftLow, liftHigh, statistic, p, df, p is { } pv && pv < Alpha);
+        return new Comparison(diff, low, high, lift, liftLow, liftHigh, statistic, p, df, se, p is { } pv && pv < Alpha);
     }
 
     public static SampleSize ForTwoProportions(double baselineRate, double relativeLift, double alpha = Alpha, double power = 0.8, int variants = 2)
@@ -100,5 +100,65 @@ public static class ExperimentStats
         });
         var p = Distributions.ChiSquareSurvival(chi, used.Count - 1);
         return new SrmCheck(chi, p, p < SrmAlpha);
+    }
+
+    public static IReadOnlyList<double?> Adjust(IReadOnlyList<double?> pValues, string correction)
+    {
+        var result = pValues.ToArray();
+        if (correction == ExperimentCorrections.None) return result;
+        var indexed = pValues.Select((p, i) => (P: p, Index: i)).Where(x => x.P is not null)
+            .Select(x => (P: x.P!.Value, x.Index)).OrderBy(x => x.P).ThenBy(x => x.Index).ToList();
+        if (indexed.Count == 0) return result;
+        var m = indexed.Count;
+        if (correction == ExperimentCorrections.Holm)
+        {
+            var previous = 0.0;
+            for (var i = 0; i < m; i++)
+            {
+                var adjusted = Math.Min(1, (m - i) * indexed[i].P);
+                previous = Math.Max(previous, adjusted);
+                result[indexed[i].Index] = previous;
+            }
+            return result;
+        }
+        if (correction == ExperimentCorrections.Bh)
+        {
+            var next = 1.0;
+            for (var i = m - 1; i >= 0; i--)
+            {
+                var adjusted = Math.Min(1, indexed[i].P * m / (i + 1));
+                next = Math.Min(next, adjusted);
+                result[indexed[i].Index] = next;
+            }
+        }
+        return result;
+    }
+
+    public readonly record struct SequentialResult(double? PValue, double? Radius);
+
+    public static SequentialResult Sequential(double difference, double? standardError, double controlValue, double minimumEffect, bool rates)
+    {
+        if (standardError is not { } se || se <= 0) return new(null, null);
+        var tau2 = TauSquared(controlValue, minimumEffect, rates);
+        if (tau2 <= 0) return new(null, null);
+        var se2 = se * se;
+        var logLambda = 0.5 * Math.Log(se2 / (se2 + tau2)) + difference * difference * tau2 / (2 * se2 * (se2 + tau2));
+        var p = logLambda <= 0 ? 1 : Math.Min(1, Math.Exp(-logLambda));
+        var radius = Math.Sqrt(se2 * (se2 + tau2) / tau2 * (Math.Log((se2 + tau2) / se2) + 2 * Math.Log(1 / Alpha)));
+        return new(p, radius);
+    }
+
+    public static double MsprtLambda(double difference, double standardError, double controlValue, double minimumEffect, bool rates)
+    {
+        var tau2 = TauSquared(controlValue, minimumEffect, rates);
+        var se2 = standardError * standardError;
+        return Math.Sqrt(se2 / (se2 + tau2)) * Math.Exp(difference * difference * tau2 / (2 * se2 * (se2 + tau2)));
+    }
+
+    static double TauSquared(double controlValue, double minimumEffect, bool rates)
+    {
+        if (controlValue == 0) return rates ? minimumEffect * minimumEffect : 1;
+        var effect = minimumEffect * controlValue;
+        return effect * effect;
     }
 }

@@ -53,4 +53,13 @@ public static class ExperimentRuleErrors
 
     public static ApiError MetricFilterScope(string field) =>
         new("experiment.event_filters_only", $"{field}.filters must use event properties", $"{field}.filters");
+
+    public static ApiError UnknownAnalysisMode(object? mode) =>
+        new("experiment.unknown_analysis_mode", $"analysis.mode must be fixed or sequential, not '{mode}'", "analysis.mode");
+
+    public static ApiError UnknownCorrection(object? correction) =>
+        new("experiment.unknown_correction", $"analysis.correction must be none, holm or bh, not '{correction}'", "analysis.correction");
+
+    public static ApiError MinimumEffectOutOfRange(object? min, object? max) =>
+        new("experiment.minimum_effect_out_of_range", $"analysis.minimum_effect must be between {min} and {max}", "analysis.minimum_effect");
 }

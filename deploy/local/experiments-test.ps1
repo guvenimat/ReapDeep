@@ -45,6 +45,19 @@ function WaitFor([scriptblock]$cond, [int]$seconds, [int]$every = 3) {
     return [bool](& $cond)
 }
 function Variant($results, [string]$key) { @($results.variants | Where-Object { $_.key -eq $key })[0] }
+function Holm($values) {
+    $indexed = @(@($values | ForEach-Object -Begin { $i = 0 } -Process { [pscustomobject]@{ P = [double]$_; I = $i }; $i++ }) | Sort-Object P)
+    $m = $indexed.Count
+    $result = [double[]]::new($indexed.Count)
+    $previous = 0.0
+    for ($k = 0; $k -lt $m; $k++) {
+        $adjusted = [Math]::Min(1.0, ($m - $k) * $indexed[$k].P)
+        if ($adjusted -lt $previous) { $adjusted = $previous }
+        $result[$indexed[$k].I] = $adjusted
+        $previous = $adjusted
+    }
+    return $result
+}
 
 $script:events = New-Object System.Collections.Generic.List[object]
 $base = [DateTime]::UtcNow.AddMinutes(-150)
@@ -105,6 +118,7 @@ try {
     $r = S POST "/experiments" @{ name = "Checkout conversion $tag"; flag_id = $idA; metric = $conversion; start_date = $start }
     $x1 = $r.Json; $experiments += $x1
     Check "conversion experiment -> 201, draft, control defaults to the first variant" ($r.Status -eq 201 -and $x1.status -eq "draft" -and $x1.control_variant -eq "control" -and $x1.flag_key -eq $flagA -and @($x1.variants).Count -eq 2)
+    Check "analysis defaults to fixed horizon without correction" ($x1.analysis.mode -eq "fixed" -and $x1.analysis.correction -eq "none" -and (Near 0.1 $x1.analysis.minimum_effect))
     $x2 = (S POST "/experiments" @{ name = "Checkout funnel $tag"; flag_id = $idA; metric = @{ kind = "funnel"; steps = @("exp_cart", "exp_buy"); window_seconds = 3600 }; start_date = $start }).Json; $experiments += $x2
     $x3 = (S POST "/experiments" @{ name = "Checkout within 1h $tag"; flag_id = $idA; metric = @{ kind = "conversion"; event = "exp_buy"; window_seconds = 3600 }; start_date = $start }).Json; $experiments += $x3
     $x4 = (S POST "/experiments" @{ name = "Revenue $tag"; flag_id = $idB; metric = @{ kind = "revenue"; event = "exp_buy"; property = "amount" }; start_date = $start }).Json; $experiments += $x4
@@ -206,6 +220,33 @@ try {
     $first = Send $plain GET "$api/experiments/$($x1.id)/results" $null @{ Authorization = "Bearer $readKey" }
     $second = Send $plain GET "$api/experiments/$($x1.id)/results" $null @{ Authorization = "Bearer $readKey" }
     Check "repeated results request is served from the cache (X-Cache: $($first.Cache) then $($second.Cache))" ($second.Status -eq 200 -and $second.Cache -eq "HIT" -and (Variant $second.Json "test").conversions -eq 60)
+
+    Write-Host "`n7b) Analysis: sequential p-values, correction and Bayesian probabilities"
+    $seqUpdate = S PUT "/experiments/$($x1.id)" @{ analysis = @{ mode = "sequential"; correction = "none"; minimum_effect = 0.1 } }
+    $seq = (Fresh "/experiments/$($x1.id)/results").Json
+    $seqTest = Variant $seq "test"; $fixedTest = Variant $r1 "test"
+    Check "analysis round-trips as sequential" ($seqUpdate.Status -eq 200 -and $seqUpdate.Json.analysis.mode -eq "sequential" -and $seqUpdate.Json.analysis.correction -eq "none" -and (Near 0.1 $seqUpdate.Json.analysis.minimum_effect))
+    Check "sequential test name ends with _sequential" ($seq.test -eq "two_proportion_z_sequential" -and $seq.analysis.mode -eq "sequential")
+    Check "sequential p is at least the fixed p for the primary test ($($seqTest.comparison.p_value) >= $($fixedTest.comparison.p_value))" ($seqTest.comparison.p_value -ge $fixedTest.comparison.p_value -and $seqTest.comparison.p_value -le 1)
+    Check "sequential difference interval is wider than the fixed one" (($seqTest.comparison.difference_high - $seqTest.comparison.difference_low) -gt ($fixedTest.comparison.difference_high - $fixedTest.comparison.difference_low))
+    Check "Bayesian best probabilities sum to 1" ((Near 1 (@($seq.variants | Measure-Object -Property probability_to_be_best -Sum).Sum) 0.001) -and $null -ne $seqTest.comparison.probability_to_beat_control -and $null -ne $seqTest.comparison.credible_low -and $null -ne $seqTest.comparison.credible_high)
+
+    $holmUpdate = S PUT "/experiments/$($x1.id)" @{ analysis = @{ mode = "fixed"; correction = "holm"; minimum_effect = 0.1 } }
+    $holm = (Fresh "/experiments/$($x1.id)/results").Json
+    $holmTest = Variant $holm "test"
+    $primaryPs = @($holm.variants | Where-Object { -not $_.is_control -and $null -ne $_.comparison } | ForEach-Object { $_.comparison.p_value })
+    $primaryHolm = @(Holm $primaryPs)
+    Check "holm update round-trips" ($holmUpdate.Status -eq 200 -and $holm.analysis.correction -eq "holm")
+    Check "primary adjusted p is Holm of the fixed p ($($holmTest.comparison.adjusted_p_value))" ((Near $primaryHolm[0] $holmTest.comparison.adjusted_p_value 1e-9) -and ($holmTest.comparison.significant -eq ($primaryHolm[0] -lt 0.05)))
+    $secondaryPs = @($holm.secondary | ForEach-Object { $_.variants | Where-Object { -not $_.is_control -and $null -ne $_.comparison } | ForEach-Object { $_.comparison.p_value } })
+    $secondaryAdjusted = @($holm.secondary | ForEach-Object { $_.variants | Where-Object { -not $_.is_control -and $null -ne $_.comparison } | ForEach-Object { $_.comparison.adjusted_p_value } })
+    $secondaryHolm = @(Holm $secondaryPs)
+    $secondaryMatches = $true
+    for ($i = 0; $i -lt $secondaryHolm.Count; $i++) { if (-not (Near $secondaryHolm[$i] $secondaryAdjusted[$i] 1e-9)) { $secondaryMatches = $false } }
+    Check "secondary adjusted p values are Holm of their family" ($secondaryHolm.Count -eq $secondaryAdjusted.Count -and $secondaryMatches)
+
+    $restore = S PUT "/experiments/$($x1.id)" @{ analysis = @{ mode = "fixed"; correction = "none"; minimum_effect = 0.1 } }
+    Check "analysis restored to fixed with no correction" ($restore.Status -eq 200 -and $restore.Json.analysis.mode -eq "fixed" -and $restore.Json.analysis.correction -eq "none")
 
     Write-Host "`n8) Lock: variants are fixed while an experiment runs"
     Check "while all experiments are drafts the variants can change" ((S PUT "/flags/$idA" @{ variants = @(@{ key = "control"; percentage = 40 }, @{ key = "test"; percentage = 60 }) }).Status -eq 200 -and (S PUT "/flags/$idA" @{ variants = @(@{ key = "control"; percentage = 50 }, @{ key = "test"; percentage = 50 }) }).Status -eq 200)
