@@ -38,13 +38,19 @@ public sealed class ProjectRepository(NpgsqlDataSource db)
     public async Task<bool?> GetAutocaptureAsync(long projectId, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
-        return await conn.ExecuteScalarAsync<bool?>("SELECT autocapture_enabled FROM projects WHERE id = @Id", new { Id = projectId });
+        await using var cmd = new NpgsqlCommand("SELECT autocapture_enabled FROM projects WHERE id = $1", conn);
+        cmd.Parameters.Add(new NpgsqlParameter<long> { TypedValue = projectId });
+        var value = await cmd.ExecuteScalarAsync(ct);
+        return value is bool enabled ? enabled : null;
     }
 
     public async Task SetAutocaptureEnabledAsync(long projectId, bool enabled, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
-        await conn.ExecuteAsync("UPDATE projects SET autocapture_enabled = @Enabled WHERE id = @Id", new { Id = projectId, Enabled = enabled });
+        await using var cmd = new NpgsqlCommand("UPDATE projects SET autocapture_enabled = $2 WHERE id = $1", conn);
+        cmd.Parameters.Add(new NpgsqlParameter<long> { TypedValue = projectId });
+        cmd.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = enabled });
+        await cmd.ExecuteNonQueryAsync(ct);
     }
 
     public async Task SetRecommendationSecretAsync(long projectId, string secret, CancellationToken ct)
