@@ -487,6 +487,75 @@ The Python client in [`sdk/python`](sdk/python/README.md) has the same surface: 
 
 The Node client in [`sdk/node`](sdk/node/README.md) mirrors the same surface for ESM on Node.js 20 or later: `capture`, `identify`, `setPersonProperties`, `groupIdentify`, `importEvents`, `flush`, `shutdown`, and local flag evaluation. Install it from source with `cd sdk/node && npm install && npm run build`, then install the folder from the consuming project. It has no runtime dependencies. The same limitations apply: cohort conditions are outside the cohort, there are no recommendations, and `accepted` includes duplicates. Both server SDKs refuse to run in a browser by design; `/batch` rejects a server key sent with an `Origin` header.
 
+
+### Mobile clients
+
+The iOS and Android SDKs are client SDKs, so they use the public project key (`pk_...`) with `POST /capture`; they never embed a server key and never call `/batch`. They share the browser SDK contract: `$lib` is `reapdeep-ios` or `reapdeep-android`, the first anonymous id is a persisted UUIDv7, sessions are 30 minutes of inactivity and at most 24 hours, and `identify()` sends `$anon_distinct_id` only on the anonymous-to-identified transition. Events carry `$os`, `$os_version`, `$device_type` (`Mobile`/`Tablet`), `$screen_width`/`$screen_height`, `$app_version`, `$app_build`, `$device_model` and `$locale`. No advertising or vendor device ids are read. A reinstall creates a new anonymous person.
+
+Both SDKs support `capture`, `identify(distinctId, setProperties?, setOnceProperties?)`, `setPersonProperties`, `register`/`unregister`, `reset`, `group`/`resetGroups`, `screen` (a custom `$screen` with `$screen_name`), `flush`, `optOut`/`optIn`/`isOptedOut`, feature flags and recommendations. There is no autocapture, session replay or `alias`. `screen()` is a custom event and is not part of web analytics, which is built from `$pageview` only.
+
+#### iOS
+
+The Swift package is in [`sdk/ios`](sdk/ios); it needs Swift 5.9 or later, supports iOS 15 and macOS 12, and has no dependencies. Add it as a local Swift package:
+
+```swift
+.package(path: "../ReapDeep/sdk/ios")
+```
+
+```swift
+import ReapDeep
+
+let client = ReapDeep(
+    apiKey: "pk_...",
+    host: "https://ingest.example.com",
+    options: ReapDeepOptions(recommenderHost: "https://reco.example.com")
+)
+client.capture("checkout_started", properties: ["item_id": "linen-shirt", "price": 49])
+client.identify("customer-42", setProperties: ["plan": "pro"])
+let flags = try await client.loadFlags(properties: ["plan": "pro"])
+if client.isEnabled("new-checkout") { ... }
+await client.flush()
+```
+
+The UIKit lifecycle helper `ReapDeepLifecycle` flushes on `didEnterBackgroundNotification` inside a background task; `DeviceInfo.current` fills the device fields from `UIDevice`, `UIScreen` and `Bundle`. It is compiled only on Apple platforms and is **UNVERIFIED** here because this machine has no Xcode or iOS runtime. The Linux-testable core uses Foundation, `FoundationNetworking` for `URLSession`, and an injectable `HTTPTransport`; tests run with `swift test`.
+
+`loadFlags` calls the public `GET /flags` and persists the returned values. `getFlag` returns a variant string, `true`, `false` or `nil` (disabled/unknown), and sends one `$feature_flag_called` exposure per key and response per process. `recommend` calls the public `GET /recommend`; `for_you` is available only when the app's backend supplies `distinctId`, `expires` and `signature`, exactly as for the browser SDK. `trackPurchase`, `trackRecommendationShown` and `trackRecommendationClicked` use the same event names and properties as `sdk/js`.
+
+#### Android
+
+The Gradle project is in [`sdk/android`](sdk/android). `reapdeep-core` is a Kotlin/JVM library (Java 8 target, Kotlin stdlib only, `org.json` supplied by Android), with Maven coordinates `com.reapdeep:reapdeep-core:0.1.0`. `reapdeep-android` is the Android adapter and `sample` is the e2e application. The Android module is included only when `ANDROID_HOME` or `ANDROID_SDK_ROOT` is set; this environment has no Android SDK, so the adapter is **UNVERIFIED**. Add the modules to a consuming Gradle build with a composite `include`:
+
+```kotlin
+include(":reapdeep-core", ":reapdeep-android")
+project(":reapdeep-core").projectDir = file("../ReapDeep/sdk/android/reapdeep-core")
+project(":reapdeep-android").projectDir = file("../ReapDeep/sdk/android/reapdeep-android")
+```
+
+```kotlin
+val client = ReapDeepAndroid.setup(
+    context,
+    "pk_...",
+    "https://ingest.example.com",
+    ReapDeepOptions(recommenderHost = "https://reco.example.com"),
+)
+client.capture("checkout_started", mapOf("item_id" to "linen-shirt", "price" to 49))
+client.identify("customer-42", mapOf("plan" to "pro"))
+val flags = client.loadFlags(mapOf("plan" to "pro"))
+client.trackPurchase(listOf(mapOf("item_id" to "linen-shirt", "price" to 49)), "order-1001")
+client.flush()
+```
+
+`ReapDeepAndroid` fills `DeviceInfo` from `Build`, resources and the package manager, and flushes when the last started activity stops. It uses framework APIs only (no androidx); minSdk is 24. The JVM core is fully testable with `gradle test`; the adapter cannot be compiled here and is marked unverified. On a plain JVM, add `org.json:json` at runtime because the core declares it as `compileOnly`.
+
+#### Mobile limits
+
+- The queue is persisted as JSON in the platform directory (`Application Support/ReapDeep/<api-key-hash>` on iOS, `filesDir/reapdeep/<api-key-hash>` on Android), flushes at 20 events or every 30 seconds, sends at most 100 events per request and keeps at most 1000; when full it drops the oldest event. Writes are atomic; corrupt state/queue files are ignored and replaced.
+- Retries keep the same event ids on 408, 429, 5xx and network errors with exponential backoff from 1 s to 60 s, honoring `Retry-After`; other 4xx responses drop the batch and reach the optional `onError` callback. `401` reports `invalid project key`.
+- The server deduplicates by `event_id` for 600 seconds. A request whose success response is lost and retried after that window can write the event twice.
+- `optOut` clears the queue and stops queueing or sending; the choice is persisted. `reset` keeps the queue but creates a new anonymous id and session, and clears super properties, groups, remembered person properties and cached flags. The first anonymous id used for flag assignment is kept, matching `sdk/js`.
+- Local HTTP needs an iOS ATS exception or an Android network-security cleartext exception; production should use HTTPS.
+- No CocoaPods, Swift package registry, Maven Central, NuGet or npm publishing is configured. The package metadata exists only for local consumption.
+
 ## Example integration: an online store
 
 An online store uses nothing but the public interfaces below, so everything here is something any customer can do.
@@ -595,6 +664,7 @@ cd deploy/local
 .\settings-test.ps1     # members, roles, password change, API keys, projects, IP anonymization, project deletion
 .\ai-test.ps1           # platform and customer AI switches and features, platform admin access, explanations, the rule-based experiment decision, questions to trends and funnels, the weekly note, caching (fake model only)
 .\server-test.ps1       # server keys, /batch with historical timestamps and duplicates, flag definitions, the .NET SDK sample run inside the compose network, revocation
+.\mobile-test.ps1       # fresh project, Swift and Kotlin samples in containers, events/flags/lib/os/device checks, project deletion
 .\account-test.ps1      # invitation and password reset emails through Mailpit: single use, expiry, no account enumeration, rate limits
 .\insights-test.ps1     # saved insights and dashboards, chart notes, actions, funnel and property correlation with sampling, API and browser
 .\cohort-test.ps1       # cohorts: rules, actions, identity merge, static lists, history snapshots and as-of filters, flag-use deletion guard, funnel step filters and breakdowns, recalculation, deletion
@@ -625,6 +695,9 @@ npm test                # component and formatting tests (vitest + Testing Libra
 cd ../sdk/js
 npm test                # SDK unit tests (vitest + jsdom)
 .\demo\e2e.ps1          # real browser -> ingestion -> Kafka -> StarRocks
+
+docker run --rm --memory 2g -v "${PWD}/../../sdk:/sdk" -w /sdk/ios swift:6.0-noble swift test
+docker run --rm --memory 1536m -e GRADLE_OPTS=-Xmx768m -v "${PWD}/../../sdk:/sdk" -w /sdk/android gradle:8.10.2-jdk17 gradle test --no-daemon
 ```
 
 Two helper scripts run the non-end-to-end checks with one command each: `deploy/local/unit-test.ps1` runs the .NET unit tests in the `mcr.microsoft.com/dotnet/sdk:10.0-noble-aot` container, so no local SDK is needed (pass `-Filter <name>` to select tests), and `deploy/local/dashboard-check.ps1` runs `npm ci` when `node_modules` is missing, then lint, tests and the production build in `dashboard/`.
@@ -656,6 +729,8 @@ src/ReapDeep.Analytics      shared library: every StarRocks analytics query is b
 src/ReapDeep.ServiceDefaults  telemetry and health helpers shared by the services
 src/ReapDeep.Migrations     PostgreSQL and StarRocks migrations, StarRocks users and grants
 sdk/js                      browser SDK
+sdk/ios                     Swift client SDK and sample app
+sdk/android                 Kotlin/Android client SDK and sample app
 sdk/dotnet                  .NET server SDK (ReapDeep.Server) and a sample app
 sdk/python                  Python server SDK and a sample app
 sdk/node                    Node.js server SDK and a sample app
@@ -681,7 +756,7 @@ ReapDeep is an early v1. It runs end to end locally but has not been operated in
 - Cohort membership is the current membership: a 90-day trend filtered by a cohort uses who is in the cohort now, not who was in it on each day. Behavioral windows are limited to 90 days.
 - A session that started before the selected range is counted from its first event inside it in the tables, while the tiles count it in the period in which it started; sessions are split only by the SDK's session id, not by a change of source. Country data comes from the GeoIP file; without it the country views are empty.
 - AI answers are only as good as the model and the numbers behind them; on the generated demo data they are illustrative. The AI query builder knows trends and funnels only.
-- Not in v1: mobile SDKs, selector-based actions. Server SDKs exist for .NET, Python and Node; the Python and Node clients cover events and flags but not recommendations, and both treat cohort conditions as outside the cohort.
+- Not in v1: selector-based actions and session replay for mobile. Mobile client SDKs exist for iOS and Android; the UIKit lifecycle and Android adapter are unverified here, and mobile has no autocapture, replay or `alias`. Server SDKs exist for .NET, Python and Node; the Python and Node clients cover events and flags but not recommendations, and both treat cohort conditions as outside the cohort.
 - Experiments default to fixed-horizon frequentist tests with no multiple-comparison correction: in that mode looking at the results repeatedly while an experiment runs still inflates false positives, and several variants are each compared with the control without correction. Sequential mode (mSPRT always-valid p-values and confidence sequences) and Holm or Benjamini-Hochberg correction are opt-in per experiment; Bayesian probabilities and credible intervals are shown alongside the frequentist result. Up to three secondary metrics, per-metric event property filters and a sample size calculator are available.
 - Behind a load balancer, set `ForwardedHeaders__TrustedNetworks` (CIDR list) on the ingestion and Query APIs; `X-Forwarded-For` is ignored otherwise. The Query API sends no CORS headers unless `QueryApi__CorsOrigins` is set.
 - The deletion job runs every 30 s in the local compose file so tests finish quickly; the default is once a day (`Deletion__IntervalSeconds`). Raw events also stay in Kafka for its 7-day retention.

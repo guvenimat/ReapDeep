@@ -34,3 +34,4 @@ local.properties
 sdk/android/**/build/
 sdk/ios/.build/
 sdk/ios/.swiftpm/
+sdk/android/build/
