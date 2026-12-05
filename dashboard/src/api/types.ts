@@ -288,12 +288,12 @@ export interface StickinessResponse {
   buckets: { periods: number; persons: number; share: number }[]; took_ms: number
 }
 export interface FunnelCorrelation { event: string; converted_with: number; dropped_with: number; converted_share: number; dropped_share: number; odds_ratio: number }
-export interface FunnelCorrelationResponse { converted: number; dropped: number; positive: FunnelCorrelation[]; negative: FunnelCorrelation[]; min_persons: number; took_ms: number }
+export interface FunnelCorrelationResponse { converted: number; dropped: number; positive: FunnelCorrelation[]; negative: FunnelCorrelation[]; min_persons: number; sampling: number; took_ms: number }
 export interface FunnelPropertyValue {
   value: string; converted_with: number; dropped_with: number; converted_share: number; dropped_share: number; odds_ratio: number; p_value: number | null
 }
 export interface FunnelPropertyResponse {
-  converted: number; dropped: number; event: string; property: string; values: FunnelPropertyValue[]; min_persons: number; took_ms: number
+  converted: number; dropped: number; event: string; property: string; values: FunnelPropertyValue[]; min_persons: number; sampling: number; took_ms: number
 }
 export interface NotificationItem { id: number; kind: string; title: string; body: string; link: string; created_at: string; unread: boolean }
 export interface NotificationPreference { kind: string; enabled: boolean }

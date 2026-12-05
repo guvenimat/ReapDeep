@@ -116,6 +116,12 @@ $free = @($pc.values | Where-Object { $_.value -eq "free" })[0]
 Check "property correlation: pro -> 3 converted, 0 dropped" ($pc.converted -eq 3 -and $pc.dropped -eq 3 -and $pro -and $pro.converted_with -eq 3 -and $pro.dropped_with -eq 0)
 Check "property correlation: free -> 0 converted, 3 dropped" ($free -and $free.converted_with -eq 0 -and $free.dropped_with -eq 3)
 Check "property correlation reports a p-value" ($null -ne $pro.p_value -and $null -ne $free.p_value)
+$corrSampled = (K POST "/query/funnels/correlation" ($corrBody.TrimEnd('}') + ',"sampling":1}')).Json
+$pcSampled = (K POST "/query/funnels/correlation/property" ($propBody.TrimEnd('}') + ',"sampling":1}')).Json
+Check "correlation accepts sampling 1 and reports it -> $($corrSampled.sampling)" ($corrSampled.converted -eq $cr.converted -and $corrSampled.dropped -eq $cr.dropped -and $corrSampled.sampling -eq 1)
+Check "property correlation accepts sampling 1 and reports it -> $($pcSampled.sampling)" ($pcSampled.converted -eq $pc.converted -and $pcSampled.dropped -eq $pc.dropped -and $pcSampled.sampling -eq 1)
+Check "correlation rejects sampling 0 -> 400" ((K POST "/query/funnels/correlation" ($corrBody.TrimEnd('}') + ',"sampling":0}')).Status -eq 400)
+Check "property correlation rejects sampling 0 -> 400" ((K POST "/query/funnels/correlation/property" ($propBody.TrimEnd('}') + ',"sampling":0}')).Status -eq 400)
 
 Write-Host "`n3) Dashboards"
 $d = S POST "/dashboards" "{`"name`":`"Board $tag`",`"insight_ids`":[$($tr.Json.id),$($fu.Json.id)]}"

@@ -36,8 +36,12 @@ function Rows({ title, rows, positive }: { title: string; rows: FunnelCorrelatio
 export function CorrelationCard({ request }: { request: string }) {
   const q = useQuery((signal) => api.funnelCorrelation(JSON.parse(request), signal), [request])
   const d = q.data
+  const funnel = JSON.parse(request) as { breakdown?: unknown; sampling?: number }
+  const sampling = funnel.sampling ?? 1
   return (
     <>
+      {funnel.breakdown && <p className="footnote">Correlation covers all breakdown values</p>}
+      {sampling < 1 && <p className="footnote">Estimated from a {pct(sampling)} sample</p>}
       <Card className="corr-card" title={<><Icon name="sparkles" />What sets converters apart</>}
         meta={d ? `${num(d.converted)} converted · ${num(d.dropped)} dropped · events done by at least ${d.min_persons} persons in the range · ${ms(d.took_ms)}` : undefined}>
         <Status state={q} empty={!!d && d.positive.length === 0 && d.negative.length === 0} emptyTitle="No clear differences"

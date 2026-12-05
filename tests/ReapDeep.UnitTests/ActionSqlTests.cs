@@ -76,7 +76,7 @@ public class ActionSqlTests
     [Fact]
     public void Property_correlation_reads_the_first_value_of_the_chosen_event()
     {
-        var q = FunnelSql.PropertyCorrelation(Builder(), [new FunnelStep("view", null), new FunnelStep("buy", null)], 3600, "view", "plan", 10);
+        var q = FunnelSql.PropertyCorrelation(Builder(), [new FunnelStep("view", null), new FunnelStep("buy", null)], 3600, "view", "plan", 10, 1);
 
         Assert.Contains("window_funnel(3600, e.timestamp, 0, [(e.event = @p", q.Sql);
         Assert.Contains("min_by(CAST(get_json_string(e.properties, @p", q.Sql);
@@ -88,7 +88,7 @@ public class ActionSqlTests
     [Fact]
     public void Property_correlation_casts_numeric_event_columns_to_text()
     {
-        var q = FunnelSql.PropertyCorrelation(Builder(), [new FunnelStep("view", null), new FunnelStep("buy", null)], 3600, "view", "screen_width", 10);
+        var q = FunnelSql.PropertyCorrelation(Builder(), [new FunnelStep("view", null), new FunnelStep("buy", null)], 3600, "view", "screen_width", 10, 1);
 
         Assert.Contains("min_by(CAST(e.screen_width AS VARCHAR)", q.Sql);
     }
@@ -108,7 +108,7 @@ public class ActionSqlTests
     [Fact]
     public void Funnel_correlation_scans_all_events_once_and_leaves_the_steps_out_of_the_candidates()
     {
-        var q = FunnelSql.Correlation(Builder(), [new FunnelStep("view", null), new FunnelStep("Buying", null, "Buying", ["cart", "buy"])], 3600, 100);
+        var q = FunnelSql.Correlation(Builder(), [new FunnelStep("view", null), new FunnelStep("Buying", null, "Buying", ["cart", "buy"])], 3600, 100, 1);
 
         Assert.Matches(@"window_funnel\(3600, e\.timestamp, 0, \[\(e\.event = @p\d+\), \(e\.event IN \(@p\d+, @p\d+\)\)\]\)", q.Sql);
         Assert.Matches(@"e\.event NOT IN \(@p\d+, @p\d+, @p\d+\)", q.Sql);
@@ -124,4 +124,36 @@ public class ActionSqlTests
         Assert.True(FunnelSql.OddsRatio(10, 10, 0, 10) > 100);
         Assert.True(FunnelSql.OddsRatio(0, 10, 10, 10) < 0.01);
     }
+
+    [Fact]
+    public void Correlation_and_property_correlation_sample_persons()
+    {
+        var steps = new[] { new FunnelStep("view", null), new FunnelStep("buy", null) };
+        var correlation = FunnelSql.Correlation(Builder(), steps, 3600, 100, 0.1);
+        var property = FunnelSql.PropertyCorrelation(Builder(), steps, 3600, "view", "plan", 10, 0.1);
+
+        foreach (var query in new[] { correlation, property })
+        {
+            Assert.Contains("abs(xx_hash3_64(COALESCE(pdi.person_id, e.distinct_id))) % 10000 < 1000", query.Sql);
+            Assert.DoesNotContain("0.1", query.Sql);
+        }
+    }
+
+    [Fact]
+    public void Correlations_with_full_sampling_keep_the_exact_person_scan()
+    {
+        var steps = new[] { new FunnelStep("view", null), new FunnelStep("buy", null) };
+        var correlation = FunnelSql.Correlation(Builder(), steps, 3600, 100, 1);
+        var property = FunnelSql.PropertyCorrelation(Builder(), steps, 3600, "view", "plan", 10, 1);
+
+        Assert.DoesNotContain("abs(xx_hash3_64(", correlation.Sql);
+        Assert.DoesNotContain("abs(xx_hash3_64(", property.Sql);
+    }
+
+    [Theory]
+    [InlineData(100, 1, 100)]
+    [InlineData(100, 0.1, 1000)]
+    [InlineData(1, 0.25, 4)]
+    public void Sampled_counts_are_scaled_back(long raw, double sampling, long expected) =>
+        Assert.Equal(expected, ReapDeep.QueryApi.Analytics.FunnelService.ScaleCount(raw, sampling));
 }
