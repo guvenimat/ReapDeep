@@ -20,6 +20,7 @@ public sealed class StreamingDestinationRunner : IDestinationRunner
     long _batchBytes;
     DateTime? _batchStartedAt;
     DateTime? _firstFailure;
+    DateTime _lastParseWarningAt;
     int _firstPartition;
     long _firstOffset;
 
@@ -104,8 +105,15 @@ public sealed class StreamingDestinationRunner : IDestinationRunner
             var parsed = DestinationEvent.TryParse(result.Message.Value);
             if (parsed is null)
             {
-                await _repository.SetFailingAsync(_destination.Id, "An event on the events topic could not be parsed", DateTime.UtcNow, ct);
-                return;
+                _offsets[result.TopicPartition] = result.Offset + 1;
+                if (DateTime.UtcNow - _lastParseWarningAt >= TimeSpan.FromMinutes(1))
+                {
+                    _lastParseWarningAt = DateTime.UtcNow;
+                    _log.LogWarning("Destination {Destination}: skipping an unparsable event at {Topic}/{Partition}/{Offset}",
+                        _destination.Id, result.Topic, result.Partition.Value, result.Offset.Value);
+                }
+                if (_batch.Count == 0) skippedSince = skippedSince == DateTime.MinValue ? DateTime.UtcNow : skippedSince;
+                continue;
             }
 
             _offsets[result.TopicPartition] = result.Offset + 1;
