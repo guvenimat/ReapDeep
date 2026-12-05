@@ -67,7 +67,7 @@ export function Heatmaps({ projectId, params, range, onChange }: {
   const q = useQuery((signal) => api.heatmap(JSON.parse(request), signal), [request])
   const data = q.data
   const [baseUrl, setBaseUrl] = useState(() => storedBase(projectId))
-  const [baseTouched, setBaseTouched] = useState(false)
+  const [baseTouched, setBaseTouched] = useState(() => !!storedBase(projectId))
   const [showPage, setShowPage] = useState(true)
 
   useEffect(() => {
@@ -75,8 +75,9 @@ export function Heatmaps({ projectId, params, range, onChange }: {
   }, [data, state.pathname])
 
   useEffect(() => {
-    if (!baseTouched && !baseUrl && data?.host) setBaseUrl(`https://${data.host}`)
-  }, [baseTouched, baseUrl, data?.host])
+    const host = data?.pages.find((page) => page.pathname === state.pathname)?.host ?? data?.host
+    if (!baseTouched && host) setBaseUrl(`https://${host}`)
+  }, [baseTouched, data, state.pathname])
 
   const changeBase = (value: string) => {
     setBaseTouched(true)
