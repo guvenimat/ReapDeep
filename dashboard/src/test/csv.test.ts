@@ -33,24 +33,24 @@ describe('csv', () => {
       series: [{ bucket: '2026-11-01', visitors: 2, pageviews: 3 }], pages: [], breakdowns: [], took_ms: 1,
     })
     const experiment = experimentCsv({
-      experiment_id: 1, metric_kind: 'conversion', test: 'two_proportion_z', control_variant: 'control',
+      experiment_id: 1, metric_kind: 'conversion', analysis: { mode: 'fixed', correction: 'none', minimum_effect: 0.1 }, test: 'two_proportion_z', control_variant: 'control',
       date_from: '2026-11-01', date_to: '2026-11-02', excluded_persons: 0, srm: null, interval: 'day', series: [], secondary: [], took_ms: 1,
       variants: [{
-        key: 'control', percentage: 50, is_control: true, persons: 10, conversions: 2, mean: 0.2, standard_deviation: null, comparison: null,
+        key: 'control', percentage: 50, is_control: true, persons: 10, conversions: 2, mean: 0.2, standard_deviation: null, comparison: null, probability_to_be_best: null,
       }],
     })
 
     expect(sticky.rows).toEqual([[1, 4, 0.8], [2, 1, 0.2]])
     expect(web.rows).toEqual([['period total', 3, 5], ['2026-11-01', 2, 3]])
-    expect(experiment.rows[0]).toEqual(['primary', 'control', 50, true, 10, 2, 0.2, null, null, null, null, null, null, null, null, null, null])
+    expect(experiment.rows[0]).toEqual(['primary', 'fixed', 'none', 'control', 50, true, 10, 2, 0.2, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null])
   })
 
   it('names a filtered primary metric in the csv', () => {
     const experiment = experimentCsv({
-      experiment_id: 1, metric_kind: 'conversion', test: 'two_proportion_z', control_variant: 'control',
+      experiment_id: 1, metric_kind: 'conversion', analysis: { mode: 'fixed', correction: 'none', minimum_effect: 0.1 }, test: 'two_proportion_z', control_variant: 'control',
       date_from: '2026-11-01', date_to: '2026-11-02', excluded_persons: 0, srm: null, interval: 'day', series: [], took_ms: 1,
       variants: [{
-        key: 'control', percentage: 50, is_control: true, persons: 10, conversions: 2, mean: 0.2, standard_deviation: null, comparison: null,
+        key: 'control', percentage: 50, is_control: true, persons: 10, conversions: 2, mean: 0.2, standard_deviation: null, comparison: null, probability_to_be_best: null,
       }],
       secondary: [],
     }, { kind: 'conversion', event: 'purchase', filters: [{ scope: 'event', property: 'source', op: 'eq', value: 'banner' }] })
@@ -60,16 +60,16 @@ describe('csv', () => {
 
   it('names a filtered secondary metric in the csv', () => {
     const experiment = experimentCsv({
-      experiment_id: 1, metric_kind: 'conversion', test: 'two_proportion_z', control_variant: 'control',
+      experiment_id: 1, metric_kind: 'conversion', analysis: { mode: 'fixed', correction: 'none', minimum_effect: 0.1 }, test: 'two_proportion_z', control_variant: 'control',
       date_from: '2026-11-01', date_to: '2026-11-02', excluded_persons: 0, srm: null, interval: 'day', series: [], took_ms: 1,
       variants: [{
-        key: 'control', percentage: 50, is_control: true, persons: 10, conversions: 2, mean: 0.2, standard_deviation: null, comparison: null,
+        key: 'control', percentage: 50, is_control: true, persons: 10, conversions: 2, mean: 0.2, standard_deviation: null, comparison: null, probability_to_be_best: null,
       }],
       secondary: [{
-        metric_kind: 'conversion', test: 'two_proportion_z', excluded_persons: 0, srm: null,
+        metric_kind: 'conversion', analysis: { mode: 'fixed', correction: 'none', minimum_effect: 0.1 }, test: 'two_proportion_z', excluded_persons: 0, srm: null,
         metric: { kind: 'conversion', event: 'exp_cart', filters: [{ scope: 'event', property: 'source', op: 'eq', value: 'banner' }] },
         variants: [{
-          key: 'test', percentage: 50, is_control: false, persons: 10, conversions: 3, mean: 0.3, standard_deviation: null, comparison: null,
+          key: 'test', percentage: 50, is_control: false, persons: 10, conversions: 3, mean: 0.3, standard_deviation: null, comparison: null, probability_to_be_best: null,
         }],
       }],
     })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chartableSeries, describeMetric } from '../features/experiments/Experiments'
+import { analysisLabel, chartableSeries, correctionLabel, describeMetric, pValueHeader, testLabel } from '../features/experiments/Experiments'
 
 describe('experiment metric descriptions', () => {
   it('shows the filters of a conversion metric', () => {
@@ -18,6 +18,19 @@ describe('experiment metric descriptions', () => {
 
   it('keeps the metric text when there are no filters', () => {
     expect(describeMetric({ kind: 'revenue', event: 'purchase', property: 'amount' })).toBe('Sum of amount on purchase per person')
+  })
+})
+
+describe('experiment analysis labels', () => {
+  it('names the test, mode and correction', () => {
+    expect(testLabel('two_proportion_z')).toBe('Two-proportion z-test')
+    expect(testLabel('welch_t_sequential')).toBe("Welch's t-test")
+    expect(analysisLabel({ mode: 'fixed', correction: 'none', minimum_effect: 0.1 })).toBe('fixed horizon · no correction')
+    expect(analysisLabel({ mode: 'sequential', correction: 'holm', minimum_effect: 0.1 })).toBe('sequential (always valid) · Holm correction')
+    expect(correctionLabel('bh')).toBe('Benjamini–Hochberg correction')
+    expect(pValueHeader('holm')).toBe('p (Holm)')
+    expect(pValueHeader('bh')).toBe('p (BH)')
+    expect(pValueHeader('none')).toBe('p')
   })
 })
 
