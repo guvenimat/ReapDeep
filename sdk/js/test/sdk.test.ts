@@ -409,3 +409,22 @@ describe('feature flags', () => {
     await expect(rd.loadFlags()).rejects.toThrow('HTTP 401')
   })
 })
+
+describe('session accessors', () => {
+  it('peekSessionId does not refresh activity and touchSession does', () => {
+    const rd = client({ sessionTimeoutMinutes: 30 })
+    const first = rd.peekSessionId()
+    expect(rd.peekSessionId()).toBe(first)
+    vi.advanceTimersByTime(31 * 60_000)
+    expect(rd.peekSessionId()).toBe(first)
+    const next = rd.touchSession()
+    expect(next).not.toBe(first)
+    expect(rd.peekSessionId()).toBe(next)
+  })
+
+  it('exposes the public key and ingest host for the replay entry point', () => {
+    const rd = client()
+    expect(rd.getApiKey()).toBe('pk_test')
+    expect(rd.getApiHost()).toBe('http://ingest.local')
+  })
+})

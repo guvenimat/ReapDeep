@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ReapDeep.Kafka\ReapDeep.Kafka.csproj" />
+    <ProjectReference Include="..\ReapDeep.Replay\ReapDeep.Replay.csproj" />
   </ItemGroup>
 
 </Project>

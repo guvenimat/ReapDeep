@@ -1,5 +1,6 @@
 using Dapper;
 using Npgsql;
+using ReapDeep.Analytics.Sql;
 using ReapDeep.PersonWorker.Identity;
 
 namespace ReapDeep.PersonWorker.Deletion;
@@ -65,6 +66,9 @@ public sealed class DeletionTransaction(NpgsqlConnection conn, NpgsqlTransaction
         await conn.ExecuteAsync(
             "DELETE FROM person_item_history WHERE project_id = @ProjectId AND person_key = ANY(@Keys)",
             new { ProjectId = projectId, Keys = DistinctIds.Concat(affected.Select(p => p.ToString())).ToArray() }, tx);
+
+        await conn.ExecuteAsync(ReplayDeletionSql.MarkSessionsByDistinctIds,
+            new { ProjectId = projectId, DistinctIds = DistinctIds.ToArray() }, tx);
 
         return new DeletionResult(removed.Count, persons, staticMembers);
     }

@@ -98,6 +98,7 @@ function PersonDetail({ id, onClose, canManage, onDeletionRequested }: {
   const events = useQuery((signal) => api.events({ person_id: id, limit: 200, date_from: from }, signal), [id])
   const rfm = useQuery((signal) => api.personRfm(id, signal), [id])
   const cohorts = useQuery((signal) => api.personCohorts(id, signal), [id])
+  const recordings = useQuery((signal) => api.recordings({ person_id: id }, signal), [id])
 
   const requestDeletion = async () => {
     if (!window.confirm('Delete this person, all of their distinct_ids and all of their events? This cannot be undone.')) return
@@ -151,6 +152,17 @@ function PersonDetail({ id, onClose, canManage, onDeletionRequested }: {
                 : !cohorts.data ? <span className="muted small">Loading…</span>
                 : cohorts.data.cohorts.length === 0 ? <span className="muted small">Not in any cohort.</span>
                 : cohorts.data.cohorts.map((c) => <a key={c.id} className="cohort-chip" href={`#/cohorts/${c.id}`}><Badge>{c.name}</Badge></a>)}
+            </div>
+            <div className="editor-title">Recordings</div>
+            <div className="person-rfm" data-testid="person-recordings">
+              {recordings.error ? <span className="muted small">{recordings.error}</span>
+                : !recordings.data ? <span className="muted small">Loading…</span>
+                : recordings.data.recordings.length === 0 ? <span className="muted small">No recordings.</span>
+                : recordings.data.recordings.map((recording) => (
+                    <a key={recording.session_id} className="cohort-chip" href={`#/recordings/${encodeURIComponent(recording.session_id)}`}>
+                      <Badge>{dateTime(recording.started_at)}</Badge>
+                    </a>
+                  ))}
             </div>
             {canManage && (
               <div className="danger-zone" data-testid="person-deletion">

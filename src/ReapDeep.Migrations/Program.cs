@@ -2,6 +2,7 @@ using MySqlConnector;
 using Npgsql;
 using ReapDeep.Kafka;
 using ReapDeep.Migrations;
+using ReapDeep.Replay;
 using ReapDeep.ServiceDefaults;
 
 AppDomain.CurrentDomain.UnhandledException += (_, e) =>
@@ -43,6 +44,26 @@ if (kafka is not null)
     var created = await Retry("Kafka", () => KafkaTopics.EnsureAsync(kafka, KafkaTopics.Required(kafka, kafkaOptions.Partitions),
         kafkaOptions.CreateTopics, kafkaOptions.ReplicationFactor, TimeSpan.FromSeconds(10)));
     Console.WriteLine(created.Count == 0 ? $"kafka: topics are present ({kafka})" : $"kafka: created {string.Join(", ", created)} ({kafka})");
+}
+
+var storeOptions = ObjectStoreOptions.FromEnvironment(MigrationSettings.Get);
+if (storeOptions.IsConfigured)
+{
+    using var store = new S3ObjectStore(storeOptions);
+    for (var attempt = 1; ; attempt++)
+    {
+        try
+        {
+            await store.EnsureBucketAsync(CancellationToken.None);
+            Console.WriteLine($"object store: bucket {storeOptions.Bucket} is ready");
+            break;
+        }
+        catch (Exception ex) when (attempt < 60)
+        {
+            Console.WriteLine($"object store is not ready ({ex.Message}), retrying");
+            await Task.Delay(TimeSpan.FromSeconds(2));
+        }
+    }
 }
 
 if (settings.StarRocksAdmin is { } starRocks)

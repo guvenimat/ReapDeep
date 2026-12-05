@@ -1,0 +1,16 @@
+html, body, #root { height: 100%; }
+body { margin: 0; }
+.replay-page { display: flex; flex-direction: column; gap: 12px; min-height: 100%; padding: 16px; box-sizing: border-box; }
+.replay-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.replay-head h1 { margin: 0; font-size: 20px; }
+.replay-head p { margin: 4px 0 0; color: var(--text-muted); font-size: 12px; }
+.replay-window { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.replay-stage { flex: 1; min-height: 320px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+.replay-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.replay-controls input[type="range"] { flex: 1; min-width: 160px; }
+.replay-controls button.active { border-color: var(--accent); color: var(--accent); }
+.replay-check { display: flex; align-items: center; gap: 4px; font-size: 12px; }
+.replay-timeline { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; }
+.replay-marker { display: flex; gap: 8px; text-align: left; }
+.replay-error { color: var(--danger); }
+.replayer-wrapper { margin: 0 auto; }

@@ -94,6 +94,16 @@ export interface HeatmapResponse {
   max_y: number; total_clicks: number; took_ms: number
 }
 export interface AutocaptureSettings { enabled: boolean }
+export interface ReplaySettings { enabled: boolean; sample_rate: number; retention_days: number }
+export interface ReplaySessionRow {
+  session_id: string; distinct_id: string; started_at: string; ended_at: string
+  chunk_count: number; size_bytes: number; duration_seconds: number
+}
+export interface ReplayChunkRow { seq: number; window_id: string; size_bytes: number; first_timestamp: number; last_timestamp: number; encoding: 'gzip' | 'none' }
+export interface ReplaySessionsResponse { recordings: ReplaySessionRow[]; next_cursor: string | null }
+export interface ReplaySessionDetail { recording: ReplaySessionRow; chunks: ReplayChunkRow[] }
+export interface ReplayChunkData { seq: number; encoding: 'gzip' | 'none'; first_timestamp: number; last_timestamp: number; data: string }
+export interface ReplayChunksResponse { chunks: ReplayChunkData[]; next_seq: number | null }
 export interface PathsResponse {
   start_event: string; depth: number; persons: number
   steps: { step: number; persons: number; nodes: { name: string; persons: number }[] }[]

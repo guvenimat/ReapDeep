@@ -18,4 +18,6 @@ public sealed record ProjectDetail(long Id, string Name, long OrganizationId, st
 public sealed record ProjectSettingsRequest(bool? AnonymizeIp);
 public sealed record AutocaptureSettings(bool Enabled);
 public sealed record AutocaptureSettingsRequest(bool? Enabled);
+public sealed record ReplaySettings(bool Enabled, int SampleRate, int RetentionDays);
+public sealed record ReplaySettingsRequest(bool? Enabled, int? SampleRate);
 public sealed record RecommendationSecretResponse(string RecommendationSecret);

@@ -3,6 +3,7 @@ using ReapDeep.Analytics;
 using ReapDeep.QueryApi.Ai;
 using ReapDeep.QueryApi.Auth;
 using ReapDeep.QueryApi.Infrastructure;
+using ReapDeep.QueryApi.Replay;
 
 namespace ReapDeep.QueryApi.Organization;
 
@@ -18,6 +19,8 @@ public static class ProjectEndpoints
         api.MapPatch("/project", UpdateSettings).RequireManager();
         api.MapGet("/project/autocapture", GetAutocapture);
         api.MapPut("/project/autocapture", SetAutocapture).RequireManager();
+        api.MapGet("/project/replay", GetReplay);
+        api.MapPut("/project/replay", SetReplay).RequireManager();
         api.MapPost("/projects", Create).RequireOwner();
         api.MapDelete("/project", Delete).RequireOwner();
         api.MapPost("/project/recommendation-secret", RotateRecommendationSecret).RequireManager();
@@ -52,6 +55,23 @@ public static class ProjectEndpoints
         Ensure.That(req.Enabled is not null, OrganizationErrors.AutocaptureEnabledRequired);
         await projects.SetAutocaptureEnabledAsync(project.ProjectId, req.Enabled!.Value, ct);
         return ApiResults.Ok(new AutocaptureSettings(req.Enabled.Value), AppJsonContext.Default.AutocaptureSettings);
+    }
+
+    static async Task<IResult> GetReplay(ProjectContext project, ProjectRepository projects, ReplayOptions options, CancellationToken ct)
+    {
+        var settings = await projects.GetReplayAsync(project.ProjectId, ct, options.RetentionDays);
+        return settings is null
+            ? ApiResults.NotFound(OrganizationErrors.ProjectNotFound)
+            : ApiResults.Ok(settings, AppJsonContext.Default.ReplaySettings);
+    }
+
+    static async Task<IResult> SetReplay(ReplaySettingsRequest req, ProjectContext project, ProjectRepository projects, ReplayOptions options, CancellationToken ct)
+    {
+        Ensure.That(req.Enabled is not null, OrganizationErrors.ReplayEnabledRequired);
+        Ensure.That(req.SampleRate is not null, OrganizationErrors.ReplaySampleRateRequired);
+        Ensure.That(req.SampleRate is >= 0 and <= 100, OrganizationErrors.ReplaySampleRateOutOfRange);
+        await projects.SetReplayAsync(project.ProjectId, req.Enabled!.Value, req.SampleRate!.Value, ct);
+        return ApiResults.Ok(new ReplaySettings(req.Enabled.Value, req.SampleRate.Value, options.RetentionDays), AppJsonContext.Default.ReplaySettings);
     }
 
     static async Task<IResult> RotateRecommendationSecret(ProjectContext project, ProjectRepository projects, CancellationToken ct)

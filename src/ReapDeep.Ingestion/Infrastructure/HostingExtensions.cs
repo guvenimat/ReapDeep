@@ -5,6 +5,8 @@ using ReapDeep.Ingestion.Definitions;
 using ReapDeep.Ingestion.Geo;
 using ReapDeep.Ingestion.Kafka;
 using ReapDeep.Ingestion.Projects;
+using ReapDeep.Ingestion.Replay;
+using ReapDeep.Replay;
 using ReapDeep.Kafka;
 using ReapDeep.ServiceDefaults;
 
@@ -36,6 +38,7 @@ public static class HostingExtensions
         services.AddOptions<GroupsOptions>().BindConfiguration(GroupsOptions.Section).Validated<GroupsOptions, GroupsOptionsValidator>();
         services.AddOptions<RedisOptions>().BindConfiguration(RedisOptions.Section).Validated<RedisOptions, RedisOptionsValidator>();
         services.AddOptions<GeoIpOptions>().BindConfiguration(GeoIpOptions.Section).Validated<GeoIpOptions, GeoIpOptionsValidator>();
+        services.AddOptions<ReplayOptions>().BindConfiguration(ReplayOptions.Section).Validated<ReplayOptions, ReplayOptionsValidator>();
 
         var pg = new NpgsqlSlimDataSourceBuilder(cfg.GetConnectionString("Postgres"));
         pg.EnableTransportSecurity();
@@ -56,6 +59,11 @@ public static class HostingExtensions
         services.AddHostedService(sp => sp.GetRequiredService<ProjectCache>());
         services.AddSingleton<DefinitionTracker>();
         services.AddSingleton<DefinitionRepository>();
+        services.AddOptions<ObjectStoreOptions>().BindConfiguration(ObjectStoreOptions.Section).Validated<ObjectStoreOptions, ObjectStoreOptionsValidator>();
+        var objectStore = cfg.GetSection(ObjectStoreOptions.Section).Get<ObjectStoreOptions>();
+        if (objectStore is { IsConfigured: true }) services.AddSingleton<IObjectStore>(new S3ObjectStore(objectStore));
+        services.AddSingleton<ReplayQuota>();
+        services.AddSingleton<ReplayRepository>();
         services.AddHostedService<DefinitionWriter>();
         return builder;
     }
@@ -66,6 +74,7 @@ public static class HostingExtensions
         app.UseCors();
         app.Lifetime.ApplicationStopping.Register(() => app.Services.GetRequiredService<EventProducer>().Flush());
         app.MapCapture();
+        app.MapReplay();
         return app;
     }
 }

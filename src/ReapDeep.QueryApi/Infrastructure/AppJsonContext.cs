@@ -20,6 +20,7 @@ using ReapDeep.QueryApi.Insights;
 using ReapDeep.QueryApi.Metadata;
 using ReapDeep.QueryApi.Organization;
 using ReapDeep.QueryApi.Persons;
+using ReapDeep.QueryApi.Replay;
 
 namespace ReapDeep.QueryApi.Infrastructure;
 
@@ -104,6 +105,14 @@ namespace ReapDeep.QueryApi.Infrastructure;
 [JsonSerializable(typeof(ProjectDetail))]
 [JsonSerializable(typeof(ProjectSettingsRequest))]
 [JsonSerializable(typeof(AutocaptureSettings))]
+[JsonSerializable(typeof(ReplaySettings))]
+[JsonSerializable(typeof(ReplaySessionRow))]
+[JsonSerializable(typeof(ReplayChunkRow))]
+[JsonSerializable(typeof(ReplaySessionsResponse))]
+[JsonSerializable(typeof(ReplaySessionDetail))]
+[JsonSerializable(typeof(ReplayChunkData))]
+[JsonSerializable(typeof(ReplayChunksResponse))]
+[JsonSerializable(typeof(ReplaySettingsRequest))]
 [JsonSerializable(typeof(AutocaptureSettingsRequest))]
 [JsonSerializable(typeof(CurrencySettings))]
 [JsonSerializable(typeof(CurrencyRate))]

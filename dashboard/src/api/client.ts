@@ -1,7 +1,7 @@
 import type { FunnelCorrelationResponse, FunnelPropertyResponse, SampleSize, StickinessResponse, NotificationItem, NotificationPreference, MemberLink, PlatformAuditEntry, AiNote, DigestSchedule, DigestFrequency, AiAccess, AiFeature, PlatformOrganization, AiAnswer, AiQueryAnswer, ActionDef, Annotation,
   Alert, AlertEvent, AlertInput, AlertTestInput, AlertTestResult, RootCauseResponse, AuthTokenInfo, Experiment, ExperimentInput, ExperimentResults, FeatureFlag, FlagInput,
   ApiKey, CatalogItem, CatalogItemDetail, CatalogItemInput, Cohort, CohortDefinition, CohortKind, CohortPerson, Dashboard, DashboardSummary, DateRange, DeletionRequest, EventRow, FunnelPersonsResponse, FunnelRequest, FunnelResponse, Insight, InsightKind,
-  HitRate, KeyScope, Me, Member, Metadata, ModelRun, LifecycleResponse, PathsResponse, WebAnalyticsResponse, HeatmapRequest, HeatmapResponse, AutocaptureSettings, Person, PersonCohortsResponse, RecommendationPerformanceResponse, RetentionResponse, RfmMigrationResponse, RfmPerson, RfmResponse, Role, TrendRequest, TrendResponse, ProjectDetail, CurrencySettings, GroupDetail, GroupTypesResponse, GroupsResponse,
+  HitRate, KeyScope, Me, Member, Metadata, ModelRun, LifecycleResponse, PathsResponse, WebAnalyticsResponse, HeatmapRequest, HeatmapResponse, AutocaptureSettings, ReplayChunksResponse, ReplaySessionDetail, ReplaySessionsResponse, ReplaySettings, Person, PersonCohortsResponse, RecommendationPerformanceResponse, RetentionResponse, RfmMigrationResponse, RfmPerson, RfmResponse, Role, TrendRequest, TrendResponse, ProjectDetail, CurrencySettings, GroupDetail, GroupTypesResponse, GroupsResponse,
 } from './types'
 
 const PROJECT_STORAGE = 'reapdeep.projectId'
@@ -120,6 +120,17 @@ export const api = {
   updateProject: (settings: { anonymize_ip: boolean }) => request<ProjectDetail>('PATCH', '/api/v1/project', settings),
   autocapture: (signal?: AbortSignal) => request<AutocaptureSettings>('GET', '/api/v1/project/autocapture', undefined, signal),
   setAutocapture: (enabled: boolean) => request<AutocaptureSettings>('PUT', '/api/v1/project/autocapture', { enabled }),
+  replaySettings: (signal?: AbortSignal) => request<ReplaySettings>('GET', '/api/v1/project/replay', undefined, signal),
+  setReplaySettings: (body: { enabled: boolean; sample_rate: number }) => request<ReplaySettings>('PUT', '/api/v1/project/replay', body),
+  recordings: (params: { from?: string; to?: string; distinct_id?: string; person_id?: string; cursor?: string }, signal?: AbortSignal) =>
+    request<ReplaySessionsResponse>('GET', `/api/v1/recordings?${qs(params)}`, undefined, signal),
+  recording: (sessionId: string, signal?: AbortSignal) =>
+    request<ReplaySessionDetail>('GET', `/api/v1/recordings/${encodeURIComponent(sessionId)}`, undefined, signal),
+  recordingChunks: (sessionId: string, windowId: string, fromSeq = 0, maxBytes?: number, signal?: AbortSignal) =>
+    request<ReplayChunksResponse>('GET', `/api/v1/recordings/${encodeURIComponent(sessionId)}/chunks?${qs({ window_id: windowId, from_seq: fromSeq, max_bytes: maxBytes })}`, undefined, signal),
+  recordingEvents: (sessionId: string, signal?: AbortSignal) =>
+    request<{ events: EventRow[]; took_ms: number }>('GET', `/api/v1/recordings/${encodeURIComponent(sessionId)}/events`, undefined, signal),
+  deleteRecording: (sessionId: string) => request<void>('DELETE', `/api/v1/recordings/${encodeURIComponent(sessionId)}`),
   currency: (signal?: AbortSignal) => request<CurrencySettings>('GET', '/api/v1/project/currency', undefined, signal),
   updateCurrency: (settings: CurrencySettings) => request<CurrencySettings>('PUT', '/api/v1/project/currency', settings),
   aiAccess: (signal?: AbortSignal) => request<AiAccess>('GET', '/api/v1/organization/ai', undefined, signal),

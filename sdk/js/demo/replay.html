@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>ReapDeep replay test</title>
+  </head>
+  <body>
+    <h1>Replay test page</h1>
+    <input id="secret-input" value="" />
+    <button id="buy">Buy</button>
+    <script src="/dist/reapdeep.min.js"></script>
+    <script src="/dist/reapdeep-replay.min.js"></script>
+    <script>
+      const params = new URLSearchParams(location.search)
+      const key = params.get('key') || 'pk_dev_local'
+      const api = params.get('api') || 'http://localhost:8000'
+      const user = params.get('user') || 'replay-e2e-user'
+      const rd = reapdeep.init(key, { apiHost: api })
+      ReapDeepReplay.enable(rd, { sampleRate: 1 })
+      rd.identify(user, { source: 'replay-e2e' })
+      window.__replayReady = true
+    </script>
+  </body>
+</html>

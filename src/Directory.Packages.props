@@ -1,7 +1,9 @@
 <Project>
 
   <ItemGroup>
+    <PackageVersion Include="AWSSDK.S3" Version="4.1.4" />
     <PackageVersion Include="Confluent.Kafka" Version="2.16.0" />
+    <PackageVersion Include="Microsoft.Extensions.Options" Version="10.0.0" />
     <PackageVersion Include="Dapper" Version="2.1.89" />
     <PackageVersion Include="Dapper.AOT" Version="1.1.0" />
     <PackageVersion Include="MaxMind.Db" Version="5.3.0" />

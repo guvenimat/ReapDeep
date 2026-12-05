@@ -16,6 +16,7 @@ using ReapDeep.QueryApi.Insights;
 using ReapDeep.QueryApi.Metadata;
 using ReapDeep.QueryApi.Organization;
 using ReapDeep.QueryApi.Persons;
+using ReapDeep.QueryApi.Replay;
 
 namespace ReapDeep.QueryApi;
 
@@ -49,5 +50,6 @@ public static class ApiRoutes
         api.MapAlerts();
         api.MapFlags();
         api.MapExperiments();
+        api.MapReplay();
     }
 }
