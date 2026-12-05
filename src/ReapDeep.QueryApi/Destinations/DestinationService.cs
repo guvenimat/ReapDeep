@@ -237,6 +237,8 @@ public sealed class DestinationService(
                 ? DestinationErrors.InvalidConfig("url must use https")
                 : DestinationErrors.ClickHouseUrlInvalid);
         }
+        if (uri.AbsolutePath is not ("/" or "") || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
+            throw new ValidationException(DestinationErrors.ClickHouseUrlInvalid);
         Ensure.That(ClickHouseSql.IsIdentifier(config.Database), DestinationErrors.ClickHouseDatabaseInvalid);
         Ensure.That(BigQueryTables.IsTablePrefix(config.TablePrefix), DestinationErrors.ClickHouseTablePrefixInvalid);
         Ensure.That(config.BackfillDays is >= 0 and <= 30, DestinationErrors.S3BackfillRange);

@@ -153,6 +153,15 @@ public class WarehouseDestinationValidationTests
     }
 
     [Fact]
+    public async Task ClickHouse_url_rejects_a_path_or_query()
+    {
+        var config = new ClickHouseConfig("https://example.com/path?x=1", "analytics_sink", "reapdeep_", 0);
+        var error = await Assert.ThrowsAsync<ReapDeep.Analytics.ValidationException>(() =>
+            ReapDeep.QueryApi.Destinations.DestinationService.ValidateClickHouseAsync(config, Secrets(), allowPrivateTargets: false, CancellationToken.None));
+        Assert.Equal("destination.clickhouse_url_invalid", error.Error.Code);
+    }
+
+    [Fact]
     public async Task ClickHouse_requires_username_and_password()
     {
         var config = new ClickHouseConfig("https://example.com", "analytics_sink", "reapdeep_", 0);
