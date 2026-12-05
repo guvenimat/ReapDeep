@@ -80,6 +80,9 @@ jobs:
       - name: Session replay
         run: pwsh -NoProfile -File deploy/local/replay-test.ps1
 
+      - name: Server SDKs
+        run: pwsh -NoProfile -File deploy/local/server-test.ps1
+
       - name: Dashboard in the browser
         run: pwsh -NoProfile -File deploy/local/dashboard-test.ps1
 
