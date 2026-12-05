@@ -75,6 +75,12 @@ public static class Distributions
             : 1 - front * BetaContinuedFraction(1 - x, b, a) / b;
     }
 
+    public static double BetaPdf(double x, double a, double b)
+    {
+        if (x <= 0 || x >= 1) return 0;
+        return Math.Exp((a - 1) * Math.Log(x) + (b - 1) * Math.Log(1 - x) - LogGamma(a) - LogGamma(b) + LogGamma(a + b));
+    }
+
     static double BetaContinuedFraction(double x, double a, double b)
     {
         var qab = a + b;
