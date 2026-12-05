@@ -81,6 +81,19 @@ export interface WebAnalyticsResponse {
   breakdowns: { dimension: WebDimension; rows: WebBreakdownRow[] }[]
   took_ms: number
 }
+export type HeatmapEvent = '$autocapture' | '$rageclick'
+export type HeatmapViewport = 'all' | 'desktop' | 'tablet' | 'mobile'
+export interface HeatmapRequest {
+  date_from?: string; date_to?: string; pathname?: string; event?: HeatmapEvent; viewport?: HeatmapViewport; filters: Filter[]
+}
+export interface HeatmapPoint { x: number; y: number; count: number }
+export interface HeatmapElement { selector: string; tag: string; text: string; clicks: number; visitors: number }
+export interface HeatmapPage { pathname: string; clicks: number; host: string | null }
+export interface HeatmapResponse {
+  points: HeatmapPoint[]; elements: HeatmapElement[]; pages: HeatmapPage[]; host: string | null
+  max_y: number; total_clicks: number; took_ms: number
+}
+export interface AutocaptureSettings { enabled: boolean }
 export interface PathsResponse {
   start_event: string; depth: number; persons: number
   steps: { step: number; persons: number; nodes: { name: string; persons: number }[] }[]
