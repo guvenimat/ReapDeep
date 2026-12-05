@@ -33,6 +33,7 @@ public static class HostingExtensions
         });
         services.AddSingleton(forwarded);
         services.AddOptions<IngestionOptions>().BindConfiguration(IngestionOptions.Section).Validated<IngestionOptions, IngestionOptionsValidator>();
+        services.AddOptions<GroupsOptions>().BindConfiguration(GroupsOptions.Section).Validated<GroupsOptions, GroupsOptionsValidator>();
         services.AddOptions<RedisOptions>().BindConfiguration(RedisOptions.Section).Validated<RedisOptions, RedisOptionsValidator>();
         services.AddOptions<GeoIpOptions>().BindConfiguration(GeoIpOptions.Section).Validated<GeoIpOptions, GeoIpOptionsValidator>();
 

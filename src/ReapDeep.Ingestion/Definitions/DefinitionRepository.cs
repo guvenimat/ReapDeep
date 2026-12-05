@@ -3,13 +3,14 @@ using Npgsql;
 
 namespace ReapDeep.Ingestion.Definitions;
 
-public sealed class DefinitionRepository(NpgsqlDataSource db)
+public sealed class DefinitionRepository(NpgsqlDataSource db, GroupsOptions options)
 {
-    public async Task WriteAsync(List<Definition> batch)
+    public async Task WriteAsync(List<Definition> batch, IReadOnlyList<GroupSighting> groups)
     {
         var now = DateTime.UtcNow;
         var events = batch.Where(d => d.Key.Scope == DefinitionScope.Event).ToList();
-        var properties = batch.Where(d => d.Key.Scope != DefinitionScope.Event).ToList();
+        var properties = batch.Where(d => d.Key.Scope is DefinitionScope.EventProperty or DefinitionScope.PersonProperty).ToList();
+        var groupTypes = batch.Where(d => d.Key.Scope == DefinitionScope.GroupType).ToList();
 
         await using var conn = await db.OpenConnectionAsync();
         await using var tx = await conn.BeginTransactionAsync();
@@ -44,6 +45,56 @@ public sealed class DefinitionRepository(NpgsqlDataSource db)
                 Types = properties.Select(p => p.Type).ToArray(),
                 Columns = properties.Select(p => p.Column).ToArray(),
             }, tx);
+
+        var groupProjects = groupTypes.Select(d => d.Key.ProjectId)
+            .Concat(groups.Select(g => g.ProjectId)).Distinct().Order().ToList();
+        foreach (var projectId in groupProjects)
+            await conn.ExecuteAsync("SELECT pg_advisory_xact_lock(hashtextextended(@Key, 0))",
+                new { Key = $"group-types:{projectId}" }, tx);
+
+        if (groupTypes.Count > 0)
+        {
+            await conn.ExecuteAsync("""
+                WITH candidates AS (
+                    SELECT DISTINCT u.p, u.n
+                    FROM unnest(@ProjectIds, @Names) AS u(p, n)
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM group_types gt WHERE gt.project_id = u.p AND gt.name = u.n)
+                ), ranked AS (
+                    SELECT p, n, row_number() OVER (PARTITION BY p ORDER BY n) AS rn FROM candidates
+                )
+                INSERT INTO group_types (project_id, name)
+                SELECT p, n FROM ranked
+                WHERE (SELECT count(*) FROM group_types gt
+                       WHERE gt.project_id = ranked.p AND gt.deleted_at IS NULL) + ranked.rn <= @MaxTypes
+                ON CONFLICT (project_id, name) DO NOTHING
+                """, new
+            {
+                ProjectIds = groupTypes.Select(d => d.Key.ProjectId).ToArray(),
+                Names = groupTypes.Select(d => d.Key.Name).ToArray(),
+                MaxTypes = options.MaxTypes,
+            }, tx);
+        }
+
+        if (groups.Count > 0)
+        {
+            await conn.ExecuteAsync("""
+                INSERT INTO groups (project_id, group_type, group_key, properties, property_times, created_at, updated_at, last_seen_at, synced_at)
+                SELECT p, t, k, '{}'::jsonb, '{}'::jsonb, @Now, @Now, @Now, NULL
+                FROM unnest(@ProjectIds, @Types, @Keys) AS u(p, t, k)
+                JOIN group_types gt ON gt.project_id = u.p AND gt.name = u.t AND gt.deleted_at IS NULL
+                ON CONFLICT (project_id, group_type, group_key) DO UPDATE
+                  SET last_seen_at = EXCLUDED.last_seen_at
+                  WHERE groups.last_seen_at < @Cutoff
+                """, new
+            {
+                ProjectIds = groups.Select(g => g.ProjectId).ToArray(),
+                Types = groups.Select(g => g.GroupType).ToArray(),
+                Keys = groups.Select(g => g.GroupKey).ToArray(),
+                Now = now,
+                Cutoff = now.AddHours(-1),
+            }, tx);
+        }
 
         await tx.CommitAsync();
     }

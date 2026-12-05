@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { DateRange, Interval } from '../api/types'
 import type { IconName } from '../components/icons'
 
-export type Tab = 'dashboards' | 'stickiness' | 'ai' | 'platform' | 'web' | 'trends' | 'funnels' | 'retention' | 'paths' | 'lifecycle' | 'rfm' | 'alerts' | 'flags' | 'experiments' | 'events' | 'persons' | 'cohorts' | 'catalog' | 'settings'
+export type Tab = 'dashboards' | 'stickiness' | 'ai' | 'platform' | 'web' | 'trends' | 'funnels' | 'retention' | 'paths' | 'lifecycle' | 'rfm' | 'alerts' | 'flags' | 'experiments' | 'events' | 'persons' | 'groups' | 'cohorts' | 'catalog' | 'settings'
 export interface TabInfo { id: Tab; label: string; icon: IconName; description: string; group: 'analyze' | 'data' | 'admin' }
 export const TABS: TabInfo[] = [
   { id: 'dashboards', label: 'Dashboards', icon: 'dashboards', description: 'Saved insights, side by side', group: 'analyze' },
@@ -18,6 +18,7 @@ export const TABS: TabInfo[] = [
   { id: 'alerts', label: 'Alerts', icon: 'bell', description: 'Notifications when a saved trend crosses a threshold or changes sharply', group: 'analyze' },
   { id: 'events', label: 'Events', icon: 'events', description: 'Raw event stream', group: 'data' },
   { id: 'persons', label: 'Persons', icon: 'persons', description: 'Identified people and their history', group: 'data' },
+  { id: 'groups', label: 'Groups', icon: 'users', description: 'Companies and teams with their properties and activity', group: 'data' },
   { id: 'cohorts', label: 'Cohorts', icon: 'users', description: 'Segments of people by what they did and who they are', group: 'data' },
   { id: 'flags', label: 'Feature flags', icon: 'flag', description: 'Roll features out gradually and split visitors into variants', group: 'data' },
   { id: 'experiments', label: 'Experiments', icon: 'flask', description: 'A/B tests on multivariate flags: which variant converts or earns more', group: 'data' },

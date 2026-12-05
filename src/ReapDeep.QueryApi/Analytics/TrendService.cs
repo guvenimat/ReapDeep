@@ -1,14 +1,16 @@
 using System.Diagnostics;
 using ReapDeep.Analytics;
+using ReapDeep.Analytics.Groups;
 using ReapDeep.Analytics.Sql;
 using ReapDeep.QueryApi.Actions;
 using ReapDeep.QueryApi.Auth;
 using ReapDeep.QueryApi.Cohorts;
+using ReapDeep.QueryApi.Groups;
 using ReapDeep.QueryApi.Infrastructure;
 
 namespace ReapDeep.QueryApi.Analytics;
 
-public sealed class TrendService(StarRocksClient starRocks, CohortService cohorts, ActionRepository actions)
+public sealed class TrendService(StarRocksClient starRocks, CohortService cohorts, ActionRepository actions, GroupRepository groups)
 {
     public const string Previous = "previous";
     public const string FormulaMetric = "formula";
@@ -61,6 +63,14 @@ public sealed class TrendService(StarRocksClient starRocks, CohortService cohort
             Ensure.That(s.Metric is null || TrendSql.Metrics.Contains(s.Metric), AnalysisErrors.InvalidMetric(s.Metric, string.Join(" | ", TrendSql.Metrics)));
             if (TrendSql.PropertyMetrics.Contains(s.Metric))
                 Ensure.That(!string.IsNullOrWhiteSpace(s.Property), AnalysisErrors.MetricNeedsNumericEventProperty(s.Metric));
+            if (s.Metric == "unique_groups")
+            {
+                Ensure.That(s.GroupType is not null, GroupErrors.TypeRequiredForGroupScope);
+                GroupRules.ValidateType(s.GroupType);
+                await groups.EnsureActiveAsync(project.ProjectId, s.GroupType!, ct);
+            }
+            else
+                Ensure.That(s.GroupType is null, GroupErrors.TypeOnlyForGroupScope);
         }
         return requested;
     }
@@ -76,6 +86,7 @@ public sealed class TrendService(StarRocksClient starRocks, CohortService cohort
         var range = TimeRange.Parse(req.DateFrom, req.DateTo, project.TimeZone, TimeSpan.FromDays(7));
         TimeRange? previous = req.Compare ? TimeRange.Between(range.FromUtc - (range.ToUtc - range.FromUtc), range.FromUtc, project.TimeZone) : null;
         var refs = await ResolveCohortsAsync(project, req, ct);
+        await EnsureGroupTypesAsync(project, req.Filters, req.Breakdown, null, ct);
 
         SqlBuilder NewBuilder(TimeRange r, CohortRef? cohort)
         {
@@ -101,6 +112,12 @@ public sealed class TrendService(StarRocksClient starRocks, CohortService cohort
         return new Plan(interval, range, previous, requested
             .SelectMany((s, i) => breakdownCohorts.SelectMany(c => Build(s, i, c, null)))
             .ToList(), formula);
+    }
+
+    async Task EnsureGroupTypesAsync(ProjectContext project, IEnumerable<Filter>? filters, Breakdown? breakdown, string? extra, CancellationToken ct)
+    {
+        foreach (var type in GroupQueryRules.Types(filters, breakdown, extra).Distinct(StringComparer.Ordinal))
+            await groups.EnsureActiveAsync(project.ProjectId, type, ct);
     }
 
     Task<List<Row>> Query(SqlQuery q, SemaphoreSlim gate, CancellationToken ct) => starRocks.QueryAsync(q, r => new Row(

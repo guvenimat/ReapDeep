@@ -14,6 +14,7 @@ using ReapDeep.QueryApi.Currency;
 using ReapDeep.QueryApi.Deletion;
 using ReapDeep.QueryApi.Experiments;
 using ReapDeep.QueryApi.Flags;
+using ReapDeep.QueryApi.Groups;
 using ReapDeep.QueryApi.Health;
 using ReapDeep.QueryApi.Insights;
 using ReapDeep.QueryApi.Metadata;
@@ -72,6 +73,12 @@ namespace ReapDeep.QueryApi.Infrastructure;
 [JsonSerializable(typeof(EventsResponse))]
 [JsonSerializable(typeof(PersonRow))]
 [JsonSerializable(typeof(PersonsResponse))]
+[JsonSerializable(typeof(GroupTypesResponse))]
+[JsonSerializable(typeof(GroupTypeRow))]
+[JsonSerializable(typeof(GroupsResponse))]
+[JsonSerializable(typeof(GroupRow))]
+[JsonSerializable(typeof(GroupDetail))]
+[JsonSerializable(typeof(GroupTypeMetadata))]
 [JsonSerializable(typeof(MetadataResponse))]
 [JsonSerializable(typeof(LoginRequest))]
 [JsonSerializable(typeof(ForgotPasswordRequest))]

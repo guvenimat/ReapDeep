@@ -372,6 +372,88 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+  /api/v1/groups:
+    get:
+      tags: [Groups]
+      summary: List groups of one type
+      security:
+        - readKey: []
+        - session: []
+      parameters:
+        - { name: type, in: query, required: true, schema: { type: string } }
+        - { name: search, in: query, schema: { type: string } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: A page of groups with their properties.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    delete:
+      tags: [Groups]
+      summary: Delete a group (manager only)
+      security:
+        - session: []
+      parameters:
+        - { name: type, in: query, required: true, schema: { type: string } }
+        - { name: key, in: query, required: true, schema: { type: string } }
+      responses:
+        '204': { description: Deleted. }
+  /api/v1/groups/detail:
+    get:
+      tags: [Groups]
+      summary: Group properties, member count and recent events
+      security:
+        - readKey: []
+        - session: []
+      parameters:
+        - { name: type, in: query, required: true, schema: { type: string } }
+        - { name: key, in: query, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: The group detail.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/group-types:
+    get:
+      tags: [Groups]
+      summary: List active group types
+      security:
+        - readKey: []
+        - session: []
+      responses:
+        '200':
+          description: Active group types.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/group-types/{name}:
+    delete:
+      tags: [Groups]
+      summary: Delete a group type (manager only)
+      security:
+        - session: []
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      responses:
+        '204': { description: Deleted. }
+  /api/v1/group-types/{name}/restore:
+    post:
+      tags: [Groups]
+      summary: Restore a deleted group type (manager only)
+      security:
+        - session: []
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      responses:
+        '204': { description: Restored. }
   /api/v1/persons:
     get:
       tags: [Persons and cohorts]

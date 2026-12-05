@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import { api, errorMessage } from '../../api/client'
 import type { Breakdown, CohortDefinition, Filter, FunnelResponse } from '../../api/types'
 import { readState, toDateRange, type Range } from '../../app/route'
 import { Legend, MAX_SERIES, seriesColor } from '../../components/charts/common'
 import { FunnelChart, type FunnelGroup } from '../../components/charts/FunnelChart'
-import { AddButton, BreakdownEditor, completeBreakdown, completeFilters, EditorSection, FilterEditor, SuggestInput, eventOrAction } from '../../components/editors'
+import { AddButton, BreakdownEditor, completeBreakdown, completeFilters, EditorSection, FilterEditor, MetaContext, SuggestInput, eventOrAction } from '../../components/editors'
 import { Card, FormMessage, IconButton, Segmented, StatTile, Status } from '../../components/ui'
 import { breakdownLabel, duration, ms, num, pct, shortId } from '../../lib/format'
 import { useDebounced, useQuery } from '../../lib/hooks'
@@ -13,7 +13,7 @@ import { funnelsCsv } from '../../lib/csv'
 import { ExplainCard } from '../ai/AiAnswer'
 import { CorrelationCard } from './Correlation'
 
-export interface FunnelState { steps: string[]; step_filters?: Filter[][]; window_seconds: number; filters: Filter[]; breakdown?: Breakdown; sampling: number }
+export interface FunnelState { steps: string[]; step_filters?: Filter[][]; window_seconds: number; filters: Filter[]; breakdown?: Breakdown; sampling: number; aggregation_group_type?: string }
 
 export const FUNNEL_DEFAULT: FunnelState = { steps: ['$pageview', '$identify'], window_seconds: 7 * 86400, filters: [], sampling: 1 }
 const WINDOWS = [
@@ -35,11 +35,13 @@ export function funnelBody(state: FunnelState, range: Range) {
     filters: completeFilters(state.filters),
     breakdown: completeBreakdown(state.breakdown),
     sampling: state.sampling,
+    ...(state.aggregation_group_type ? { aggregation_group_type: state.aggregation_group_type } : {}),
     ...toDateRange(range),
   }
 }
 
 export function funnelCohortDefinition(body: ReturnType<typeof funnelBody>, step: number, rangeDays: number): CohortDefinition {
+  if ('aggregation_group_type' in body && body.aggregation_group_type) throw new Error('A group funnel cannot be saved as a cohort')
   if (body.steps.some((s) => 'action' in s)) throw new Error('A dynamic cohort cannot follow a funnel with actions yet; save a static cohort instead')
   if (body.filters.some((f) => f.scope !== 'event'))
     throw new Error('A dynamic funnel cohort cannot keep filters; save a fixed list instead')
@@ -72,6 +74,7 @@ export function Funnels({ params, range, onChange, onInsight }: {
   params: URLSearchParams; range: Range; onChange: (q: string) => void; onInsight: (id?: string) => void
 }) {
   const state = readState(params, FUNNEL_DEFAULT)
+  const meta = useContext(MetaContext)
   const set = (patch: Partial<FunnelState>) => onChange(JSON.stringify({ ...state, ...patch }))
 
   const request = useDebounced(JSON.stringify(funnelBody(state, range)))
@@ -134,8 +137,14 @@ export function Funnels({ params, range, onChange, onInsight }: {
         <EditorSection title="Precision" hint="Sampling hashes persons and scales the counts back up; it trades exactness for speed on large projects.">
           <Segmented<number> size="sm" label="Sampling" value={state.sampling} options={SAMPLING} onChange={(v) => set({ sampling: v })} />
         </EditorSection>
-        <FilterEditor filters={state.filters} onChange={(filters) => set({ filters })} />
-        <BreakdownEditor value={state.breakdown} onChange={(breakdown) => set({ breakdown })} allowCohort />
+        <EditorSection title="Aggregate by" hint="Group funnels count a step when any member of the group does it.">
+          <select value={state.aggregation_group_type ?? ''} onChange={(e) => set({ aggregation_group_type: e.target.value || undefined })} aria-label="Aggregate by">
+            <option value="">Person</option>
+            {(meta?.group_types ?? []).map((g) => <option key={g.name} value={g.name}>{g.name}</option>)}
+          </select>
+        </EditorSection>
+        <FilterEditor filters={state.filters} onChange={(filters) => set({ filters })} allowGroup />
+        <BreakdownEditor value={state.breakdown} onChange={(breakdown) => set({ breakdown })} allowCohort allowGroup />
       </aside>
 
       <section className="content">
@@ -188,7 +197,7 @@ export function Funnels({ params, range, onChange, onInsight }: {
                         <td className="num">{pct(s.conversion_from_first)}</td>
                         <td className="num">{s.step === 1 ? '—' : pct(s.conversion_from_previous)}</td>
                         <td className="num">
-                          {s.step === 1 ? '—' : groups.length === 1 && r.steps[s.step - 2].count > s.count ? (
+                          {s.step === 1 ? '—' : groups.length === 1 && !state.aggregation_group_type && r.steps[s.step - 2].count > s.count ? (
                             <button type="button" className={`link dropoff${dropped === s.step - 1 ? ' active' : ''}`} data-step={s.step - 1}
                               title={`${num(r.steps[s.step - 2].count - s.count)} persons dropped before ${s.event}; show them`}
                               onClick={() => setDropped(dropped === s.step - 1 ? undefined : s.step - 1)}>
@@ -206,7 +215,7 @@ export function Funnels({ params, range, onChange, onInsight }: {
             {times && <p className="footnote">Click a drop-off to list the persons who left at that step. Times follow each person from their first {stepNames[0]} to the earliest next step inside the window, so they can cover slightly fewer persons than the counts.</p>}
           </Card>
 
-          {dropped !== undefined && overall && groups.length === 1 && (
+          {dropped !== undefined && overall && groups.length === 1 && !state.aggregation_group_type && (
             <DroppedPersons key={`${request}|${dropped}`} body={body} step={dropped} from={overall[dropped - 1].event} to={overall[dropped].event}
               onClose={() => setDropped(undefined)} />
           )}

@@ -39,6 +39,11 @@ public sealed class RootCauseService(
             }
 
             var req = saved with { Breakdown = null, Explain = false, Compare = false };
+            if (GroupQueryRules.Types(req.Filters, null).Any())
+            {
+                await SaveUnsupportedAsync(alert, alertEventId, "group", ct);
+                return;
+            }
             var series = (await trends.PrepareSeriesAsync(project, req, ct))[0];
             var metric = series.Metric ?? "total";
             if (metric is not ("total" or "unique_users" or "sum"))
@@ -56,6 +61,11 @@ public sealed class RootCauseService(
                 .Concat(alert.DimensionList())
                 .DistinctBy(d => (d.Scope, d.Property))
                 .ToList();
+            if (dimensions.Any(d => d.Scope == "group"))
+            {
+                await SaveUnsupportedAsync(alert, alertEventId, "group", ct);
+                return;
+            }
 
             using var gate = StarRocksClient.RequestGate();
             var totalTask = starRocks.QueryAsync(RootCauseSql.Totals(() => new SqlBuilder(alert.ProjectId, baselineFrom, currentTo),

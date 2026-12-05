@@ -1,9 +1,10 @@
+import { useContext } from 'react'
 import { api } from '../../api/client'
 import type { Breakdown, Filter, Interval, Metric, Series, TrendResponse, TrendResult } from '../../api/types'
 import { defaultInterval, readState, toDateRange, type Range } from '../../app/route'
 import { Legend, MAX_SERIES, seriesColor } from '../../components/charts/common'
 import { TimeChart, type ChartSeries } from '../../components/charts/TimeChart'
-import { AddButton, BreakdownEditor, completeBreakdown, completeFilters, EditorSection, FilterEditor, SuggestInput, eventOrAction } from '../../components/editors'
+import { AddButton, BreakdownEditor, completeBreakdown, completeFilters, EditorSection, FilterEditor, MetaContext, SuggestInput, eventOrAction } from '../../components/editors'
 import { Card, IconButton, Segmented, StatTile, Status } from '../../components/ui'
 import { breakdownLabel, bucketLabel, ms, num, pct } from '../../lib/format'
 import { useDebounced, useQuery } from '../../lib/hooks'
@@ -24,9 +25,10 @@ export interface TrendState {
 }
 
 export const TREND_DEFAULT: TrendState = { series: [{ event: '$pageview', metric: 'total' }], filters: [], deduplicate: false, chart: 'line' }
-const METRICS: { id: Metric; label: string; property?: boolean }[] = [
+const METRICS: { id: Metric; label: string; property?: boolean; groupType?: boolean }[] = [
   { id: 'total', label: 'Total events' },
   { id: 'unique_users', label: 'Unique users' },
+  { id: 'unique_groups', label: 'Unique groups', groupType: true },
   { id: 'sum', label: 'Sum of', property: true },
   { id: 'avg', label: 'Average of', property: true },
   { id: 'median', label: 'Median of', property: true },
@@ -35,6 +37,7 @@ const METRICS: { id: Metric; label: string; property?: boolean }[] = [
   { id: 'max', label: 'Maximum of', property: true },
 ]
 const needsProperty = (m: Metric) => METRICS.find((x) => x.id === m)?.property === true
+const needsGroupType = (m: Metric) => METRICS.find((x) => x.id === m)?.groupType === true
 export const seriesLetter = (i: number) => String.fromCharCode(65 + i)
 const INTERVALS: { id: Interval; label: string }[] = [
   { id: 'hour', label: 'Hour' }, { id: 'day', label: 'Day' }, { id: 'week', label: 'Week' }, { id: 'month', label: 'Month' },
@@ -44,7 +47,7 @@ export const trendInterval = (state: TrendState, range: Range) => state.interval
 
 export function trendBody(state: TrendState, range: Range) {
   return {
-    series: state.series.filter((s) => s.event.trim()).map((s) => ({ ...eventOrAction(s.event), metric: s.metric, ...(needsProperty(s.metric) ? { property: s.property } : {}) })),
+    series: state.series.filter((s) => s.event.trim()).map((s) => ({ ...eventOrAction(s.event), metric: s.metric, ...(needsProperty(s.metric) ? { property: s.property } : {}), ...(needsGroupType(s.metric) ? { group_type: s.group_type } : {}) })),
     interval: trendInterval(state, range),
     filters: completeFilters(state.filters),
     breakdown: completeBreakdown(state.breakdown),
@@ -89,6 +92,7 @@ export function Trends({ params, range, onChange, onInsight }: {
   params: URLSearchParams; range: Range; onChange: (q: string) => void; onInsight: (id?: string) => void
 }) {
   const state = readState(params, TREND_DEFAULT)
+  const meta = useContext(MetaContext)
   const set = (patch: Partial<TrendState>) => onChange(JSON.stringify({ ...state, ...patch }))
   const setSeries = (i: number, patch: Partial<Series>) => set({ series: state.series.map((x, k) => (k === i ? { ...x, ...patch } : x)) })
   const interval = trendInterval(state, range)
@@ -122,10 +126,15 @@ export function Trends({ params, range, onChange, onInsight }: {
                 )}
               </div>
               <div className="row">
-                <select value={s.metric} onChange={(e) => setSeries(i, { metric: e.target.value as Metric })} aria-label={`Series ${i + 1} metric`}
+                <select value={s.metric} onChange={(e) => setSeries(i, { metric: e.target.value as Metric, ...(needsGroupType(e.target.value as Metric) ? { group_type: meta?.group_types[0]?.name } : { group_type: undefined }) })} aria-label={`Series ${i + 1} metric`}
                   className={needsProperty(s.metric) ? 'op' : undefined}>
                   {METRICS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
                 </select>
+                {needsGroupType(s.metric) && (
+                  <select value={s.group_type ?? ''} onChange={(e) => setSeries(i, { group_type: e.target.value })} aria-label={`Series ${i + 1} group type`}>
+                    {(meta?.group_types ?? []).map((g) => <option key={g.name} value={g.name}>{g.name}</option>)}
+                  </select>
+                )}
                 {needsProperty(s.metric) && (
                   <SuggestInput list="event-props" placeholder="numeric property" value={s.property ?? ''} aria-label={`Series ${i + 1} property`}
                     onChange={(v) => setSeries(i, { property: v })} />
@@ -161,8 +170,8 @@ export function Trends({ params, range, onChange, onInsight }: {
           </label>
         </EditorSection>
 
-        <FilterEditor filters={state.filters} onChange={(filters) => set({ filters })} />
-        <BreakdownEditor value={state.breakdown} onChange={(breakdown) => set({ breakdown })} allowCohort />
+        <FilterEditor filters={state.filters} onChange={(filters) => set({ filters })} allowGroup />
+        <BreakdownEditor value={state.breakdown} onChange={(breakdown) => set({ breakdown })} allowCohort allowGroup />
       </aside>
 
       <section className="content">

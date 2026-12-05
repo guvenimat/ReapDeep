@@ -15,6 +15,7 @@ using ReapDeep.QueryApi.Currency;
 using ReapDeep.QueryApi.Deletion;
 using ReapDeep.QueryApi.Experiments;
 using ReapDeep.QueryApi.Flags;
+using ReapDeep.QueryApi.Groups;
 using ReapDeep.QueryApi.Insights;
 using ReapDeep.QueryApi.Metadata;
 using ReapDeep.QueryApi.Organization;
@@ -40,6 +41,7 @@ public static class HostingExtensions
         services.AddProblemDetails();
 
         services.AddOptions<QueryApiOptions>().BindConfiguration(QueryApiOptions.Section).Validated<QueryApiOptions, QueryApiOptionsValidator>();
+        services.AddOptions<GroupsOptions>().BindConfiguration(GroupsOptions.Section).Validated<GroupsOptions, GroupsOptionsValidator>();
         services.AddOptions<RedisOptions>().BindConfiguration(RedisOptions.Section).Validated<RedisOptions, RedisOptionsValidator>();
         services.AddOptions<AuthOptions>().BindConfiguration(AuthOptions.Section).Validated<AuthOptions, AuthOptionsValidator>();
         services.AddOptions<AlertOptions>().BindConfiguration(AlertOptions.Section).Validated<AlertOptions, AlertOptionsValidator>();
@@ -103,6 +105,8 @@ public static class HostingExtensions
         services.AddSingleton<AnalyticsCache>();
 
         services.AddSingleton<PersonRepository>();
+        services.AddSingleton<GroupRepository>();
+        services.AddSingleton<GroupService>();
         services.AddSingleton<MetadataRepository>();
         services.AddSingleton<InsightRepository>();
         services.AddSingleton<AnnotationRepository>();

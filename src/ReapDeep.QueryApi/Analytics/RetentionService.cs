@@ -42,6 +42,7 @@ public sealed class RetentionService(StarRocksClient starRocks, CohortService co
 
     async Task<Plan> BuildPlanAsync(ProjectContext project, RetentionRequest req, CancellationToken ct)
     {
+        GroupQueryRules.EnsureNoGroupOptions(req.Filters, null, "retention");
         var start = await ResolveAsync(project.ProjectId, req.StartEvent, req.StartAction, ct);
         var startEvent = Ensure.NotBlank(start.Event, "start_event");
         var returnSeries = string.IsNullOrWhiteSpace(req.ReturnEvent) && string.IsNullOrWhiteSpace(req.ReturnAction)

@@ -1,7 +1,7 @@
 import type { FunnelCorrelationResponse, FunnelPropertyResponse, SampleSize, StickinessResponse, NotificationItem, NotificationPreference, MemberLink, PlatformAuditEntry, AiNote, DigestSchedule, DigestFrequency, AiAccess, AiFeature, PlatformOrganization, AiAnswer, AiQueryAnswer, ActionDef, Annotation,
   Alert, AlertEvent, AlertInput, AlertTestInput, AlertTestResult, RootCauseResponse, AuthTokenInfo, Experiment, ExperimentInput, ExperimentResults, FeatureFlag, FlagInput,
   ApiKey, CatalogItem, CatalogItemDetail, CatalogItemInput, Cohort, CohortDefinition, CohortKind, CohortPerson, Dashboard, DashboardSummary, DateRange, DeletionRequest, EventRow, FunnelPersonsResponse, FunnelRequest, FunnelResponse, Insight, InsightKind,
-  HitRate, KeyScope, Me, Member, Metadata, ModelRun, LifecycleResponse, PathsResponse, WebAnalyticsResponse, Person, PersonCohortsResponse, RecommendationPerformanceResponse, RetentionResponse, RfmMigrationResponse, RfmPerson, RfmResponse, Role, TrendRequest, TrendResponse, ProjectDetail, CurrencySettings,
+  HitRate, KeyScope, Me, Member, Metadata, ModelRun, LifecycleResponse, PathsResponse, WebAnalyticsResponse, Person, PersonCohortsResponse, RecommendationPerformanceResponse, RetentionResponse, RfmMigrationResponse, RfmPerson, RfmResponse, Role, TrendRequest, TrendResponse, ProjectDetail, CurrencySettings, GroupDetail, GroupTypesResponse, GroupsResponse,
 } from './types'
 
 const PROJECT_STORAGE = 'reapdeep.projectId'
@@ -97,6 +97,14 @@ export const api = {
   persons: (params: { search?: string; cursor?: string; limit?: number; identified?: boolean }, signal?: AbortSignal) =>
     request<{ persons: Person[]; next_cursor: string | null }>('GET', `/api/v1/persons?${qs(params)}`, undefined, signal),
   person: (id: string, signal?: AbortSignal) => request<Person>('GET', `/api/v1/persons/${encodeURIComponent(id)}`, undefined, signal),
+  groups: (params: { type: string; search?: string; cursor?: string }, signal?: AbortSignal) =>
+    request<GroupsResponse>('GET', `/api/v1/groups?${qs(params)}`, undefined, signal),
+  group: (type: string, key: string, signal?: AbortSignal) =>
+    request<GroupDetail>('GET', `/api/v1/groups/detail?${qs({ type, key })}`, undefined, signal),
+  deleteGroup: (type: string, key: string) => request<void>('DELETE', `/api/v1/groups?${qs({ type, key })}`),
+  groupTypes: (signal?: AbortSignal) => request<GroupTypesResponse>('GET', '/api/v1/group-types', undefined, signal),
+  deleteGroupType: (name: string) => request<void>('DELETE', `/api/v1/group-types/${encodeURIComponent(name)}`),
+  restoreGroupType: (name: string) => request<void>('POST', `/api/v1/group-types/${encodeURIComponent(name)}/restore`),
 
   members: (signal?: AbortSignal) => request<{ members: Member[] }>('GET', '/api/v1/members', undefined, signal),
   addMember: (body: { email: string; name?: string; password?: string; role: Role }) => request<Member>('POST', '/api/v1/members', body),

@@ -268,6 +268,10 @@ $evTable = Section $html "events-table"
 $rows = ([regex]::Matches($evTable, '<tr class="clickable')).Count
 Check "person event history: anonymous + after identify = 7 events -> $rows" ($rows -eq 7)
 
+Write-Host "`n6b) Groups tab"
+$html = Dom "#/groups" "document.querySelector('main') && (document.querySelector('[data-testid=groups-table]') || document.querySelector('.empty-title')) && !document.querySelector('.stale')"
+Check "Groups tab renders a list or an empty state" ($html -match 'groups-table' -or $html -match 'No groups match')
+
 Write-Host "`n7) Settings"
 $html = Dom "#/settings" "document.querySelector('[data-testid=members-table] tbody tr') && document.querySelector('[data-testid=api-keys-table] tbody tr')"
 Check "members table lists the owner" ((Section $html "members-table") -match [regex]::Escape($envValues.ADMIN_EMAIL) -and (Section $html "members-table") -match 'owner')

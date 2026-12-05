@@ -14,14 +14,15 @@ public sealed record TrendResponse(string Interval, string Timezone, List<TrendR
 
 public sealed record FunnelRequest(
     List<FunnelStep>? Steps, string? DateFrom, string? DateTo, long? WindowSeconds,
-    List<Filter>? Filters, Breakdown? Breakdown, double? Sampling, bool Explain);
+    List<Filter>? Filters, Breakdown? Breakdown, double? Sampling, bool Explain, string? AggregationGroupType = null);
 public sealed record FunnelStepResult(int Step, string Event, long Count, double ConversionFromFirst, double ConversionFromPrevious);
 public sealed record FunnelResult(string? BreakdownValue, List<FunnelStepResult> Steps);
 public sealed record FunnelStepTime(int Step, long Persons, double? AvgSeconds, double? MedianSeconds);
 public sealed record FunnelTimes(List<FunnelStepTime> Steps, double? AvgSeconds, double? MedianSeconds);
 public sealed record FunnelResponse(long WindowSeconds, double Sampling, List<FunnelResult> Results, double TookMs, FunnelTimes? Times = null);
 public sealed record FunnelPersonsRequest(
-    List<FunnelStep>? Steps, string? DateFrom, string? DateTo, long? WindowSeconds, List<Filter>? Filters, int? Step, string? Kind, int? Limit);
+    List<FunnelStep>? Steps, string? DateFrom, string? DateTo, long? WindowSeconds, List<Filter>? Filters, int? Step, string? Kind, int? Limit,
+    string? AggregationGroupType = null);
 public sealed record FunnelPersonsResponse(int Step, string Kind, long Total, List<ReapDeep.QueryApi.Cohorts.CohortPerson> Persons, double TookMs);
 
 public sealed record RetentionRequest(
@@ -86,7 +87,7 @@ public sealed record FunnelCorrelationResponse(long Converted, long Dropped, Lis
 
 public sealed record FunnelPropertyRequest(
     List<FunnelStep>? Steps, string? DateFrom, string? DateTo, long? WindowSeconds, List<Filter>? Filters,
-    string? Event, string? Property, int? Limit, double? Sampling);
+    string? Event, string? Property, int? Limit, double? Sampling, string? AggregationGroupType = null);
 public sealed record FunnelPropertyValue(string Value, long ConvertedWith, long DroppedWith, double ConvertedShare, double DroppedShare,
     double OddsRatio, double? PValue);
 public sealed record FunnelPropertyResponse(long Converted, long Dropped, string Event, string Property, List<FunnelPropertyValue> Values,

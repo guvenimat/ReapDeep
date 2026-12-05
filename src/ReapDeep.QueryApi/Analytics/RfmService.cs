@@ -92,6 +92,7 @@ public sealed class RfmService(StarRocksClient starRocks, CohortService cohorts,
 
     async Task<Plan> BuildPlanAsync(ProjectContext project, RfmRequest req, CurrencySettings? settings, CancellationToken ct)
     {
+        GroupQueryRules.EnsureNoGroupOptions(req.Filters, null, "RFM");
         var window = Window(req.WindowDays);
         var purchaseEvent = Event(req.PurchaseEvent);
         var amount = ColumnMapper.Validate(string.IsNullOrWhiteSpace(req.AmountProperty) ? RfmSql.DefaultAmountProperty : req.AmountProperty.Trim());

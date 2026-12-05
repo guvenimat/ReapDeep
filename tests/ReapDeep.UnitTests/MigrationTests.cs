@@ -11,8 +11,8 @@ public class MigrationTests
     [Fact]
     public void Migrations_are_embedded_and_ordered_per_target()
     {
-        Assert.Equal(["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0011", "0012", "0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028", "0029", "0030", "0031"], All.Where(m => m.Target == MigrationCatalog.Postgres).Select(m => m.Version));
-        Assert.Equal(["0001", "0002", "0003"], All.Where(m => m.Target == MigrationCatalog.StarRocks).Select(m => m.Version));
+        Assert.Equal(["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0011", "0012", "0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028", "0029", "0030", "0031", "0032", "0033"], All.Where(m => m.Target == MigrationCatalog.Postgres).Select(m => m.Version));
+        Assert.Equal(["0001", "0002", "0003", "0004"], All.Where(m => m.Target == MigrationCatalog.StarRocks).Select(m => m.Version));
         Assert.All(All, m => Assert.False(string.IsNullOrWhiteSpace(m.Sql)));
     }
 
@@ -72,7 +72,7 @@ public class MigrationTests
 
     [Fact]
     public void Only_unapplied_migrations_of_the_target_are_pending() =>
-        Assert.Equal(["0002", "0003"], MigrationCatalog.Pending(All, new HashSet<string> { "0001" }, MigrationCatalog.StarRocks).Select(m => m.Version));
+        Assert.Equal(["0002", "0003", "0004"], MigrationCatalog.Pending(All, new HashSet<string> { "0001" }, MigrationCatalog.StarRocks).Select(m => m.Version));
 
     [Fact]
     public void Queries_over_a_resource_group_limit_queue_for_less_than_the_query_api_waits()
@@ -90,7 +90,7 @@ public class MigrationTests
         var settings = new StarRocksSchemaSettings(3, 16, true, true);
         var creates = All.Where(m => m.Target == MigrationCatalog.StarRocks).SelectMany(m => MigrationCatalog.Statements(m.Sql))
             .Where(s => s.StartsWith("CREATE TABLE", StringComparison.OrdinalIgnoreCase)).ToList();
-        Assert.Equal(5, creates.Count);
+        Assert.Equal(6, creates.Count);
         Assert.All(creates, s =>
         {
             var configured = StarRocksSchema.Configure(s, settings);

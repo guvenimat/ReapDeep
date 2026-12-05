@@ -15,17 +15,18 @@ export function eventOrAction(value: string): { event: string } | { action: stri
 
 export const MAX_BREAKDOWN_COHORTS = 5
 
-export type SuggestList = 'events' | 'events-actions' | 'event-props' | 'person-props'
+export type SuggestList = 'events' | 'events-actions' | 'event-props' | 'person-props' | 'group-props'
 
 export interface SuggestOption { value: string; type?: string }
 
 const MAX_SUGGESTIONS = 200
 
-export function suggestOptions(meta: Metadata | undefined, list: SuggestList, actions: ActionDef[] = []): SuggestOption[] {
+export function suggestOptions(meta: Metadata | undefined, list: SuggestList, actions: ActionDef[] = [], groupType?: string): SuggestOption[] {
   if (list === 'events-actions') return [...actions.map((a) => ({ value: ACTION_PREFIX + a.name, type: 'action' })), ...(meta?.events ?? []).map((e) => ({ value: e.name }))]
   if (!meta) return []
   if (list === 'events') return meta.events.map((e) => ({ value: e.name }))
   if (list === 'person-props') return meta.person_properties.map((p) => ({ value: p.name, type: p.type ?? undefined }))
+  if (list === 'group-props') return ((meta.group_types ?? []).find((g) => g.name === groupType)?.properties ?? []).map((name) => ({ value: name }))
   return [
     ...meta.event_columns.map((c) => ({ value: c })),
     ...meta.event_properties.filter((p) => !meta.event_columns.includes(p.name)).map((p) => ({ value: p.name, type: p.type ?? undefined })),
@@ -39,15 +40,16 @@ export function filterSuggestions(options: SuggestOption[], query: string | null
 
 type SuggestInputProps = {
   list: SuggestList
+  groupType?: string
   value: string
   onChange: (value: string) => void
   className?: string
 } & Omit<InputHTMLAttributes<HTMLInputElement>, 'list' | 'value' | 'onChange' | 'className'>
 
-export function SuggestInput({ list, value, onChange, className, ...inputProps }: SuggestInputProps) {
+export function SuggestInput({ list, groupType, value, onChange, className, ...inputProps }: SuggestInputProps) {
   const meta = useContext(MetaContext)
   const { actions } = useContext(ActionsContext)
-  const options = useMemo(() => suggestOptions(meta, list, actions), [meta, list, actions])
+  const options = useMemo(() => suggestOptions(meta, list, actions, groupType), [meta, list, actions, groupType])
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState<string | null>(null)
   const [active, setActive] = useState(-1)
@@ -149,7 +151,8 @@ export function AddButton({ children, onClick }: { children: ReactNode; onClick:
   )
 }
 
-export const propList = (scope: Scope): SuggestList => (scope === 'person' ? 'person-props' : 'event-props')
+export const propList = (scope: Scope): SuggestList =>
+  scope === 'person' ? 'person-props' : scope === 'group' ? 'group-props' : 'event-props'
 
 export const OPS: { id: Op; label: string; needsValue: boolean }[] = [
   { id: 'eq', label: '=', needsValue: true },
@@ -182,21 +185,27 @@ function CohortSelect({ value, onChange }: { value: string; onChange: (id: strin
   )
 }
 
-export function FilterEditor({ filters, onChange, eventOnly }: { filters: Filter[]; onChange: (f: Filter[]) => void; eventOnly?: boolean }) {
+export function FilterEditor({ filters, onChange, eventOnly, allowGroup }: { filters: Filter[]; onChange: (f: Filter[]) => void; eventOnly?: boolean; allowGroup?: boolean }) {
+  const meta = useContext(MetaContext)
   const update = (i: number, patch: Partial<Filter>) => onChange(filters.map((f, k) => (k === i ? { ...f, ...patch } : f)))
   const changeScope = (i: number, scope: Scope) =>
     update(i, scope === 'cohort'
-      ? { scope, property: '', op: 'in', value: undefined }
-      : { scope, op: filters[i].scope === 'cohort' ? 'eq' : filters[i].op, as_of: undefined })
+      ? { scope, property: '', op: 'in', value: undefined, group_type: undefined }
+      : scope === 'group'
+        ? { scope, property: '', op: 'eq', value: undefined, as_of: undefined, group_type: meta?.group_types[0]?.name }
+        : { scope, op: filters[i].scope === 'cohort' ? 'eq' : filters[i].op, as_of: undefined, group_type: undefined })
   return (
     <EditorSection title="Filters">
       {filters.map((f, i) => (
         <div className="editor-item" key={i}>
           <div className="row">
-            {eventOnly ? <span className="editor-hint">Event</span> : <ScopeSelect value={f.scope} onChange={(scope) => changeScope(i, scope)} allowCohort />}
+            {eventOnly ? <span className="editor-hint">Event</span> : <ScopeSelect value={f.scope} onChange={(scope) => changeScope(i, scope)} allowCohort allowGroup={allowGroup} />}
             {f.scope === 'cohort'
               ? <CohortSelect value={f.property} onChange={(property) => update(i, { property })} />
-              : <SuggestInput list={propList(f.scope)} placeholder="property" value={f.property} onChange={(v) => update(i, { property: v })} aria-label="Filter property" />}
+              : f.scope === 'group'
+                ? <GroupTypeSelect value={f.group_type ?? ''} onChange={(group_type) => update(i, { group_type, property: '' })} />
+                : null}
+            {f.scope !== 'cohort' && <SuggestInput list={propList(f.scope)} groupType={f.group_type} placeholder="property" value={f.property} onChange={(v) => update(i, { property: v })} aria-label="Filter property" />}
             <IconButton icon="close" label="Remove filter" onClick={() => onChange(filters.filter((_, k) => k !== i))} />
           </div>
           {f.scope === 'cohort' ? (
@@ -224,12 +233,17 @@ export function FilterEditor({ filters, onChange, eventOnly }: { filters: Filter
   )
 }
 
-export function BreakdownEditor({ value, onChange, maxLimit = 8, allowCohort }: {
-  value?: Breakdown; onChange: (b?: Breakdown) => void; maxLimit?: number; allowCohort?: boolean
+export function BreakdownEditor({ value, onChange, maxLimit = 8, allowCohort, allowGroup }: {
+  value?: Breakdown; onChange: (b?: Breakdown) => void; maxLimit?: number; allowCohort?: boolean; allowGroup?: boolean
 }) {
   const cohorts = useContext(CohortsContext)
+  const meta = useContext(MetaContext)
   const changeScope = (scope: Scope) =>
-    onChange(scope === 'cohort' ? { scope, property: '', cohort_ids: [] } : { scope, property: value?.scope === 'cohort' ? '$browser' : value?.property ?? '', limit: 5 })
+    onChange(scope === 'cohort'
+      ? { scope, property: '', cohort_ids: [] }
+      : scope === 'group'
+        ? { scope, property: '', limit: 5, group_type: meta?.group_types[0]?.name }
+        : { scope, property: value?.scope === 'cohort' ? '$browser' : value?.property ?? '', limit: 5, group_type: undefined })
   const toggleCohort = (id: number) => {
     const ids = value?.cohort_ids ?? []
     onChange({ ...value!, cohort_ids: ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id] })
@@ -239,9 +253,10 @@ export function BreakdownEditor({ value, onChange, maxLimit = 8, allowCohort }: 
       {value ? (
         <div className="editor-item">
           <div className="row">
-            <ScopeSelect value={value.scope} onChange={changeScope} allowCohort={allowCohort} />
+            <ScopeSelect value={value.scope} onChange={changeScope} allowCohort={allowCohort} allowGroup={allowGroup} />
+            {value.scope === 'group' && <GroupTypeSelect value={value.group_type ?? ''} onChange={(group_type) => onChange({ ...value, group_type, property: '' })} />}
             {value.scope !== 'cohort' && (
-              <SuggestInput list={propList(value.scope)} placeholder="property" value={value.property} onChange={(v) => onChange({ ...value, property: v })} aria-label="Breakdown property" />
+              <SuggestInput list={propList(value.scope)} groupType={value.group_type} placeholder="property" value={value.property} onChange={(v) => onChange({ ...value, property: v })} aria-label="Breakdown property" />
             )}
             <span className="spacer" />
             <IconButton icon="close" label="Remove breakdown" onClick={() => onChange(undefined)} />
@@ -276,11 +291,21 @@ export function BreakdownEditor({ value, onChange, maxLimit = 8, allowCohort }: 
   )
 }
 
-function ScopeSelect({ value, onChange, allowCohort }: { value: Scope; onChange: (s: Scope) => void; allowCohort?: boolean }) {
+function GroupTypeSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const meta = useContext(MetaContext)
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} aria-label="Group type" className="scope">
+      {(meta?.group_types ?? []).map((g) => <option key={g.name} value={g.name}>{g.name}</option>)}
+    </select>
+  )
+}
+
+function ScopeSelect({ value, onChange, allowCohort, allowGroup }: { value: Scope; onChange: (s: Scope) => void; allowCohort?: boolean; allowGroup?: boolean }) {
   return (
     <select value={value} onChange={(e) => onChange(e.target.value as Scope)} aria-label="Scope" className="scope">
       <option value="event">Event</option>
       <option value="person">Person</option>
+      {allowGroup && <option value="group">Group</option>}
       {allowCohort && <option value="cohort">Cohort</option>}
     </select>
   )
@@ -289,10 +314,13 @@ function ScopeSelect({ value, onChange, allowCohort }: { value: Scope; onChange:
 export const completeFilters = (filters: Filter[]) =>
   filters.filter((f) => f.scope === 'cohort'
     ? f.property !== '' && (f.op === 'in' || f.op === 'not_in')
-    : f.property.trim() && (f.op === 'is_set' || (f.value ?? '').trim() !== ''))
+    : f.scope === 'group'
+      ? !!f.group_type && f.property.trim() && (f.op === 'is_set' || (f.value ?? '').trim() !== '')
+      : f.property.trim() && (f.op === 'is_set' || (f.value ?? '').trim() !== ''))
 
 export const completeBreakdown = (b?: Breakdown) => {
   if (!b) return undefined
   if (b.scope === 'cohort') return b.cohort_ids?.length ? { scope: b.scope, property: '', cohort_ids: b.cohort_ids } : undefined
+  if (b.scope === 'group') return b.group_type && b.property.trim() ? b : undefined
   return b.property.trim() ? b : undefined
 }

@@ -5,13 +5,15 @@ public static class TrendSql
     public sealed record Plan(SqlQuery Buckets, SqlQuery? Total);
 
     public static readonly string[] PropertyMetrics = ["sum", "avg", "min", "max", "median", "p90"];
-    public static readonly string[] Metrics = ["total", "unique_users", .. PropertyMetrics];
+    public static readonly string[] Metrics = ["total", "unique_users", "unique_groups", .. PropertyMetrics];
 
     public static Plan Build(Func<SqlBuilder> builder, Series s, bool dedup, string interval, TimeRange range, string tz, Breakdown? bd)
     {
         if (PropertyMetrics.Contains(s.Metric))
             return new(PropertyAggregate(builder(), s, interval, range, tz, bd, withBucket: true),
                 s.Metric == "sum" ? null : PropertyAggregate(builder(), s, interval, range, tz, bd, withBucket: false));
+        if (s.Metric == "unique_groups")
+            return new(UniqueGroups(builder(), s, interval, range, tz, bd, withBucket: true), UniqueGroups(builder(), s, interval, range, tz, bd, withBucket: false));
         if (s.Metric == "unique_users")
             return new(UniqueUsers(builder(), s, interval, range, tz, bd, withBucket: true), UniqueUsers(builder(), s, interval, range, tz, bd, withBucket: false));
         if (dedup)
@@ -60,6 +62,38 @@ public static class TrendSql
         "median" => $"percentile_approx({column}, 0.5)",
         _ => $"percentile_approx({column}, 0.9)",
     };
+
+    static SqlQuery UniqueGroups(SqlBuilder b, Series s, string interval, TimeRange range, string tz, Breakdown? bd, bool withBucket)
+    {
+        b.Where(SqlFragments.EventIs(b, s.Event, s.Events));
+        var group = ColumnMapper.GroupKey(b, s.GroupType!);
+        var inner = new List<string> { "e.project_id", $"{group} AS gk" };
+        if (withBucket) inner.Add($"{SqlFragments.Bucket(b, interval, range, tz)} AS bucket");
+
+        string? bdOuter = null;
+        if (bd is not null)
+        {
+            var expr = SqlFragments.BreakdownValue(b, bd);
+            if (bd.Scope == "person") bdOuter = expr;
+            else
+            {
+                inner.Add($"{expr} AS bd");
+                bdOuter = "d.bd";
+            }
+        }
+
+        var from = $"({b.EventsOnly(string.Join(", ", inner), string.Join(", ", Enumerable.Range(1, inner.Count)))}) d";
+        if (bd?.Scope == "person") from += b.PersonJoins("d") + b.PersonWhere();
+        var bucketOut = withBucket ? "d.bucket" : "NULL";
+
+        if (bdOuter is null)
+            return b.Build($"SELECT {bucketOut} AS bucket, NULL AS bd, COUNT(DISTINCT d.gk) AS c FROM {from} " +
+                           $"WHERE d.gk IS NOT NULL{(withBucket ? " GROUP BY d.bucket" : "")}");
+
+        return b.Build($"WITH base AS (SELECT {bucketOut} AS bucket, {bdOuter} AS bd, d.gk AS gk FROM {from} WHERE d.gk IS NOT NULL), " +
+                       $"top AS (SELECT bd FROM base GROUP BY bd ORDER BY COUNT(DISTINCT gk) DESC, bd LIMIT {SqlFragments.Limit(bd!)}) " +
+                       "SELECT base.bucket, base.bd, COUNT(DISTINCT base.gk) AS c FROM base JOIN top ON base.bd = top.bd GROUP BY base.bucket, base.bd");
+    }
 
     static SqlQuery UniqueUsers(SqlBuilder b, Series s, string interval, TimeRange range, string tz, Breakdown? bd, bool withBucket)
     {

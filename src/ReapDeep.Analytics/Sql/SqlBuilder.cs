@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using ReapDeep.Analytics;
+using ReapDeep.Analytics.Groups;
 
 namespace ReapDeep.Analytics.Sql;
 
@@ -18,6 +19,7 @@ public sealed class SqlBuilder
     readonly List<string> _where = [];
     readonly List<string> _personWhere = [];
     readonly List<(string Id, string Version, bool Exclude, string? AsOf)> _cohorts = [];
+    readonly Dictionary<string, string> _groupAliases = new(StringComparer.Ordinal);
     int _filterCount;
     bool _joinPdi;
     bool _joinPersons;
@@ -61,7 +63,11 @@ public sealed class SqlBuilder
         foreach (var f in list)
         {
             if (f.Scope == "cohort") InCohort(Cohort(f, cohorts), exclude: f.Op == "not_in", asOf: f.AsOf);
-            else (f.Scope == "person" ? _personWhere : _where).Add(Condition(f));
+            else
+            {
+                Ensure.That(f.Scope == "group" || f.GroupType is null, GroupErrors.TypeOnlyForGroupScope);
+                (f.Scope == "person" ? _personWhere : _where).Add(Condition(f));
+            }
         }
     }
 
@@ -89,9 +95,35 @@ public sealed class SqlBuilder
         return cohorts is not null && cohorts.TryGetValue(id, out var cohort) ? cohort : throw new ValidationException(QueryErrors.UnknownCohort(id));
     }
 
+    public string GroupProperty(string groupType, string property)
+    {
+        GroupRules.ValidateType(groupType);
+        ColumnMapper.Validate(property);
+        if (!_groupAliases.TryGetValue(groupType, out var alias))
+        {
+            alias = "g" + _groupAliases.Count;
+            _groupAliases[groupType] = alias;
+        }
+        return $"get_json_string({alias}.properties, {P(ColumnMapper.JsonPath(property))})";
+    }
+
+    public string GroupJoins(string alias)
+    {
+        if (_groupAliases.Count == 0) return "";
+        var sb = new StringBuilder();
+        foreach (var (groupType, groupAlias) in _groupAliases)
+            sb.Append(" LEFT JOIN analytics.`groups` ").Append(groupAlias)
+                .Append(" ON ").Append(groupAlias).Append(".project_id = ").Append(alias).Append(".project_id")
+                .Append(" AND ").Append(groupAlias).Append(".group_type = ").Append(P(groupType))
+                .Append(" AND ").Append(groupAlias).Append(".group_key = ")
+                .Append(ColumnMapper.GroupKey(this, groupType, alias));
+        return sb.ToString();
+    }
+
     public string Condition(Filter f)
     {
-        var expr = ColumnMapper.Expression(this, f.Scope, f.Property);
+        if (f.Scope == "group") Ensure.That(f.GroupType is not null, GroupErrors.TypeRequiredForGroupScope);
+        var expr = f.Scope == "group" ? GroupProperty(f.GroupType!, f.Property) : ColumnMapper.Expression(this, f.Scope, f.Property);
         return f.Op switch
         {
             "eq" => $"{expr} = {P(Scalar(f))}",
@@ -109,6 +141,7 @@ public sealed class SqlBuilder
     {
         var sb = new StringBuilder("SELECT ").Append(select).Append(" FROM analytics.events e").Append(CohortJoins("e"));
         if (_joinPdi) sb.Append(PersonJoins("e"));
+        sb.Append(GroupJoins("e"));
         sb.Append(" WHERE ").AppendJoin(" AND ", _where.Concat(_personWhere));
         if (groupBy is not null) sb.Append(" GROUP BY ").Append(groupBy);
         if (orderBy is not null) sb.Append(" ORDER BY ").Append(orderBy);
@@ -118,7 +151,7 @@ public sealed class SqlBuilder
 
     public string EventsOnly(string select, string groupBy)
     {
-        var grouped = $"SELECT {select} FROM analytics.events e WHERE {string.Join(" AND ", _where)} GROUP BY {groupBy}";
+        var grouped = $"SELECT {select} FROM analytics.events e{GroupJoins("e")} WHERE {string.Join(" AND ", _where)} GROUP BY {groupBy}";
         return _cohorts.Count == 0 ? grouped : $"SELECT a.* FROM ({grouped}) a{CohortJoins("a")}";
     }
 

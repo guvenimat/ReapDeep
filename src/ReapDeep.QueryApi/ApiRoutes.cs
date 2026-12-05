@@ -10,6 +10,7 @@ using ReapDeep.QueryApi.Currency;
 using ReapDeep.QueryApi.Deletion;
 using ReapDeep.QueryApi.Experiments;
 using ReapDeep.QueryApi.Flags;
+using ReapDeep.QueryApi.Groups;
 using ReapDeep.QueryApi.Health;
 using ReapDeep.QueryApi.Insights;
 using ReapDeep.QueryApi.Metadata;
@@ -28,6 +29,7 @@ public static class ApiRoutes
         var api = app.MapGroup("/api/v1").RequireProjectAccess();
         api.MapAnalytics();
         api.MapPersons();
+        api.MapGroups();
         api.MapMetadata();
         api.MapInsights();
         api.MapAnnotations();

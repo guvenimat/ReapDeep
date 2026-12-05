@@ -15,6 +15,12 @@ static class Demo
     sealed record Device(string UserAgent, string Type, int Width, int Height);
     sealed record Source(string? UtmSource, string? UtmMedium, string? Referrer, string Landing, double Weight);
     sealed record Ev(string Event, string DistinctId, DateTime Ts, Dictionary<string, object?> Props);
+    sealed record Company(string Key, string Plan, string Industry, int Employees);
+
+    static readonly Company[] Companies = Enumerable.Range(1, 30)
+        .Select(i => new Company($"example-co-{i:D2}", i % 5 == 0 ? "enterprise" : i % 3 == 0 ? "pro" : "free",
+            i % 4 == 0 ? "retail" : i % 4 == 1 ? "software" : i % 4 == 2 ? "media" : "services", 20 + i * 17))
+        .ToArray();
 
     static readonly (Device Device, double Weight)[] Devices =
     [
@@ -127,6 +133,21 @@ static class Demo
         }
         AddHistoricalCustomers(rng, sessions, now, start, visitors / 3);
 
+        foreach (var company in Companies)
+            sessions.Add((Devices[0].Device, [new Ev("$groupidentify", $"company-admin-{company.Key}", now.AddMinutes(-5),
+                new Dictionary<string, object?>
+                {
+                    ["$group_type"] = "company",
+                    ["$group_key"] = company.Key,
+                    ["$groups"] = new Dictionary<string, string> { ["company"] = company.Key },
+                    ["$group_set"] = new Dictionary<string, object?>
+                    {
+                        ["plan"] = company.Plan,
+                        ["industry"] = company.Industry,
+                        ["employees"] = company.Employees,
+                    },
+                })]));
+
         var events = sessions.Sum(s => s.Events.Count);
         Console.WriteLine($"Sending {events:N0} events in {sessions.Count:N0} sessions from {visitors:N0} visitors ({_signups:N0} sign-ups) over {days} days...");
         var sw = Stopwatch.StartNew();
@@ -158,6 +179,7 @@ static class Demo
         public DateTime? FirstPurchase { get; set; }
         public string Variant { get; } = Fnv(anonId) % 2 == 0 ? ControlVariant : TestVariant;
         public string Country { get; } = CountryOf(anonId);
+        public Company Company { get; } = Companies[(int)(Fnv(anonId) % (uint)Companies.Length)];
         public string DistinctId => UserId ?? AnonId;
 
         static string CountryOf(string id)
@@ -183,6 +205,7 @@ static class Demo
                 ["$pathname"] = path,
                 ["$session_id"] = sessionId,
                 ["$country_code"] = v.Country,
+                ["$groups"] = new Dictionary<string, string> { ["company"] = v.Company.Key },
                 ["$screen_width"] = v.Device.Width,
                 ["$screen_height"] = v.Device.Height,
                 ["$lib"] = "web",
@@ -330,6 +353,7 @@ static class Demo
         ["$pathname"] = path,
         ["$session_id"] = sessionId,
         ["$country_code"] = v.Country,
+        ["$groups"] = new Dictionary<string, string> { ["company"] = v.Company.Key },
         ["$screen_width"] = v.Device.Width,
         ["$screen_height"] = v.Device.Height,
         ["$lib"] = "web",
@@ -504,14 +528,14 @@ static class Demo
         await using (var conn = new MySqlConnector.MySqlConnection(sr))
         {
             await conn.OpenAsync();
-            foreach (var table in new[] { "events", "persons", "person_distinct_ids", "cohort_members" })
+            foreach (var table in new[] { "events", "persons", "person_distinct_ids", "cohort_members", "`groups`" })
             {
                 await using var cmd = new MySqlConnector.MySqlCommand($"DELETE FROM analytics.{table} WHERE project_id = {ProjectId}", conn) { CommandTimeout = 600 };
                 await cmd.ExecuteNonQueryAsync();
             }
         }
         foreach (var table in new[] { "experiments", "feature_flags", "dashboards", "insights", "cohorts", "item_recommendations", "recommendation_runs", "items",
-                     "person_distinct_ids", "persons", "event_definitions", "property_definitions" })
+                     "person_distinct_ids", "persons", "group_types", "groups", "group_deletions", "event_definitions", "property_definitions" })
         {
             await using var cmd = db.CreateCommand($"DELETE FROM {table} WHERE project_id = {ProjectId}");
             await cmd.ExecuteNonQueryAsync();
