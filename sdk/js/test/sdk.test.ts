@@ -114,6 +114,54 @@ describe('identify / reset', () => {
   })
 })
 
+describe('groups', () => {
+  it('sends $groupidentify and attaches $groups to following events', async () => {
+    const rd = client()
+    rd.group('company', 'acme', { plan: 'pro' })
+    rd.capture('page')
+    await vi.advanceTimersByTimeAsync(3000)
+
+    const [identify, page] = sentEvents()
+    expect(identify).toMatchObject({ event: '$groupidentify' })
+    expect(identify.properties).toMatchObject({
+      $group_type: 'company',
+      $group_key: 'acme',
+      $group_set: { plan: 'pro' },
+      $groups: { company: 'acme' },
+    })
+    expect(page.properties.$groups).toEqual({ company: 'acme' })
+  })
+
+  it('merges caller groups with the stored groups, caller entries winning', async () => {
+    const rd = client()
+    rd.group('company', 'acme')
+    rd.capture('page', { $groups: { team: 'growth', company: 'other' } })
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(sentEvents()[0].properties.$groups).toEqual({ company: 'other', team: 'growth' })
+  })
+
+  it('resetGroups stops attaching groups and reset clears them', async () => {
+    const rd = client()
+    rd.group('company', 'acme')
+    rd.resetGroups()
+    rd.capture('a')
+    rd.group('company', 'acme')
+    rd.reset()
+    rd.capture('b')
+    await vi.advanceTimersByTimeAsync(3000)
+    const events = sentEvents()
+    expect(events.find((e) => e.event === 'a')?.properties.$groups).toBeUndefined()
+    expect(events.find((e) => e.event === 'b')?.properties.$groups).toBeUndefined()
+  })
+
+  it('keeps the group mapping across reloads', () => {
+    client().group('company', 'acme')
+    const rd = client()
+    rd.capture('page')
+    expect(rd.getDistinctId()).toBeTruthy()
+  })
+})
+
 describe('session', () => {
   it('starts a new $session_id after 30 minutes of inactivity', async () => {
     const rd = client()

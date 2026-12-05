@@ -60,7 +60,7 @@ public sealed class ReapDeepClient : IAsyncDisposable
     public bool FlagsLoaded => _flags is not null;
 
     public void Capture(string eventName, string distinctId, IReadOnlyDictionary<string, object?>? properties = null,
-        DateTimeOffset? timestamp = null, string? eventId = null)
+        DateTimeOffset? timestamp = null, string? eventId = null, IReadOnlyDictionary<string, string>? groups = null)
     {
         if (string.IsNullOrEmpty(eventName)) throw new ArgumentException("eventName is required", nameof(eventName));
         if (string.IsNullOrEmpty(distinctId)) throw new ArgumentException("distinctId is required", nameof(distinctId));
@@ -70,7 +70,7 @@ public sealed class ReapDeepClient : IAsyncDisposable
             Interlocked.Increment(ref _dropped);
             return;
         }
-        _queue.Enqueue(new ServerEvent(eventName, distinctId, properties, timestamp ?? DateTimeOffset.UtcNow, eventId ?? NewEventId()));
+        _queue.Enqueue(new ServerEvent(eventName, distinctId, properties, timestamp ?? DateTimeOffset.UtcNow, eventId ?? NewEventId(), groups));
         if (Volatile.Read(ref _queued) >= _options.BatchSize && _wake.CurrentCount == 0)
         {
             try
@@ -99,6 +99,18 @@ public sealed class ReapDeepClient : IAsyncDisposable
         if (setOnce is { Count: > 0 }) props["$set_once"] = setOnce;
         if (unset?.ToList() is { Count: > 0 } names) props["$unset"] = names;
         if (props.Count > 0) Capture("$set", distinctId, props);
+    }
+
+    public Task GroupIdentifyAsync(string distinctId, string groupType, string groupKey,
+        IReadOnlyDictionary<string, object?>? properties = null, DateTimeOffset? timestamp = null, string? eventId = null)
+    {
+        if (string.IsNullOrEmpty(distinctId)) throw new ArgumentException("distinctId is required", nameof(distinctId));
+        if (string.IsNullOrEmpty(groupType)) throw new ArgumentException("groupType is required", nameof(groupType));
+        if (string.IsNullOrEmpty(groupKey)) throw new ArgumentException("groupKey is required", nameof(groupKey));
+        var props = new Dictionary<string, object?> { ["$group_type"] = groupType, ["$group_key"] = groupKey };
+        if (properties is { Count: > 0 }) props["$group_set"] = properties;
+        Capture("$groupidentify", distinctId, props, timestamp, eventId, new Dictionary<string, string> { [groupType] = groupKey });
+        return Task.CompletedTask;
     }
 
     public async Task FlushAsync(CancellationToken ct = default)

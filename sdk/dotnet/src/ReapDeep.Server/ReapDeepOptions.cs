@@ -19,7 +19,8 @@ public sealed record ServerEvent(
     string DistinctId,
     IReadOnlyDictionary<string, object?>? Properties = null,
     DateTimeOffset? Timestamp = null,
-    string? EventId = null);
+    string? EventId = null,
+    IReadOnlyDictionary<string, string>? Groups = null);
 
 public sealed record ImportResult(int Accepted, int Rejected, int Duplicates, int ReplayedBatches = 0)
 {

@@ -36,10 +36,16 @@ internal static class EventJson
         if (e.Properties is not null)
             foreach (var (name, value) in e.Properties)
             {
-                if (name is "$lib" or "$lib_version") continue;
+                if (name is "$lib" or "$lib_version" || (name == "$groups" && e.Groups is { Count: > 0 })) continue;
                 w.WritePropertyName(name);
                 Value(w, value, 0);
             }
+        if (e.Groups is { Count: > 0 })
+        {
+            w.WriteStartObject("$groups");
+            foreach (var (name, key) in e.Groups) w.WriteString(name, key);
+            w.WriteEndObject();
+        }
         w.WriteString("$lib", Lib);
         w.WriteString("$lib_version", Version);
         w.WriteEndObject();

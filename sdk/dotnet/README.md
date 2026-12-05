@@ -32,6 +32,8 @@ reapdeep.Capture("order_completed", "customer-42", new Dictionary<string, object
 
 reapdeep.Identify("customer-42", anonymousId: browserDistinctId, set: new Dictionary<string, object?> { ["plan"] = "pro" });
 reapdeep.SetPersonProperties("customer-42", setOnce: new Dictionary<string, object?> { ["first_order"] = "1001" }, unset: ["trial_ends"]);
+await reapdeep.GroupIdentifyAsync("customer-42", "company", "acme", new Dictionary<string, object?> { ["plan"] = "pro" });
+reapdeep.Capture("order_completed", "customer-42", groups: new Dictionary<string, string> { ["company"] = "acme" });
 ```
 
 `Capture` only queues the event; it never blocks on the network. The queue is sent every `FlushInterval` (5 s) or as soon as `BatchSize` (500) events are waiting, through `POST /batch`. Each event gets an id when it is queued, so a retry after a lost response is stored once. Retries back off exponentially, follow `Retry-After` on `429`, and give up after `MaxAttempts` (4); a rejected batch (`401`, `400`) is not retried. Dropped events are counted in `DroppedEvents` and reported to `OnError`. When more than `MaxQueueSize` (10,000) events are waiting, new ones are dropped instead of using more memory.

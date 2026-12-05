@@ -1,6 +1,6 @@
 # @reapdeep/js
 
-ReapDeep web SDK. ~2.9 KB gzip (budget 3.5 KB), no dependencies.
+ReapDeep web SDK. ~3.1 KB gzip (budget 3.5 KB), no dependencies.
 
 ## Usage
 
@@ -18,6 +18,7 @@ const rd = init('pk_...', { apiHost: 'https://ingest.example.com' })
 rd.capture('purchase', { product: 'Pro plan', amount: 499 })
 rd.identify('user_123', { email: 'a@example.com' })
 rd.setPersonProperties({ plan: 'pro' }, { first_seen: '2026-11-01' }, ['trial_ends'])
+rd.group('company', 'acme', { plan: 'pro' })
 rd.register({ plan: 'pro' })
 rd.reset()
 ```
@@ -68,6 +69,8 @@ if (rd.getFlag('new-checkout') === 'test') showNewCheckout()
 
 `setPersonProperties(set, setOnce, unset)` sends one `$set` event with `$set` (overwrite), `$set_once` (only when the person does not have the property yet) and `$unset` (a list of names to remove); each part is optional. Person properties passed to `identify()` or `setPersonProperties()` are remembered in `localStorage` and sent with every `loadFlags()` call; properties passed to `loadFlags()` win for the same key and are not remembered. `reset()` forgets them.
 
+`group(type, key, properties?)` stores a group mapping in `localStorage`, attaches `$groups` to every following event, and sends one `$groupidentify` with `$group_set` when properties are given. Caller-supplied `$groups` entries override the stored ones per type. `resetGroups()` stops attaching groups; `reset()` clears them too.
+
 Flags are assigned to the first anonymous id stored in the browser, which `identify()` and `reset()` keep, so a visitor sees the same variant before and after signing in. The first read of each flag value on a page sends `$feature_flag_called` with `$feature_flag` and `$feature_flag_response`; reading it again on the same page sends nothing.
 
 | Option | Default | |
@@ -87,6 +90,7 @@ Flags are assigned to the first anonymous id stored in the browser, which `ident
 - 5xx / 408 / 429 / network errors are retried with exponential backoff (up to 30 s), keeping the same `event_id`. Other 4xx responses drop the batch.
 - When the tab is hidden or the page unloads, the queue is sent with `sendBeacon` in chunks below 60 KB.
 - `identify` sends `$anon_distinct_id` only on an anonymous to identified transition; two identified users are never merged.
+- `group` keeps at most one key per group type; a later call for the same type replaces it.
 - The queue holds at most 1000 events; the oldest are dropped beyond that.
 
 ## Development

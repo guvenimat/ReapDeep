@@ -88,6 +88,34 @@ public class ServerSdkTests
         Assert.Equal("dotnet", p.GetProperty("$lib").GetString());
     }
 
+    [Fact]
+    public void Groups_are_written_into_each_event()
+    {
+        var json = Encoding.UTF8.GetString(EventJson.Batch([
+            new ServerEvent("page", "u-1", Groups: new Dictionary<string, string> { ["company"] = "acme" }),
+        ]));
+        using var doc = JsonDocument.Parse(json);
+        var groups = doc.RootElement.GetProperty("batch")[0].GetProperty("properties").GetProperty("$groups");
+        Assert.Equal("acme", groups.GetProperty("company").GetString());
+    }
+
+    [Fact]
+    public async Task Group_identify_writes_type_key_and_set()
+    {
+        var handler = new FakeHandler((_, _) => Json(HttpStatusCode.Accepted, """{"accepted":1,"rejected":0,"duplicates":0}"""));
+        await using var client = Client(handler, background: false);
+        await client.GroupIdentifyAsync("u-1", "company", "acme", new Dictionary<string, object?> { ["plan"] = "pro" });
+        await client.FlushAsync();
+        using var doc = JsonDocument.Parse(handler.Requests.Single().Body);
+        var e = doc.RootElement.GetProperty("batch")[0];
+        Assert.Equal("$groupidentify", e.GetProperty("event").GetString());
+        var props = e.GetProperty("properties");
+        Assert.Equal("company", props.GetProperty("$group_type").GetString());
+        Assert.Equal("acme", props.GetProperty("$group_key").GetString());
+        Assert.Equal("pro", props.GetProperty("$group_set").GetProperty("plan").GetString());
+        Assert.Equal("acme", props.GetProperty("$groups").GetProperty("company").GetString());
+    }
+
     sealed class FakeHandler(Func<HttpRequestMessage, int, HttpResponseMessage> respond) : HttpMessageHandler
     {
         public List<(HttpRequestMessage Request, string Body)> Requests { get; } = [];

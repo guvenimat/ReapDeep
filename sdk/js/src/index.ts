@@ -55,6 +55,7 @@ interface State {
   anonId: string
   flags?: Record<string, FlagValue>
   personProps?: Properties
+  groups?: Record<string, string>
   identified: boolean
   sessionId: string
   sessionStart: number
@@ -101,10 +102,13 @@ export class ReapDeep {
 
   capture(event: string, properties?: Properties): void {
     if (typeof window === 'undefined' || !event) return
+    const explicitGroups = properties?.$groups as Record<string, string> | undefined
+    const groups = { ...(this.state.groups ?? {}), ...(explicitGroups ?? {}) }
     const props: Properties = {
       ...this.contextProps(),
       ...this.state.superProps,
       ...properties,
+      ...(Object.keys(groups).length ? { $groups: groups } : {}),
       $session_id: this.sessionId(),
       $lib: 'web',
       $lib_version: VERSION,
@@ -189,6 +193,18 @@ export class ReapDeep {
     this.state.personProps = props
     this.save()
     this.capture('$set', { $set: set, $set_once: setOnce, $unset: unset })
+  }
+
+  group(groupType: string, groupKey: string, properties?: Properties): void {
+    if (!groupType || !groupKey) return
+    this.state.groups = { ...(this.state.groups ?? {}), [groupType]: groupKey }
+    this.save()
+    if (properties) this.capture('$groupidentify', { $group_type: groupType, $group_key: groupKey, $group_set: properties })
+  }
+
+  resetGroups(): void {
+    delete this.state.groups
+    this.save()
   }
 
   reset(): void {

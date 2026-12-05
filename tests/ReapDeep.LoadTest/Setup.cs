@@ -45,6 +45,7 @@ static class Setup
                 "DELETE FROM analytics.persons WHERE project_id IN (2, 3)",
                 "DELETE FROM analytics.person_distinct_ids WHERE project_id IN (2, 3)",
                 "DELETE FROM analytics.cohort_members WHERE project_id IN (2, 3)",
+                "DELETE FROM analytics.groups WHERE project_id IN (2, 3)",
             })
             {
                 await using var cmd = new MySqlCommand(sql, conn) { CommandTimeout = 600 };
@@ -56,6 +57,9 @@ static class Setup
         await using var db = NpgsqlDataSource.Create(pg);
         foreach (var sql in new[]
         {
+            "DELETE FROM group_deletions WHERE project_id IN (2, 3)",
+            "DELETE FROM groups WHERE project_id IN (2, 3)",
+            "DELETE FROM group_types WHERE project_id IN (2, 3)",
             "DELETE FROM person_distinct_ids WHERE project_id IN (2, 3)",
             "DELETE FROM persons WHERE project_id IN (2, 3)",
             "DELETE FROM person_outbox WHERE (payload->>'project_id')::bigint IN (2, 3)",

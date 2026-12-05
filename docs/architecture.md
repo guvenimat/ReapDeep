@@ -157,6 +157,7 @@ Routine Load, so no separate consumer service is needed.
 | `events` | Duplicate Key (append only) | `project_id, event, timestamp` | `HASH(project_id, distinct_id)`, colocate group `events_pdi` |
 | `person_distinct_ids` | Primary Key | `project_id, distinct_id` | same hash, same colocate group |
 | `persons` | Primary Key | `project_id, person_id` | `HASH(project_id, person_id)` |
+| `groups` | Primary Key | `project_id, group_type, group_key` | `HASH(project_id, group_type, group_key)` |
 
 - **Multi-tenancy:** shared tables, `project_id` first in every key. No table per customer.
 - **Partitioning:** `events` is partitioned by day with `partition_live_number = 365`, so the one-year
@@ -221,6 +222,8 @@ process dies between the two steps: on replay the state has already changed, so 
 again. Instead, changed rows are written to `person_outbox` in the same transaction, and a separate
 loop publishes and deletes them. StarRocks applies them with `merge_condition = version`, so an older
 message can never overwrite a newer row even if delivery order varies.
+
+**Groups.** Events can carry `$groups`, a small JSON object of active group types and keys. The snapshot belongs to the event, so no events schema or routine load changes. A `$groupidentify` event writes group properties to PostgreSQL (`groups`, keyed by project, type and key, with per-property times); a background writer mirrors changed rows to the `analytics.groups` StarRocks table and a sweep retries rows whose `synced_at` is older than `updated_at`. Deletion uses a `group_deletions` queue because the Query API has no DELETE grant on StarRocks. Group-property filters join `analytics.groups` by the event-time key; the join is not colocated with `events` (groups are much smaller). Trends can count `unique_groups`; funnels can use the group key as their actor; other analyses reject group options.
 
 **No person ID on events.** Events are never rewritten after a merge. Queries resolve the person at
 read time with `COALESCE(pdi.person_id, e.distinct_id)` over a `LEFT JOIN`. An early proposal created a
