@@ -578,6 +578,7 @@ cd deploy/local
 .\flags-test.ps1       # feature flags: validation, access, variant and rollout shares over 6,000 identities, stable assignment, disabled flags, targeting, cohort-targeting deletion guard, project isolation, exposure events
 .\experiments-test.ps1  # experiments: known-answer conversion, funnel, window and revenue results (z, t, p, CI), cumulative series, secondary metrics, sample size, analysis settings, Bayesian probabilities, sequential p-values, Holm correction, result notifications, excluded persons, conversions before exposure, SRM warning, variant lock, access, project isolation
 .\web-test.ps1          # web analytics: known-answer sessions, bounces, durations, entry pages, referrers, UTM values and devices, time zone buckets, previous period, filters, cache, access, project isolation
+.\geoip-test.ps1        # GeoIP country: /batch $ip lookup, client precedence, private IP, trends and web breakdown, metadata
 .\query-test.ps1        # Query API: trends, funnels, retention, paths, events, persons, EXPLAIN, latency
 .\durability-test.ps1   # duplicate retries, Redis and Kafka outages without loss, dead letters, de-duplicated event list, ingestion quota, health check
 .\kafka-auth-test.ps1   # a SASL-only broker: kafka-check, topic prefix, wrong credentials, ingestion over SASL, routine loads left alone
