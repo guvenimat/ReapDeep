@@ -20,11 +20,18 @@ const signed = (n: number, digits = 1) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${
 const rate = (r: number) => `${(r * 100).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
 const pValue = (p: number | null) => (p === null ? '—' : p < 0.0001 ? '< 0.0001' : p.toFixed(4))
 
+const filterText = (filters?: Filter[] | null) =>
+  (filters ?? []).map((f) => `${f.property} ${f.op}${f.op === 'is_set' || f.op === 'is_not_set' ? '' : ` ${f.value ?? ''}`}`).join(' and ')
+
 export function describeMetric(m: ExperimentMetric) {
   const within = m.window_seconds ? ` within ${duration(m.window_seconds)}` : ''
-  if (m.kind === 'funnel') return `Funnel ${(m.steps ?? []).join(' → ')}${within}`
-  if (m.kind === 'revenue') return `Sum of ${m.property} on ${m.event} per person${within}`
-  return `Did ${m.event}${within}`
+  const base = m.kind === 'funnel'
+    ? `Funnel ${(m.steps ?? []).join(' → ')}${within}`
+    : m.kind === 'revenue'
+      ? `Sum of ${m.property} on ${m.event} per person${within}`
+      : `Did ${m.event}${within}`
+  const where = filterText(m.filters)
+  return where ? `${base} where ${where}` : base
 }
 
 function StatusBadge({ status }: { status: ExperimentStatus }) {
@@ -231,7 +238,7 @@ function ExperimentResultsCard({ experiment, version }: { experiment: Experiment
     <Card testId="experiment-results" title="Results"
       meta={r && `${r.test === 'welch_t' ? "Welch's t-test" : 'Two-proportion z-test'} against ${r.control_variant} · 95% confidence intervals · ${dateTime(r.date_from)} – ${dateTime(r.date_to)}`}
       actions={r && (
-        <button type="button" className="icon-button" onClick={() => downloadCsv(experimentCsv(r))}
+        <button type="button" className="icon-button" onClick={() => downloadCsv(experimentCsv(r, experiment.metric))}
           aria-label="Download CSV" title="Download CSV" data-testid="experiment-export-csv"><Icon name="download" /></button>
       )}>
       <Status state={results} empty={exposed === 0} emptyTitle="No exposures yet"

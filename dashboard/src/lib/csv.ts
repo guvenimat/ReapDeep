@@ -1,6 +1,6 @@
 import type {
-  ExperimentResults, FunnelResponse, LifecycleResponse, PathsResponse, RetentionResponse, RfmResponse, StickinessResponse,
-  TrendResponse, WebAnalyticsResponse,
+  ExperimentMetric, ExperimentResults, Filter, FunnelResponse, LifecycleResponse, PathsResponse, RetentionResponse, RfmResponse,
+  StickinessResponse, TrendResponse, WebAnalyticsResponse,
 } from '../api/types'
 
 export type Cell = string | number | boolean | null | undefined
@@ -107,12 +107,16 @@ export function webCsv(data: WebAnalyticsResponse): CsvTable {
   }
 }
 
-export function experimentCsv(data: ExperimentResults): CsvTable {
-  const metricName = (metric: ExperimentResults['secondary'][number]['metric']) => {
+const filterText = (filters?: Filter[] | null) =>
+  (filters ?? []).map((f) => `${f.property} ${f.op}${f.op === 'is_set' || f.op === 'is_not_set' ? '' : ` ${f.value ?? ''}`}`).join(' and ')
+
+export function experimentCsv(data: ExperimentResults, primary?: ExperimentMetric): CsvTable {
+  const metricName = (metric: ExperimentMetric) => {
     const name = metric.kind === 'funnel' ? `funnel:${(metric.steps ?? []).join('>')}` : `${metric.kind}:${metric.event ?? ''}${metric.property ? `:${metric.property}` : ''}`
-    const filters = (metric.filters ?? []).map((f) => `${f.property} ${f.op}${f.op === 'is_set' || f.op === 'is_not_set' ? '' : ` ${f.value ?? ''}`}`)
-    return filters.length ? `${name} where ${filters.join(' and ')}` : name
+    const filters = filterText(metric.filters)
+    return filters ? `${name} where ${filters}` : name
   }
+  const primaryFilters = filterText(primary?.filters)
   const variantRow = (metric: string, v: ExperimentResults['variants'][number]) => [
     metric, v.key, v.percentage, v.is_control, v.persons, v.conversions, v.mean, v.standard_deviation,
     v.comparison?.difference ?? null, v.comparison?.difference_low ?? null, v.comparison?.difference_high ?? null,
@@ -127,7 +131,7 @@ export function experimentCsv(data: ExperimentResults): CsvTable {
       'statistic', 'p_value', 'significant',
     ],
     rows: [
-      ...data.variants.map((v) => variantRow('primary', v)),
+      ...data.variants.map((v) => variantRow(primaryFilters ? `primary where ${primaryFilters}` : 'primary', v)),
       ...data.secondary.filter((s) => !s.error).flatMap((s) => s.variants.map((v) => variantRow(metricName(s.metric), v))),
     ],
   }
