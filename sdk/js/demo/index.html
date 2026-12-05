@@ -10,12 +10,15 @@
   <button id="buy">Purchase</button>
   <button id="login">Log in</button>
   <button id="nav">SPA: go to /cart</button>
+  <button id="cta" data-rd-name="demo-cta">Autocapture CTA</button>
   <pre id="out"></pre>
 
   <script src="/dist/reapdeep.min.js"></script>
+  <script src="/dist/reapdeep-autocapture.min.js"></script>
   <script>
     const params = new URLSearchParams(location.search)
     const rd = reapdeep.init('pk_dev_local', { apiHost: 'http://localhost:8000', flushInterval: 1000, debug: true })
+    ReapDeepAutocapture.enable(rd)
     const out = document.getElementById('out')
     const show = () => (out.textContent = 'distinct_id: ' + rd.getDistinctId())
     show()

@@ -23,6 +23,38 @@ rd.register({ plan: 'pro' })
 rd.reset()
 ```
 
+### Autocapture
+
+Autocapture is a separate entry point so the main SDK keeps its size budget. It uses only the main instance's `capture()`, so identity, `$session_id`, super properties and batching stay the same:
+
+```html
+<script src="https://cdn.example.com/reapdeep.min.js"></script>
+<script src="https://cdn.example.com/reapdeep-autocapture.min.js"></script>
+<script>
+  const rd = reapdeep.init('pk_...', { apiHost: 'https://ingest.example.com' })
+  ReapDeepAutocapture.enable(rd, { clicks: true, forms: true, rageclicks: true })
+</script>
+```
+
+```js
+import { init } from '@reapdeep/js'
+import { enableAutocapture } from '@reapdeep/js/autocapture'
+
+const rd = init('pk_...', { apiHost: 'https://ingest.example.com' })
+const disable = enableAutocapture(rd, { maxEventsPerPage: 300 })
+```
+
+It records `$autocapture` events for clicks, form submits and input changes, plus `$rageclick` for three clicks within one second and 30 pixels. It never reads input, textarea, select or contenteditable values. Elements inside `.rd-no-capture` or `[data-rd-no-capture]` and password inputs are ignored. The project must also enable autocapture in Settings; when it is off, ingestion silently drops `$autocapture` and `$rageclick` events.
+
+| Option | Default | |
+|---|---|---|
+| `clicks` | `true` | Click events |
+| `forms` | `true` | Submit and change events |
+| `rageclicks` | `true` | `$rageclick` for click bursts |
+| `maxEventsPerPage` | `300` | Emitted autocapture events per page before it stops |
+
+Selector-based actions are not part of this release. To analyse one selector, use a Trends filter on `$el_selector`.
+
 ### Commerce and recommendations
 
 Events about products carry `item_id` (the catalog key). Send one `purchase` event per item; `trackPurchase` does that and links them with `order_id`. Refunds are usually sent from the store's server as `refund` events with the same `order_id`, `item_id` and a positive `amount`.
@@ -98,7 +130,7 @@ Flags are assigned to the first anonymous id stored in the browser, which `ident
 ```
 npm install
 npm test
-npm run build            # dist/reapdeep.esm.js, dist/reapdeep.min.js, .d.ts
+npm run build            # dist/reapdeep.esm.js, dist/reapdeep.min.js, dist/autocapture.js, dist/reapdeep-autocapture.min.js, .d.ts
 node demo/serve.mjs      # demo page at http://localhost:5500
 .\demo\e2e.ps1           # headless Chrome -> ingestion -> Kafka -> StarRocks
 ```
