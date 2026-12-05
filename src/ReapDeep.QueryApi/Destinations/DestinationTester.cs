@@ -15,6 +15,8 @@ public sealed class DestinationTester(DestinationsOptions options)
         {
             DestinationTypes.Webhook => await TestWebhookAsync(destinationId, config, secrets, testEvent, ct),
             DestinationTypes.S3 => await TestS3Async(projectId, config, secrets, ct),
+            DestinationTypes.ClickHouse => await TestClickHouseAsync(config, secrets, ct),
+            DestinationTypes.BigQuery => await TestBigQueryAsync(config, secrets, ct),
             _ => throw new ValidationException(DestinationErrors.TypeInvalid),
         };
     }
@@ -46,6 +48,39 @@ public sealed class DestinationTester(DestinationsOptions options)
             ["X-ReapDeep-Attempt"] = "1",
         }, options.WebhookTimeout, ct);
         return new DestinationTestResponse(result.Error is null, result.Status, result.Error);
+    }
+
+    async Task<DestinationTestResponse> TestClickHouseAsync(JsonElement config, DestinationSecrets secrets, CancellationToken ct)
+    {
+        var clickhouse = DestinationConfigParser.ParseClickHouse(config);
+        try
+        {
+            using var client = new ClickHouseHttpClient(clickhouse, secrets, options.AllowPrivateTargets,
+                TimeSpan.FromSeconds(options.WarehouseHttpTimeoutSeconds));
+            await client.TestAsync(clickhouse.Database, ct);
+            return new DestinationTestResponse(true, null, null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new DestinationTestResponse(false, null, ex.Message);
+        }
+    }
+
+    async Task<DestinationTestResponse> TestBigQueryAsync(JsonElement config, DestinationSecrets secrets, CancellationToken ct)
+    {
+        var bigQuery = DestinationConfigParser.ParseBigQuery(config);
+        try
+        {
+            using var client = new BigQueryRestClient(bigQuery, secrets, options.AllowPrivateTargets,
+                TimeSpan.FromSeconds(options.WarehouseHttpTimeoutSeconds), options.WarehouseJobPollSeconds,
+                options.WarehouseJobTimeoutSeconds);
+            await client.RequireDatasetAsync(ct);
+            return new DestinationTestResponse(true, null, null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new DestinationTestResponse(false, null, ex.Message);
+        }
     }
 
     async Task<DestinationTestResponse> TestS3Async(long projectId, JsonElement config, DestinationSecrets secrets, CancellationToken ct)

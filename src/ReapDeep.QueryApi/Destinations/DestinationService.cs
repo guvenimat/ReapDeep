@@ -106,10 +106,10 @@ public sealed class DestinationService(
     public async Task<DestinationExportAcceptedResponse?> EnqueueExportAsync(ProjectContext project, long id, DateOnly day, CancellationToken ct)
     {
         if (await repository.GetAsync(project.ProjectId, id, ct) is not { } destination) return null;
-        if (destination.Type != DestinationTypes.S3) throw new ValidationException(DestinationErrors.ExportNotS3);
+        if (!DestinationTypes.IsBatch(destination.Type)) throw new ValidationException(DestinationErrors.ExportNotBatch);
         if (day > DateOnly.FromDateTime(DateTime.UtcNow)) throw new ValidationException(DestinationErrors.ExportDayFuture);
         var status = await repository.EnqueueExportAsync(project.ProjectId, id, day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), ct);
-        if (status is null) throw new ValidationException(DestinationErrors.ExportNotS3);
+        if (status is null) throw new ValidationException(DestinationErrors.ExportNotBatch);
         if (status == DestinationExportStatuses.Running) throw new ValidationException(DestinationErrors.ExportAlreadyRunning);
         return new DestinationExportAcceptedResponse(day, status);
     }
@@ -152,6 +152,18 @@ public sealed class DestinationService(
             {
                 var s3 = DestinationConfigParser.ParseS3(config);
                 await ValidateS3Async(s3, secrets, options.AllowPrivateTargets, ct);
+                return secrets;
+            }
+            case DestinationTypes.ClickHouse:
+            {
+                var clickhouse = DestinationConfigParser.ParseClickHouse(config);
+                await ValidateClickHouseAsync(clickhouse, secrets, options.AllowPrivateTargets, ct);
+                return secrets;
+            }
+            case DestinationTypes.BigQuery:
+            {
+                var bigQuery = DestinationConfigParser.ParseBigQuery(config);
+                await ValidateBigQueryAsync(bigQuery, secrets, options.AllowPrivateTargets, ct);
                 return secrets;
             }
             default:
@@ -212,6 +224,68 @@ public sealed class DestinationService(
             DestinationErrors.S3CredentialsRequired);
     }
 
+    public static async Task ValidateClickHouseAsync(ClickHouseConfig config, DestinationSecrets secrets, bool allowPrivateTargets, CancellationToken ct)
+    {
+        Uri uri;
+        try
+        {
+            uri = WebhookGuard.ParseUrl(config.Url, requireHttps: !allowPrivateTargets, "url");
+        }
+        catch (FormatException ex)
+        {
+            throw new ValidationException(ex.Message.Contains("https", StringComparison.OrdinalIgnoreCase)
+                ? DestinationErrors.InvalidConfig("url must use https")
+                : DestinationErrors.ClickHouseUrlInvalid);
+        }
+        Ensure.That(ClickHouseSql.IsIdentifier(config.Database), DestinationErrors.ClickHouseDatabaseInvalid);
+        Ensure.That(BigQueryTables.IsTablePrefix(config.TablePrefix), DestinationErrors.ClickHouseTablePrefixInvalid);
+        Ensure.That(config.BackfillDays is >= 0 and <= 30, DestinationErrors.S3BackfillRange);
+        var guard = await WebhookGuard.ResolveAllowedAsync(uri.Host, allowPrivateTargets, ct);
+        if (guard.Status == WebhookGuardStatus.Private) throw new ValidationException(DestinationErrors.ClickHousePrivateAddress);
+        if (guard.Status != WebhookGuardStatus.Allowed) throw new ValidationException(DestinationErrors.ClickHouseEndpointUnresolved);
+        Ensure.That(!string.IsNullOrWhiteSpace(secrets.ClickHouseUsername) && !string.IsNullOrWhiteSpace(secrets.ClickHousePassword),
+            DestinationErrors.ClickHouseCredentialsRequired);
+    }
+
+    public static async Task ValidateBigQueryAsync(BigQueryConfig config, DestinationSecrets secrets, bool allowPrivateTargets, CancellationToken ct)
+    {
+        Ensure.That(BigQueryTables.IsProject(config.ProjectId), DestinationErrors.BigQueryProjectInvalid);
+        Ensure.That(BigQueryTables.IsDataset(config.Dataset), DestinationErrors.BigQueryDatasetInvalid);
+        Ensure.That(BigQueryTables.IsTablePrefix(config.TablePrefix), DestinationErrors.BigQueryTablePrefixInvalid);
+        Ensure.That(config.BackfillDays is >= 0 and <= 30, DestinationErrors.S3BackfillRange);
+        if (!string.IsNullOrWhiteSpace(config.Endpoint))
+        {
+            Uri endpoint;
+            try
+            {
+                endpoint = WebhookGuard.ParseUrl(config.Endpoint, requireHttps: !allowPrivateTargets, "endpoint");
+            }
+            catch (FormatException ex)
+            {
+                throw new ValidationException(ex.Message.Contains("https", StringComparison.OrdinalIgnoreCase)
+                    ? DestinationErrors.InvalidConfig("endpoint must use https")
+                    : DestinationErrors.BigQueryEndpointInvalid);
+            }
+            var guard = await WebhookGuard.ResolveAllowedAsync(endpoint.Host, allowPrivateTargets, ct);
+            if (guard.Status == WebhookGuardStatus.Private) throw new ValidationException(DestinationErrors.BigQueryPrivateAddress);
+            if (guard.Status != WebhookGuardStatus.Allowed) throw new ValidationException(DestinationErrors.BigQueryEndpointUnresolved);
+        }
+        if (string.IsNullOrWhiteSpace(secrets.ServiceAccountJson))
+        {
+            Ensure.That(!string.IsNullOrWhiteSpace(config.Endpoint), DestinationErrors.BigQueryServiceAccountRequired);
+            return;
+        }
+        try
+        {
+            var key = GoogleServiceAccountToken.Parse(secrets.ServiceAccountJson);
+            using var token = new GoogleServiceAccountToken(key, TimeSpan.FromSeconds(5));
+        }
+        catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException)
+        {
+            throw new ValidationException(DestinationErrors.BigQueryServiceAccountInvalid);
+        }
+    }
+
     static DestinationSecrets MergeSecrets(string type, DestinationSecrets existing, DestinationSecrets patch) =>
         type == DestinationTypes.Webhook
             ? existing with
@@ -255,6 +329,8 @@ public sealed class DestinationService(
             DestinationTypes.Webhook => JsonSerializer.Serialize(DestinationConfigParser.ParseWebhook(config), DestinationJsonContext.Default.WebhookConfig),
             DestinationTypes.Kafka => JsonSerializer.Serialize(DestinationConfigParser.ParseKafka(config), DestinationJsonContext.Default.KafkaConfig),
             DestinationTypes.S3 => JsonSerializer.Serialize(DestinationConfigParser.ParseS3(config), DestinationJsonContext.Default.S3Config),
+            DestinationTypes.ClickHouse => JsonSerializer.Serialize(DestinationConfigParser.ParseClickHouse(config), DestinationJsonContext.Default.ClickHouseConfig),
+            DestinationTypes.BigQuery => JsonSerializer.Serialize(DestinationConfigParser.ParseBigQuery(config), DestinationJsonContext.Default.BigQueryConfig),
             _ => throw new ValidationException(DestinationErrors.TypeInvalid),
         };
 
@@ -291,6 +367,9 @@ public sealed class DestinationService(
             !string.IsNullOrWhiteSpace(secrets?.CaPem),
             !string.IsNullOrWhiteSpace(secrets?.AccessKey),
             !string.IsNullOrWhiteSpace(secrets?.SecretKey),
+            !string.IsNullOrWhiteSpace(secrets?.ClickHouseUsername),
+            !string.IsNullOrWhiteSpace(secrets?.ClickHousePassword),
+            !string.IsNullOrWhiteSpace(secrets?.ServiceAccountJson),
             record.LastError, record.LastErrorAt, record.LastDeliveredAt, record.DeliveredEvents, record.FailingSince,
             record.LastTestResult, record.LastTestAt, record.CreatedBy, record.CreatedAt, record.UpdatedAt);
     }

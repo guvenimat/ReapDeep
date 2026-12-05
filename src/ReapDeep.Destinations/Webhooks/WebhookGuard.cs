@@ -18,15 +18,15 @@ public static class WebhookGuard
 {
     public const int MaxUrlLength = 2000;
 
-    public static Uri ParseUrl(string? url, bool requireHttps)
+    public static Uri ParseUrl(string? url, bool requireHttps, string fieldName = "webhook_url")
     {
         var text = url?.Trim();
         if (string.IsNullOrEmpty(text) || text.Length > MaxUrlLength)
-            throw new FormatException("webhook_url must be an http or https URL without credentials");
+            throw new FormatException($"{fieldName} must be an http or https URL without credentials");
         if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") || !string.IsNullOrEmpty(uri.UserInfo))
-            throw new FormatException("webhook_url must be an http or https URL without credentials");
+            throw new FormatException($"{fieldName} must be an http or https URL without credentials");
         if (requireHttps && uri.Scheme != "https")
-            throw new FormatException("webhook_url must use https");
+            throw new FormatException($"{fieldName} must use https");
         return uri;
     }
 
