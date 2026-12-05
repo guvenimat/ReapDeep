@@ -201,7 +201,7 @@ function DestinationEditor({ destination, onCancel, onSaved }: {
       : type === 'kafka'
         ? { bootstrap_servers: bootstrapServers.trim(), topic: topic.trim(), security_protocol: protocol, sasl_mechanism: mechanism }
         : { endpoint: endpoint.trim() || null, region: region.trim(), bucket: bucket.trim(), prefix: prefix.trim(), force_path_style: forcePathStyle, backfill_days: backfillDays }
-    return { name: name.trim(), type, event_names: eventNames.length > 0 ? eventNames : null, config: cfg, secrets }
+    return { name: name.trim(), type, event_names: eventNames, config: cfg, secrets }
   }
 
   const sendTest = async () => {
