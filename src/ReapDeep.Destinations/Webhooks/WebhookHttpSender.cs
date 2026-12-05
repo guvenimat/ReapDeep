@@ -1,6 +1,4 @@
-using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Sockets;
 
 namespace ReapDeep.Destinations;
 
@@ -19,23 +17,7 @@ public sealed class WebhookHttpSender : IDisposable
             AllowAutoRedirect = false,
             UseProxy = false,
             ConnectTimeout = TimeSpan.FromSeconds(5),
-            ConnectCallback = async (ctx, ct) =>
-            {
-                var guard = await WebhookGuard.ResolveAllowedAsync(ctx.DnsEndPoint.Host, _allowPrivate, ct);
-                if (guard.Status != WebhookGuardStatus.Allowed || guard.Address is null)
-                    throw new DestinationWebhookBlockedException(guard.Error ?? "The webhook target is blocked");
-                var socket = new Socket(guard.Address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-                try
-                {
-                    await socket.ConnectAsync(new IPEndPoint(guard.Address, ctx.DnsEndPoint.Port), ct);
-                    return new NetworkStream(socket, ownsSocket: true);
-                }
-                catch
-                {
-                    socket.Dispose();
-                    throw;
-                }
-            },
+            ConnectCallback = WebhookGuard.GuardedConnectCallback(_allowPrivate),
         };
         _http = new HttpClient(handler);
         _http.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);

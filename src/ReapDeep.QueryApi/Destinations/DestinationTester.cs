@@ -53,7 +53,7 @@ public sealed class DestinationTester(DestinationsOptions options)
         var s3 = DestinationConfigParser.ParseS3(config);
         try
         {
-            using var client = new DestinationS3Client(s3, secrets);
+            using var client = new DestinationS3Client(s3, secrets, options.AllowPrivateTargets);
             await client.TestAsync(S3ExportKey.TestKey(s3.Prefix, projectId, Guid.CreateVersion7()), ct);
             return new DestinationTestResponse(true, null, null);
         }

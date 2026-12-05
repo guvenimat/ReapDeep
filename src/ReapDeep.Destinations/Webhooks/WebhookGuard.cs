@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 
 namespace ReapDeep.Destinations;
@@ -45,6 +46,25 @@ public static class WebhookGuard
             return new WebhookGuardResult(WebhookGuardStatus.Private, blocked, $"{host} resolves to a private or local address ({blocked})");
         return new WebhookGuardResult(WebhookGuardStatus.Allowed, addresses[0]);
     }
+
+    public static Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<Stream>> GuardedConnectCallback(bool allowPrivate) =>
+        async (ctx, ct) =>
+        {
+            var guard = await ResolveAllowedAsync(ctx.DnsEndPoint.Host, allowPrivate, ct);
+            if (guard.Status != WebhookGuardStatus.Allowed || guard.Address is null)
+                throw new DestinationWebhookBlockedException(guard.Error ?? "The target is blocked");
+            var socket = new Socket(guard.Address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                await socket.ConnectAsync(new IPEndPoint(guard.Address, ctx.DnsEndPoint.Port), ct);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+        };
 
     public static bool IsPrivate(IPAddress ip)
     {

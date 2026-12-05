@@ -73,7 +73,7 @@ public sealed class DestinationExportJob(
             var rows = await writer.WriteAsync(temp, ReadRowsAsync(destination.ProjectId, from, to, ct), ct);
             var bytes = new FileInfo(temp).Length;
             var key = S3ExportKey.Build(config.Prefix, destination.ProjectId, day, writer.Extension);
-            using (var client = new DestinationS3Client(config, secrets))
+            using (var client = new DestinationS3Client(config, secrets, options.AllowPrivateTargets))
                 await client.PutFileAsync(key, temp, "application/gzip", ct);
             await repository.MarkExportDoneAsync(destination.Id, claim.Day, rows, bytes, key, ct);
         }

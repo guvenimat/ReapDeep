@@ -151,7 +151,7 @@ public sealed class DestinationService(
             case DestinationTypes.S3:
             {
                 var s3 = DestinationConfigParser.ParseS3(config);
-                ValidateS3(s3, secrets, options.AllowPrivateTargets);
+                await ValidateS3Async(s3, secrets, options.AllowPrivateTargets, ct);
                 return secrets;
             }
             default:
@@ -190,7 +190,7 @@ public sealed class DestinationService(
         }
     }
 
-    static void ValidateS3(S3Config s3, DestinationSecrets secrets, bool allowPrivateTargets)
+    public static async Task ValidateS3Async(S3Config s3, DestinationSecrets secrets, bool allowPrivateTargets, CancellationToken ct)
     {
         Ensure.That(!string.IsNullOrWhiteSpace(s3.Bucket), DestinationErrors.S3BucketRequired);
         Ensure.That(!string.IsNullOrWhiteSpace(s3.Region), DestinationErrors.S3RegionRequired);
@@ -201,6 +201,12 @@ public sealed class DestinationService(
                 throw new ValidationException(DestinationErrors.S3EndpointInvalid);
             if (endpoint.Scheme == "http" && !allowPrivateTargets)
                 throw new ValidationException(DestinationErrors.S3HttpsRequired);
+            if (!allowPrivateTargets)
+            {
+                var guard = await WebhookGuard.ResolveAllowedAsync(endpoint.Host, allowPrivate: false, ct);
+                if (guard.Status == WebhookGuardStatus.Private) throw new ValidationException(DestinationErrors.S3PrivateAddress(endpoint.Host));
+                if (guard.Status != WebhookGuardStatus.Allowed) throw new ValidationException(DestinationErrors.S3EndpointUnresolved(endpoint.Host));
+            }
         }
         Ensure.That(!string.IsNullOrWhiteSpace(secrets.AccessKey) && !string.IsNullOrWhiteSpace(secrets.SecretKey),
             DestinationErrors.S3CredentialsRequired);

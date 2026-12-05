@@ -90,3 +90,17 @@ public class DestinationConfigTests
         Assert.Equal("7:2:99", DestinationDeliveryId.Create(7, 2, 99));
     }
 }
+
+public class DestinationS3ValidationTests
+{
+    [Fact]
+    public async Task Private_endpoint_is_rejected_unless_private_targets_are_allowed()
+    {
+        var s3 = new S3Config("https://127.0.0.1:8333", "us-east-1", "bucket", "", true, 0);
+        var secrets = new DestinationSecrets(null, null, null, null, "access", "secret");
+        var error = await Assert.ThrowsAsync<ReapDeep.Analytics.ValidationException>(() =>
+            ReapDeep.QueryApi.Destinations.DestinationService.ValidateS3Async(s3, secrets, allowPrivateTargets: false, CancellationToken.None));
+        Assert.Equal("destination.s3_private_address", error.Error.Code);
+        await ReapDeep.QueryApi.Destinations.DestinationService.ValidateS3Async(s3, secrets, allowPrivateTargets: true, CancellationToken.None);
+    }
+}

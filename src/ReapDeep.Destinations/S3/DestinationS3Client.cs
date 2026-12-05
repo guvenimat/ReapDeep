@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http;
 using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
@@ -13,7 +14,7 @@ public sealed class DestinationS3Client : IDisposable
     readonly AmazonS3Client _client;
     readonly string _bucket;
 
-    public DestinationS3Client(S3Config config, DestinationSecrets secrets)
+    public DestinationS3Client(S3Config config, DestinationSecrets secrets, bool allowPrivateTargets)
     {
         _bucket = config.Bucket;
         var s3 = new AmazonS3Config
@@ -28,6 +29,7 @@ public sealed class DestinationS3Client : IDisposable
         {
             s3.ServiceURL = config.Endpoint;
             s3.UseHttp = config.Endpoint.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
+            s3.HttpClientFactory = new GuardedS3HttpClientFactory(allowPrivateTargets);
         }
         _client = new AmazonS3Client(new BasicAWSCredentials(secrets.AccessKey, secrets.SecretKey), s3);
     }
@@ -134,6 +136,25 @@ public sealed class DestinationS3Client : IDisposable
         };
 
     public void Dispose() => _client.Dispose();
+}
+
+sealed class GuardedS3HttpClientFactory(bool allowPrivate) : HttpClientFactory
+{
+    public override HttpClient CreateHttpClient(IClientConfig clientConfig) =>
+        new(new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            UseProxy = false,
+            ConnectTimeout = TimeSpan.FromSeconds(5),
+            ConnectCallback = WebhookGuard.GuardedConnectCallback(allowPrivate),
+        })
+        {
+            Timeout = TimeSpan.FromSeconds(120),
+        };
+
+    public override bool UseSDKHttpClientCaching(IClientConfig clientConfig) => false;
+
+    public override bool DisposeHttpClientsAfterUse(IClientConfig clientConfig) => true;
 }
 
 public static class S3ExportKey
