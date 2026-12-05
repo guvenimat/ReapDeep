@@ -579,3 +579,13 @@ unit tests on every push.
   ingestion stops enforcing the per-project event quota.
 - Invitation and password reset e-mails need SMTP. Without it managers share single-use links themselves
   and "Forgot your password?" answers `503`.
+
+### Session replay
+
+Replay is a separate SDK entry (`@reapdeep/js/replay`) built with `@rrweb/record`; the main entry and the autocapture entry keep their size budgets. Inputs are always masked, `.rd-mask` text and `.rd-no-capture` elements are blocked, and canvas, cross-origin iframes, fonts, network and console capture stay off. Sampling uses FNV-1a of the session id, shared with ingestion, so the client and server agree without storing a sampling decision.
+
+Events are buffered, serialized as NDJSON and gzip-compressed in the browser. The ingestion endpoint `POST /replay` validates ids, timestamps and a decoded payload limit of 1,500,000 bytes but never decompresses. It writes the object first and then upserts `replay_sessions`/`replay_chunks` in Postgres; chunks do not go through Kafka and have a separate Redis chunks-per-minute quota. The object key is `replay/{project_id}/{session_id}/{window_id}/{seq:D8}`, where `window_id` is a per-tab id stored in `sessionStorage` so two tabs cannot overwrite each other's sequence numbers. Each window starts with an rrweb full snapshot.
+
+The Query API lists and streams recordings from Postgres and the S3-compatible store. A batched chunk endpoint keeps small chunk downloads inside the query quota; the player fetches one window at a time and shows a window selector when a session has more than one. The player is a separate Vite entry (`replay.html`, `@rrweb/replay`) embedded by the main dashboard in an iframe. It has a deliberately relaxed CSP for inline styles and external images/fonts because the rebuilt page needs them; the main dashboard keeps its strict CSP and adds only `frame-src 'self'`. The replay page sends `Referrer-Policy: no-referrer`, so external image/font requests do not carry the dashboard URL.
+
+Retention is `Replay:RetentionDays`; the person worker marks expired sessions deleted, removes objects by session prefix and then deletes the rows. Person deletion marks the person's sessions deleted in the same transaction that removes the mappings; project deletion removes the project prefix independently of the cascaded metadata. The local compose uses SeaweedFS (`chrislusf/seaweedfs:4.56`, Apache-2.0) behind the same `ObjectStore` interface used for AWS S3 or R2. Anonymous access to the local store is disabled by an S3 identity config generated from `OBJECT_STORE_ACCESS_KEY`/`OBJECT_STORE_SECRET_KEY`; the migrate job creates the bucket idempotently.

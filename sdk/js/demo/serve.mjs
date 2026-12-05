@@ -8,7 +8,7 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 
 createServer(async (req, res) => {
   const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^([/\\])+/, '')
-  const file = path.startsWith('dist') ? join(root, path) : join(root, 'demo', 'index.html')
+  const file = path.startsWith('dist') ? join(root, path) : join(root, 'demo', path === 'replay.html' ? 'replay.html' : 'index.html')
   try {
     const data = await readFile(file)
     res.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream' })
