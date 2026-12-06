@@ -137,6 +137,49 @@ try {
     Check "descriptions use sent event or property names" (@($sg.Json.descriptions | Where-Object { $_.kind -notin "event", "property" -or -not $_.name }).Count -eq 0)
     Check "sensitive names are property names only" (@($sg.Json.sensitive_names | Where-Object { $_.scope -notin "event", "person" -or -not $_.name }).Count -eq 0)
 
+    Write-Host "`n4d) Dashboard draft"
+    $ecommerce = @("product_viewed", "add_to_cart", "checkout_started", "purchase")
+    $batch = @()
+    foreach ($eventName in $ecommerce) {
+        $batch += '{"event":"' + $eventName + '","distinct_id":"dd-' + $tag + '","properties":{"$device_type":"Desktop"}}'
+    }
+    $null = Invoke-RestMethod -Method Post -Uri "http://localhost:8000/capture" -ContentType "text/plain" `
+        -Body ('{"api_key":"pk_dev_local","batch":[' + ($batch -join ",") + ']}')
+    $deadline = (Get-Date).AddSeconds(60)
+    do {
+        Start-Sleep 3
+        $knownEvents = @((S GET "/metadata").Json.events | ForEach-Object { $_.name })
+    } until (($ecommerce | Where-Object { $knownEvents -notcontains $_ }).Count -eq 0 -or (Get-Date) -gt $deadline)
+    Check "the e-commerce events are in the metadata" (($ecommerce | Where-Object { $knownEvents -notcontains $_ }).Count -eq 0)
+
+    $draft = S POST "/ai/dashboard" @{ request = "set up an e-commerce conversion dashboard" }
+    $draftInsights = @($draft.Json.insights)
+    Check "a dashboard draft returns at least two insights and skips the unknown event" `
+        ($draft.Status -eq 200 -and $draftInsights.Count -ge 2 -and @($draft.Json.warnings | Where-Object { $_.reason -match "fake_missing_event" }).Count -eq 1)
+    $draftKinds = @($draftInsights | ForEach-Object { $_.kind })
+    Check "the draft uses trends, funnels and retention" `
+        (($draftKinds -contains "trends") -and ($draftKinds -contains "funnels") -and ($draftKinds -contains "retention"))
+
+    $created = S POST "/dashboards/from-draft" @{ name = $draft.Json.name; insights = $draftInsights }
+    $createdItems = @($created.Json.items)
+    Check "create from the draft -> 201 with the same tiles in order" `
+        ($created.Status -eq 201 -and $createdItems.Count -eq $draftInsights.Count -and
+         (($createdItems | ForEach-Object { $_.name }) -join ",") -eq (($draftInsights | ForEach-Object { $_.name }) -join ","))
+    $draftDashboardId = [long]$created.Json.id
+    $draftDetail = S GET "/dashboards/$draftDashboardId"
+    Check "the created dashboard reads back with the same items" `
+        ($draftDetail.Status -eq 200 -and @($draftDetail.Json.items).Count -eq $draftInsights.Count)
+
+    $beforeDashboards = @((S GET "/dashboards").Json.dashboards).Count
+    $badDraft = S POST "/dashboards/from-draft" @{ name = "Bad draft $tag"; insights = @(@{ name = "Broken"; kind = "trends"; query = @{ series = @() } }) }
+    $afterDashboards = @((S GET "/dashboards").Json.dashboards).Count
+    Check "an invalid insight in a draft -> 400 and no dashboard" ($badDraft.Status -eq 400 -and $beforeDashboards -eq $afterDashboards)
+
+    $null = S DELETE "/dashboards/$draftDashboardId"
+    foreach ($item in $createdItems) { $null = S DELETE "/insights/$($item.id)" }
+    Check "the draft dashboard and its insights are deleted" `
+        ((S GET "/dashboards/$draftDashboardId").Status -eq 404 -and @((S GET "/insights").Json.insights | Where-Object { $_.id -in @($createdItems | ForEach-Object { $_.id }) }).Count -eq 0)
+
     Write-Host "`n5) Weekly strategy note"
     $d = S POST "/ai/digest"
     Check "the note has a summary, a recommendation and next steps" ($d.Status -eq 200 -and $d.Json.summary -like "[[]fake]*" -and $d.Json.recommendation -and @($d.Json.next_steps).Count -ge 1)
