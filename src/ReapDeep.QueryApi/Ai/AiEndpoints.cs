@@ -15,6 +15,7 @@ using ReapDeep.QueryApi.Cohorts;
 using ReapDeep.QueryApi.DataQuality;
 using ReapDeep.QueryApi.Experiments;
 using ReapDeep.QueryApi.Infrastructure;
+using ReapDeep.QueryApi.Insights;
 using ReapDeep.QueryApi.Metadata;
 
 namespace ReapDeep.QueryApi.Ai;
@@ -35,6 +36,7 @@ public static class AiEndpoints
         api.MapPost("/experiments/{id:long}/explain", ExplainExperiment).RequireEditor();
         api.MapPost("/ai/explain", ExplainInsight).RequireEditor();
         api.MapPost("/ai/query", Query).RequireEditor();
+        api.MapPost("/ai/dashboard", Dashboard).RequireEditor();
         api.MapPost("/ai/cohort", Cohort).RequireEditor();
         api.MapPost("/ai/experiment-design", ExperimentDesign).RequireEditor();
         api.MapPost("/ai/digest", Digest).RequireEditor();
@@ -246,6 +248,134 @@ public static class AiEndpoints
         }
         return ApiResults.Ok(new AiQueryAnswer(kind, query, AiParse.Text(reply.Json, "explanation", 300) ?? "", reply.Model, reply.Cached),
             AppJsonContext.Default.AiQueryAnswer);
+    }
+
+    static async Task<IResult> Dashboard(AiDashboardRequest req, ProjectContext project, MetadataRepository metadata, ActionRepository actions,
+        TrendService trends, FunnelService funnels, RetentionService retention, AiGateway ai, CancellationToken ct)
+    {
+        var request = Ensure.NotBlank(req.Request, "request", MaxQuestionLength);
+        var meta = await metadata.GetAsync(project.ProjectId, ct);
+        var actionNames = (await actions.ListAsync(project.ProjectId, ct)).Select(a => a.Name).ToList();
+        var events = meta.Events.OrderByDescending(e => e.LastSeenAt).Select(e => e.Name).Take(150).ToList();
+        var today = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, project.TimeZone).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var data = new JsonObject
+        {
+            ["today"] = today,
+            ["timezone"] = project.TimeZoneId,
+            ["events"] = new JsonArray(events.Select(e => (JsonNode?)e).ToArray()),
+            ["actions"] = new JsonArray(actionNames.Select(a => (JsonNode?)a).ToArray()),
+            ["event_properties"] = new JsonArray(meta.EventProperties.Select(p => (JsonNode?)p.Name).Take(100).ToArray()),
+            ["event_columns"] = new JsonArray(meta.EventColumns.Select(c => (JsonNode?)c).ToArray()),
+            ["known_values"] = new JsonObject { ["$device_type"] = new JsonArray("Desktop", "Mobile", "Tablet") },
+            ["person_properties"] = new JsonArray(meta.PersonProperties.Select(p => (JsonNode?)p.Name).Take(60).ToArray()),
+        };
+        var reply = await ai.AskAsync(project, AiFeatures.Query, AiTasks.Dashboard, $$$"""
+            Task: design a dashboard that answers the request in "question". Use only event names from data.events (or action names from
+            data.actions as {"action": name} instead of {"event": name}). Event filters and breakdowns use names from data.event_columns
+            (device, browser, OS, page, referrer and UTM columns, for example "$device_type") or data.event_properties; person filters use
+            data.person_properties. Use the exact spelling of data.known_values (for example "Mobile").
+            Reply with {"name": string, "insights": [{"name": string, "kind": "trends" | "funnels" | "retention", "query": object}]}.
+            Return 2-8 insights that answer the request.
+            trends query: {"series": [{"event": name, "metric": "total" | "unique_users" | "sum" | "avg" | "median" | "p90" | "min" | "max",
+              "property": numeric event property, only for sum, avg, median, p90, min, max}], "interval": "hour" | "day" | "week" | "month",
+              "filters": [{"scope": "event" | "person", "property": name, "op": {{{FilterOperatorList}}}, "value": value}],
+              "breakdown": {"scope": "event" | "person", "property": name}, "compare": true | false}
+            funnels query: {"steps": [{"event": name} or {"action": name}, ...2 to 8 steps], "window_seconds": seconds,
+              "filters": [...as above], "breakdown": {...as above}}
+            retention query: {"start_event": name, "return_event": name, "period": "day" | "week", "periods": 1 to 30,
+              "filters": [...as above]}
+            Leave out optional fields you do not need. Do not include date_from or date_to; the dashboard range supplies the dates.
+            Names are at most 200 characters. A dashboard needs at least two insights.
+            """, data, request, ct);
+
+        var name = AiParse.Text(reply.Json, "name", 200)?.Trim();
+        if (string.IsNullOrEmpty(name)) name = "AI dashboard draft";
+        var (from, to) = DefaultRange(project);
+        var known = events.Concat(meta.Events.Select(e => e.Name)).ToHashSet(StringComparer.Ordinal);
+        var eventProps = meta.EventProperties.Select(p => p.Name).Concat(meta.EventColumns).ToHashSet(StringComparer.Ordinal);
+        var personProps = meta.PersonProperties.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        var insights = new List<DashboardDraftInsight>();
+        var warnings = new List<DashboardDraftWarning>();
+        if (reply.Json.TryGetProperty("insights", out var proposed) && proposed.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in proposed.EnumerateArray())
+            {
+                if (insights.Count >= DashboardDraftRules.MaxInsights) break;
+                if (item.ValueKind != JsonValueKind.Object)
+                {
+                    warnings.Add(DashboardDraftRules.Warning(null, "insight is not an object"));
+                    continue;
+                }
+                var insightName = AiParse.Text(item, "name", 200)?.Trim();
+                var kind = AiParse.Text(item, "kind", 20)?.Trim();
+                if (string.IsNullOrEmpty(insightName))
+                {
+                    warnings.Add(DashboardDraftRules.Warning(insightName, "name is required"));
+                    continue;
+                }
+                if (kind is null || !DashboardDraftRules.Kinds.Contains(kind))
+                {
+                    warnings.Add(DashboardDraftRules.Warning(insightName, "kind must be trends, funnels or retention"));
+                    continue;
+                }
+                if (!item.TryGetProperty("query", out var query) || query.ValueKind != JsonValueKind.Object)
+                {
+                    warnings.Add(DashboardDraftRules.Warning(insightName, "query must be a JSON object"));
+                    continue;
+                }
+                var unknown = AiQueryRules.UnknownNames(kind, query, known, actionNames, eventProps, personProps);
+                if (unknown.Count > 0)
+                {
+                    warnings.Add(DashboardDraftRules.Warning(insightName,
+                        AiErrors.UnknownNamesInAnswer(string.Join(", ", unknown.Take(5))).Message));
+                    continue;
+                }
+                try
+                {
+                    if (kind == "trends")
+                    {
+                        var typed = JsonSerializer.Deserialize(query.GetRawText(), AppJsonContext.Default.TrendRequest) ?? throw new JsonException("empty");
+                        await trends.ValidateAsync(project, typed with { DateFrom = from, DateTo = to }, ct);
+                        insights.Add(new DashboardDraftInsight(insightName, kind, DashboardDraftRules.TrendSaved(typed)));
+                    }
+                    else if (kind == "funnels")
+                    {
+                        var typed = JsonSerializer.Deserialize(query.GetRawText(), AppJsonContext.Default.FunnelRequest) ?? throw new JsonException("empty");
+                        await funnels.ValidateAsync(project, typed with { DateFrom = from, DateTo = to }, ct);
+                        insights.Add(new DashboardDraftInsight(insightName, kind, DashboardDraftRules.FunnelSaved(typed)));
+                    }
+                    else
+                    {
+                        var typed = JsonSerializer.Deserialize(query.GetRawText(), AppJsonContext.Default.RetentionRequest) ?? throw new JsonException("empty");
+                        await retention.ValidateAsync(project, typed with { DateFrom = from, DateTo = to }, ct);
+                        insights.Add(new DashboardDraftInsight(insightName, kind, DashboardDraftRules.RetentionSaved(typed)));
+                    }
+                }
+                catch (JsonException)
+                {
+                    warnings.Add(DashboardDraftRules.Warning(insightName, "query is not a valid request"));
+                }
+                catch (ValidationException e)
+                {
+                    warnings.Add(DashboardDraftRules.Warning(insightName, e.Error.Message));
+                }
+                catch (ApiException e)
+                {
+                    warnings.Add(DashboardDraftRules.Warning(insightName, e.Error.Message));
+                }
+            }
+        }
+        if (insights.Count < DashboardDraftRules.MinInsights)
+            return ApiResults.Error(StatusCodes.Status422UnprocessableEntity, AiErrors.InvalidDashboardDraft);
+        return ApiResults.Ok(new DashboardDraftResponse(name, insights, warnings, reply.Model, reply.Cached),
+            AppJsonContext.Default.DashboardDraftResponse);
+    }
+
+    static (string From, string To) DefaultRange(ProjectContext project)
+    {
+        var today = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, project.TimeZone).Date;
+        return (today.AddDays(-29).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
     }
 
     static async Task<IResult> ExperimentDesign(ExperimentDesignRequest req, ProjectContext project, MetadataRepository metadata,

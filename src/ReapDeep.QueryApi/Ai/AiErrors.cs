@@ -38,6 +38,9 @@ public static class AiErrors
 
     public static readonly ApiError ModelCouldTurnQuestionIntoTrend = new("ai.model_could_turn_question_into_trend", "The model could not turn the question into a trend or funnel; try rephrasing it");
 
+    public static readonly ApiError InvalidDashboardDraft = new("ai.invalid_dashboard_draft",
+        "The model could not build a dashboard with at least two valid insights; try rephrasing the request");
+
     public static ApiError InvalidCohortDefinition(object? reason) =>
         new("ai.invalid_cohort_definition", $"The model returned an invalid cohort definition: {reason}");
 

@@ -102,6 +102,7 @@ public sealed class FakeChatModel : IChatModel
         return Task.FromResult(task switch
         {
             AiTasks.Query => FakeQuery(question, data),
+            AiTasks.Dashboard => FakeDashboard(question, data),
             AiTasks.Cohort => FakeCohort(question, data),
             AiTasks.ExperimentDesign => FakeExperimentDesign(data),
             AiTasks.SchemaSuggestions => FakeSchemaSuggestions(data),
@@ -255,6 +256,66 @@ public sealed class FakeChatModel : IChatModel
         }
         return null;
     }
+
+    static string FakeDashboard(string request, JsonElement data)
+    {
+        var events = Strings(data, "events");
+        var columns = Strings(data, "event_columns");
+        var known = events.ToHashSet(StringComparer.Ordinal);
+        var insights = new JsonArray();
+        var recent = events.FirstOrDefault();
+        var pageview = known.Contains("$pageview") ? "$pageview" : recent;
+        if (pageview is not null)
+            insights.Add((JsonNode)Insight("Daily visitors", "trends", new JsonObject
+            {
+                ["series"] = new JsonArray(new JsonObject { ["event"] = pageview, ["metric"] = "unique_users" }),
+                ["interval"] = "day",
+            }));
+
+        var funnel = new[] { "product_viewed", "add_to_cart", "checkout_started", "purchase" }.Where(known.Contains).ToArray();
+        if (funnel.Length >= 2)
+            insights.Add((JsonNode)Insight("Purchase funnel", "funnels", new JsonObject
+            {
+                ["steps"] = new JsonArray(funnel.Select(e => (JsonNode?)new JsonObject { ["event"] = e }).ToArray()),
+                ["window_seconds"] = 7 * 24 * 3600,
+            }));
+
+        if (known.Contains("purchase") && columns.Contains("$device_type", StringComparer.Ordinal))
+            insights.Add((JsonNode)Insight("Purchases by device", "trends", new JsonObject
+            {
+                ["series"] = new JsonArray(new JsonObject { ["event"] = "purchase", ["metric"] = "total" }),
+                ["breakdown"] = new JsonObject { ["scope"] = "event", ["property"] = "$device_type" },
+            }));
+
+        var start = new[] { "sign_up", "$identify", "product_viewed" }.FirstOrDefault(known.Contains) ?? recent;
+        if (start is not null)
+        {
+            var back = known.Contains("purchase") ? "purchase" : known.Contains("$pageview") ? "$pageview" : start;
+            insights.Add((JsonNode)Insight("Weekly retention", "retention", new JsonObject
+            {
+                ["start_event"] = start,
+                ["return_event"] = back,
+                ["period"] = "week",
+                ["periods"] = 8,
+            }));
+        }
+
+        insights.Add((JsonNode)Insight("Missing events", "trends", new JsonObject
+        {
+            ["series"] = new JsonArray(new JsonObject { ["event"] = "fake_missing_event", ["metric"] = "total" }),
+        }));
+
+        var name = "AI draft: " + (request.Length <= 40 ? request : request[..40]);
+        return new JsonObject { ["name"] = name, ["insights"] = insights }.ToJsonString();
+
+        static JsonObject Insight(string name, string kind, JsonObject query) =>
+            new() { ["name"] = name, ["kind"] = kind, ["query"] = query };
+    }
+
+    static List<string> Strings(JsonElement data, string name) =>
+        data.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToList()
+            : [];
 
     static string FakeQuery(string question, JsonElement data)
     {
