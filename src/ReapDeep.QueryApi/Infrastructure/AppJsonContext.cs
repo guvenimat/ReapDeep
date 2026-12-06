@@ -22,6 +22,7 @@ using ReapDeep.QueryApi.Metadata;
 using ReapDeep.QueryApi.Organization;
 using ReapDeep.QueryApi.Persons;
 using ReapDeep.QueryApi.Replay;
+using ReapDeep.QueryApi.Scim;
 using ReapDeep.QueryApi.Sso;
 
 namespace ReapDeep.QueryApi.Infrastructure;
@@ -206,4 +207,8 @@ namespace ReapDeep.QueryApi.Infrastructure;
 [JsonSerializable(typeof(SsoStartRequest))]
 [JsonSerializable(typeof(SsoStartResponse))]
 [JsonSerializable(typeof(SsoTransaction))]
+[JsonSerializable(typeof(ScimTokenRow))]
+[JsonSerializable(typeof(ScimTokensResponse))]
+[JsonSerializable(typeof(CreateScimTokenRequest))]
+[JsonSerializable(typeof(CreatedScimToken))]
 internal partial class AppJsonContext : JsonSerializerContext;

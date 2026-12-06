@@ -608,8 +608,68 @@ domain. Turning it on deletes every `auth_method='password'` session of non-owne
 organization and invalidates their session cache after the commit. Password sign-in answers
 `403 auth.sso_required` only after the password was verified, so a wrong password still gets `401`;
 password change and reset are refused (the reset request still answers `202` and sends nothing), while
-invitations can still be created. Owners are exempt and keep password sign-in as a break-glass. Out of
-scope for now: RP-initiated logout, group-to-role mapping, DNS domain verification, SAML and SCIM.
+invitations can still be created. Owners are exempt and keep password sign-in as a break-glass.
+
+### SCIM provisioning
+
+SCIM manages organization membership, not projects: the bearer token identifies the organization
+(`scim_tokens.organization_id`) and no `X-Project-Id` is involved. Owners create tokens under
+`/api/v1/sso/scim-tokens`; the response is the only place the `scim_<64 hex>` secret appears, the table
+stores only its SHA-256 hash and a display prefix, and at most `Scim:MaxTokensPerOrganization` (5)
+active tokens exist per organization. `last_used_at` is refreshed at most once per
+`Scim:LastUsedUpdateSeconds` (60) so a provisioning burst does not write on every request. The API is
+served at `/scim/v2` and nginx proxies `/scim/` to it; the URL shown to owners is
+`Auth:PublicUrl` + `/scim/v2`.
+
+`scim_users (organization_id, user_id)` is only link metadata: `external_id` and the access to restore
+(`role`, `all_projects`, `project_ids`). The resource `active` is exactly "the user is a member of the
+token's organization"; the list, filter, get, replace, patch and delete paths share one visibility
+condition (member OR any link in the organization), so a deactivated user stays readable. The resource
+`id` is the `users.id` and `userName` is the email.
+
+Creating a user validates `userName` as an email (lower-cased, at most 254 characters) and, when the
+organization has SSO domains, requires its domain. An unknown email creates an `sso_only` user without
+a password (not a pending invitation); an existing account that is not a member gains a membership (an
+owner-issued token is equivalent to an owner adding a member). Both use all projects and the OIDC
+`default_role` when an OIDC row exists, otherwise `viewer`. The membership, user and `scim_users` row
+are written in one transaction under `pg_advisory_xact_lock(organization_id)`. Already being a member,
+or having an existing SCIM link, answers `409 uniqueness`. `active=false` on create writes the link but
+no membership. Owners and admins are visible but immutable through SCIM: `PUT`, `PATCH` and `DELETE` on
+them answer `403`, and creating a user for an owner/admin email answers `409`.
+
+Deactivation runs under the organization advisory lock and is idempotent: it copies the member's
+current role, `all_projects` and `member_projects` ids into the link (inserting it if missing), then
+removes the membership and the organization's `user_identities` (the same statements as removing a
+member, so `member_projects` cascades), and invalidates the user's auth cache after the commit.
+Reactivation re-adds the membership with the stored role and access, inserting only `member_projects`
+rows whose projects still belong to the organization. Both paths run unconditionally and build the
+response from the state read inside the same transaction. Removing a member in the dashboard deletes
+that organization's SCIM link in the same transaction; re-adding the user through `/members` makes SCIM
+show them active again. `DELETE` removes the membership and the link; an `sso_only` user with no
+password and no memberships left is deleted. `PUT` is a full replace but cannot change
+`userName` (`400 mutability`); `PATCH` accepts `add`/`replace`/`remove` case-insensitively, boolean or
+string booleans, `path` plus `value`, and the value-object form used by Entra. Unknown attributes are
+ignored; removing a required attribute answers `400 noTarget`.
+
+Lists accept only `userName eq "<value>"` (case-insensitive) and `externalId eq "<value>"`; any other
+filter answers `400 invalidFilter`. `startIndex` is 1-based (values below 1 become 1), `count` defaults
+to 100, is capped at `Scim:MaxPageSize` (200) and may be 0. Responses use
+`application/scim+json; charset=utf-8`; request bodies may be `application/scim+json` or
+`application/json` and are capped at 64 KB. Errors follow the SCIM Error schema with a string `status`.
+The protocol JSON has its own source-generated serializer with camelCase names (the API's global
+snake_case policy is unchanged), including the capitalised `Resources` field of a ListResponse.
+
+Every `/scim/v2` call is authenticated before rate limiting: a missing, unknown or revoked token
+answers `401` with `WWW-Authenticate: Bearer` unless the per-IP unauthenticated limit
+(`Scim:UnauthenticatedRequestsPerMinute`, 60) is exhausted first, which answers `429`. Valid tokens
+partition the fixed-window limiter as `scim:token:<id>` at `Scim:RequestsPerMinute` (1,200 by default,
+enough for Entra's burst) and get a SCIM body with `Retry-After` on rejection. Valid token hashes are
+cached in memory for `Scim:TokenCacheSeconds` (30 s); the revoking instance evicts the entry at once and
+other instances converge within the TTL. Every request, including discovery, get and list, logs the
+organization id, token id, operation (`users.list`, `users.get`, `users.create`, `users.patch`,
+`discovery.schemas`, ...) and final status; never the token or an email. Groups are not implemented. Identity providers differ on deactivation: Okta only sends
+`active=false` (never `DELETE`), while Entra may delete; the semantics above keep both usable. SAML is
+still out of scope.
 
 ## 8. Deletion requests
 
@@ -695,6 +755,7 @@ The system is verified end to end against the real stack rather than with mocks:
 | `rfm-lifecycle-test.ps1` | one customer per RFM segment with known scores (ties, merged identities, orders without `order_id`, invalid amounts), `rfm_segment` cohorts, every lifecycle state per day and the look-back |
 | `auth-test.ps1`, `settings-test.ps1` | sessions, roles, API keys, CORS, forwarded headers, StarRocks grants |
 | `sso-test.ps1` | OIDC discovery, authorization code + PKCE with the local Dex profile, JIT provisioning and a second login, callback replay, binding-cookie mismatch, email-domain rejection, enforcement and cleanup |
+| `scim-test.ps1` | SCIM 2.0 through nginx: discovery, token auth, create, filters, pagination, duplicate/domain errors, Entra and standard PATCH, PUT, protected owner, delete, revocation, domain cleanup |
 | `web-test.ps1` | visitors, pageviews, sessions, bounces and durations against hand-built sessions (including a merged identity, a session without a pageview, a pageview without a session and an earlier custom event), local-time buckets, the previous period, entry pages, referrers, UTM values, devices, filters, cache, access and project isolation |
 | `heatmap-test.ps1` | disabled/enabled autocapture ingestion, known-answer bins, selectors/visitors, page list and host, viewport filters, rage clicks, validation, read-key access and project isolation |
 | `experiments-test.ps1` | conversion, funnel, window and revenue results against hand-built data with z, t, p and intervals from scipy, secondary metrics, sample size, result notifications, excluded persons, conversions before exposure, SRM on skewed data, the variant lock, access and project isolation |

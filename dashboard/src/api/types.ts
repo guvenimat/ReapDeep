@@ -139,8 +139,11 @@ export type Role = Project['role']
 export interface Member { user_id: number; email: string; name: string; role: Role; created_at: string; pending: boolean; all_projects: boolean; project_ids: number[]; invite_link?: string | null }
 export interface MemberLink { purpose: 'invite' | 'reset'; link: string; expires_at: string }
 export interface SsoOidcConfig { enabled: boolean; issuer: string | null; client_id: string | null; has_client_secret: boolean; default_role: 'editor' | 'viewer'; callback_url: string }
-export interface SsoResponse { oidc: SsoOidcConfig | null; domains: string[]; enforced: boolean }
+export interface SsoResponse { oidc: SsoOidcConfig | null; domains: string[]; enforced: boolean; scim_base_url: string }
 export interface SsoStartResponse { redirect_url: string }
+export interface ScimTokenRow { id: number; name: string; prefix: string; created_at: string; last_used_at: string | null; revoked_at: string | null }
+export interface ScimTokensResponse { tokens: ScimTokenRow[] }
+export interface CreatedScimToken { token: ScimTokenRow; secret: string }
 export type AuthTokenPurpose = 'invite' | 'reset'
 export interface AuthTokenInfo { email: string; purpose: AuthTokenPurpose }
 export interface AccountDeletionResponse { api_keys_created: number }

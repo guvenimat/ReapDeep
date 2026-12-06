@@ -35,6 +35,7 @@ const settings: SsoResponse = {
   },
   domains: ['example.com'],
   enforced: false,
+  scim_base_url: 'http://localhost:3000/scim/v2',
 }
 
 describe('SSO sign-in', () => {
@@ -72,6 +73,10 @@ describe('SSO sign-in', () => {
 })
 
 describe('SSO settings', () => {
+  beforeEach(() => {
+    vi.spyOn(api, 'scimTokens').mockResolvedValue({ tokens: [] })
+  })
+
   it('is hidden from non-owners', () => {
     const query = vi.spyOn(api, 'ssoSettings')
     render(<SsoSettingsCard project={viewer} />)
@@ -112,5 +117,38 @@ describe('SSO settings', () => {
 
     await waitFor(() => expect((screen.getByLabelText('Issuer') as HTMLInputElement).value).toBe('https://new.example.com'))
     expect((screen.getByLabelText('Email domains') as HTMLInputElement).value).toBe('new.example.com')
+  })
+})
+
+describe('SCIM provisioning', () => {
+  const token = { id: 7, name: 'Okta', prefix: 'scim_abcdef0', created_at: '2026-01-01T00:00:00Z', last_used_at: null, revoked_at: null }
+
+  beforeEach(() => {
+    vi.spyOn(api, 'ssoSettings').mockResolvedValue(settings)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+  })
+
+  it('shows a new token secret once and never renders it in the token list', async () => {
+    vi.spyOn(api, 'scimTokens').mockResolvedValueOnce({ tokens: [] }).mockResolvedValue({ tokens: [token] })
+    const create = vi.spyOn(api, 'createScimToken').mockResolvedValue({ token, secret: 'scim_once_only_secret' })
+    render(<SsoSettingsCard project={owner} />)
+
+    fireEvent.change(await screen.findByLabelText('New token name'), { target: { value: 'Okta' } })
+    fireEvent.click(screen.getByRole('button', { name: 'New token' }))
+
+    await waitFor(() => expect(create).toHaveBeenCalledWith('Okta'))
+    expect((await screen.findByTestId('scim-secret')).textContent).toContain('scim_once_only_secret')
+    expect(screen.getByText(/shown only once/)).toBeTruthy()
+    await waitFor(() => expect(screen.getByTestId('scim-token-list').textContent).toContain('Okta'))
+    expect(screen.getByTestId('scim-token-list').textContent).not.toContain('scim_once_only_secret')
+  })
+
+  it('revokes a token through the API', async () => {
+    vi.spyOn(api, 'scimTokens').mockResolvedValue({ tokens: [token] })
+    const revoke = vi.spyOn(api, 'revokeScimToken').mockResolvedValue(undefined)
+    render(<SsoSettingsCard project={owner} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke Okta' }))
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith(token.id))
   })
 })

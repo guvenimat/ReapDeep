@@ -18,6 +18,7 @@ using ReapDeep.QueryApi.Metadata;
 using ReapDeep.QueryApi.Organization;
 using ReapDeep.QueryApi.Persons;
 using ReapDeep.QueryApi.Replay;
+using ReapDeep.QueryApi.Scim;
 using ReapDeep.QueryApi.Sso;
 
 namespace ReapDeep.QueryApi;
@@ -55,5 +56,7 @@ public static class ApiRoutes
         api.MapReplay();
         api.MapDestinations();
         api.MapSso();
+        api.MapScimTokens();
+        app.MapScim();
     }
 }

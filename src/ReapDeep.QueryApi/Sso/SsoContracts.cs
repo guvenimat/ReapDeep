@@ -1,7 +1,7 @@
 namespace ReapDeep.QueryApi.Sso;
 
 public sealed record SsoOidcConfig(bool Enabled, string? Issuer, string? ClientId, bool HasClientSecret, string DefaultRole, string CallbackUrl);
-public sealed record SsoResponse(SsoOidcConfig? Oidc, List<string> Domains, bool Enforced);
+public sealed record SsoResponse(SsoOidcConfig? Oidc, List<string> Domains, bool Enforced, string ScimBaseUrl);
 public sealed record SsoOidcBody(string? Issuer, string? ClientId, string? ClientSecret, string? DefaultRole, bool? Enabled);
 public sealed record SsoDomainsBody(List<string>? Domains);
 public sealed record SsoEnforcementBody(bool? Enforced);

@@ -21,7 +21,7 @@ public sealed class SsoService(SsoRepository repository, OidcClient oidc, SsoOpt
             ? null
             : new SsoOidcConfig(row.Enabled, row.Issuer, row.ClientId, !string.IsNullOrWhiteSpace(row.ClientSecretEncrypted), row.DefaultRole,
                 CallbackUrl);
-        return new SsoResponse(config, domains, enforced);
+        return new SsoResponse(config, domains, enforced, auth.PublicBaseUrl + "/scim/v2");
     }
 
     public async Task<SsoResponse> SaveOidcAsync(long projectId, SsoOidcBody body, CancellationToken ct)
