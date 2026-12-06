@@ -621,10 +621,11 @@ active tokens exist per organization. `last_used_at` is refreshed at most once p
 served at `/scim/v2` and nginx proxies `/scim/` to it; the URL shown to owners is
 `Auth:PublicUrl` + `/scim/v2`.
 
-`scim_users (organization_id, user_id)` records the provisioning link (`external_id`, `role` and
-`active`). SCIM lists members of the token's organization plus inactive SCIM links, so a deactivated
-user stays readable. The resource `id` is the `users.id`; `userName` is the email and `active` reflects
-the link when one exists.
+`scim_users (organization_id, user_id)` is only link metadata: `external_id` and the access to restore
+(`role`, `all_projects`, `project_ids`). The resource `active` is exactly "the user is a member of the
+token's organization"; the list, filter, get, replace, patch and delete paths share one visibility
+condition (member OR any link in the organization), so a deactivated user stays readable. The resource
+`id` is the `users.id` and `userName` is the email.
 
 Creating a user validates `userName` as an email (lower-cased, at most 254 characters) and, when the
 organization has SSO domains, requires its domain. An unknown email creates an `sso_only` user without
@@ -636,11 +637,16 @@ or having an existing SCIM link, answers `409 uniqueness`. `active=false` on cre
 no membership. Owners and admins are visible but immutable through SCIM: `PUT`, `PATCH` and `DELETE` on
 them answer `403`, and creating a user for an owner/admin email answers `409`.
 
-Deactivation removes the membership and the organization's `user_identities` (the same statements as
-removing a member, so `member_projects` cascades), keeps the link with `active=false` and the stored
-role, and invalidates the user's auth cache after the commit. Reactivation re-adds the membership with
-that stored role. `DELETE` removes the membership and the link; an `sso_only` user with no memberships
-left is deleted, which also removes the link by cascade. `PUT` is a full replace but cannot change
+Deactivation runs under the organization advisory lock and is idempotent: it copies the member's
+current role, `all_projects` and `member_projects` ids into the link (inserting it if missing), then
+removes the membership and the organization's `user_identities` (the same statements as removing a
+member, so `member_projects` cascades), and invalidates the user's auth cache after the commit.
+Reactivation re-adds the membership with the stored role and access, inserting only `member_projects`
+rows whose projects still belong to the organization. Both paths run unconditionally and build the
+response from the state read inside the same transaction. Removing a member in the dashboard deletes
+that organization's SCIM link in the same transaction; re-adding the user through `/members` makes SCIM
+show them active again. `DELETE` removes the membership and the link; an `sso_only` user with no
+password and no memberships left is deleted. `PUT` is a full replace but cannot change
 `userName` (`400 mutability`); `PATCH` accepts `add`/`replace`/`remove` case-insensitively, boolean or
 string booleans, `path` plus `value`, and the value-object form used by Entra. Unknown attributes are
 ignored; removing a required attribute answers `400 noTarget`.
@@ -653,11 +659,15 @@ to 100, is capped at `Scim:MaxPageSize` (200) and may be 0. Responses use
 The protocol JSON has its own source-generated serializer with camelCase names (the API's global
 snake_case policy is unchanged), including the capitalised `Resources` field of a ListResponse.
 
-Every `/scim/v2` call needs a live token; a missing, unknown or revoked one answers `401` with
-`WWW-Authenticate: Bearer`. A fixed-window limiter partitions by token hash at
-`Scim:RequestsPerMinute` (1,200 by default, enough for Entra's burst) and answers `429` with a SCIM
-body and `Retry-After`. Logs carry the organization id, token id, operation and outcome, never the token
-or an email. Groups are not implemented. Identity providers differ on deactivation: Okta only sends
+Every `/scim/v2` call is authenticated before rate limiting: a missing, unknown or revoked token
+answers `401` with `WWW-Authenticate: Bearer` unless the per-IP unauthenticated limit
+(`Scim:UnauthenticatedRequestsPerMinute`, 60) is exhausted first, which answers `429`. Valid tokens
+partition the fixed-window limiter as `scim:token:<id>` at `Scim:RequestsPerMinute` (1,200 by default,
+enough for Entra's burst) and get a SCIM body with `Retry-After` on rejection. Valid token hashes are
+cached in memory for `Scim:TokenCacheSeconds` (30 s); the revoking instance evicts the entry at once and
+other instances converge within the TTL. Every request, including discovery, get and list, logs the
+organization id, token id, operation (`users.list`, `users.get`, `users.create`, `users.patch`,
+`discovery.schemas`, ...) and final status; never the token or an email. Groups are not implemented. Identity providers differ on deactivation: Okta only sends
 `active=false` (never `DELETE`), while Entra may delete; the semantics above keep both usable. SAML is
 still out of scope.
 
