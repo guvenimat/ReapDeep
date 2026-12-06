@@ -11,9 +11,9 @@ public class ScimTests
         return document.RootElement.Clone();
     }
 
-    static ScimRepository.ScimUserRow Row(string? memberRole = "viewer", bool? scimActive = null, string? externalId = null, bool scimTimestamps = false) =>
+    static ScimRepository.ScimUserRow Row(string? memberRole = "viewer", string? externalId = null, bool scimTimestamps = false) =>
         new(42, "alice@scim.example.com", "Alice Example", new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc), memberRole,
-            new DateTime(2025, 1, 2, 0, 0, 0, DateTimeKind.Utc), externalId, scimActive, "viewer",
+            new DateTime(2025, 1, 2, 0, 0, 0, DateTimeKind.Utc), externalId, "viewer",
             scimTimestamps ? new DateTime(2025, 2, 1, 0, 0, 0, DateTimeKind.Utc) : null,
             scimTimestamps ? new DateTime(2025, 3, 1, 0, 0, 0, DateTimeKind.Utc) : null);
 
@@ -78,7 +78,7 @@ public class ScimTests
             {"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"emails[type eq \"work\"].value","value":"New@SCIM.example.com"}]}
             """), out var email, out _));
         Assert.True(email.UserNameSet);
-        Assert.Equal("new@scim.example.com", email.UserName);
+        Assert.Equal("New@SCIM.example.com", email.UserName);
     }
 
     [Fact]
@@ -120,6 +120,47 @@ public class ScimTests
         Assert.Equal((0, 100), ScimRules.Page(-4, null, 200));
         Assert.Equal((2, 200), ScimRules.Page(3, 500, 200));
         Assert.Equal((1, 20), ScimRules.Page(2, 20, 200));
+        Assert.Equal((0, 50), ScimRules.Page(null, null, 50));
+        Assert.Equal((0, 50), ScimRules.Page(1, 500, 50));
+    }
+
+    [Theory]
+    [InlineData("alice@scim.example.com", "Alice@SCIM.example.com", false)]
+    [InlineData("alice@scim.example.com", "other@scim.example.com", true)]
+    [InlineData("alice@scim.example.com", "not-an-email", true)]
+    [InlineData("alice@scim.example.com", null, true)]
+    public void User_name_mutability_compares_case_insensitively(string current, string? requested, bool differs) =>
+        Assert.Equal(differs, ScimRules.UserNameDiffers(current, requested));
+
+    [Fact]
+    public void Patch_keeps_an_invalid_looking_user_name_for_the_mutability_check()
+    {
+        var body = Json("""
+            {"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"userName","value":"not-an-email"}]}
+            """);
+        Assert.True(ScimRules.TryParsePatch(body, out var plan, out _));
+        Assert.True(plan.UserNameSet);
+        Assert.Equal("not-an-email", plan.UserName);
+        Assert.True(ScimRules.UserNameDiffers("alice@scim.example.com", plan.UserName));
+    }
+
+    [Fact]
+    public void Partition_keys_use_the_token_or_the_client_ip()
+    {
+        var token = new ScimRepository.ScimTokenRecord(7, 3);
+        Assert.Equal("scim:token:7", ScimRules.PartitionKey(token, "10.0.0.1"));
+        Assert.Equal("scim:ip:10.0.0.1", ScimRules.PartitionKey(null, "10.0.0.1"));
+        Assert.Equal("scim:ip:unknown", ScimRules.PartitionKey(null, null));
+    }
+
+    [Fact]
+    public void Unique_violations_are_classified_by_constraint()
+    {
+        Assert.True(ScimRules.IsEmailConflict("23505", "users_email_key"));
+        Assert.False(ScimRules.IsEmailConflict("23505", "scim_users_organization_external"));
+        Assert.False(ScimRules.IsEmailConflict("23503", "users_email_key"));
+        Assert.True(ScimRules.IsExternalIdConflict("23505", "scim_users_organization_external"));
+        Assert.False(ScimRules.IsExternalIdConflict("23505", "users_email_key"));
     }
 
     [Fact]
@@ -139,7 +180,7 @@ public class ScimTests
     [Fact]
     public void Mapping_an_inactive_scim_user_uses_the_scim_timestamps()
     {
-        var resource = ScimMapper.ToResource(Row(memberRole: null, scimActive: false, externalId: "ext-9", scimTimestamps: true), "https://app.example.com/scim/v2");
+        var resource = ScimMapper.ToResource(Row(memberRole: null, externalId: "ext-9", scimTimestamps: true), "https://app.example.com/scim/v2");
         Assert.False(resource.Active);
         Assert.Equal("ext-9", resource.ExternalId);
         Assert.Equal(new DateTime(2025, 2, 1, 0, 0, 0, DateTimeKind.Utc), resource.Meta.Created);

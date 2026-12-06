@@ -89,9 +89,18 @@ public static class HostingExtensions
             o.AddPolicy(AuthEndpoints.AccountRateLimit, ctx => RateLimitPartition.GetFixedWindowLimiter(
                 ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = auth.LoginAttemptsPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
-            o.AddPolicy(ScimEndpoints.RateLimit, ctx => RateLimitPartition.GetFixedWindowLimiter(
-                ScimRules.TokenHashOf(ctx.Request) ?? "anonymous",
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = scim.RequestsPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+            o.AddPolicy(ScimEndpoints.RateLimit, ctx =>
+            {
+                var token = ScimContext.TryGetRequest(ctx)?.Token;
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    ScimRules.PartitionKey(token, ctx.Connection.RemoteIpAddress?.ToString()),
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = token is null ? scim.UnauthenticatedRequestsPerMinute : scim.RequestsPerMinute,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0,
+                    });
+            });
             o.OnRejected = async (context, ct) =>
             {
                 var ctx = context.HttpContext;
@@ -168,6 +177,7 @@ public static class HostingExtensions
         services.AddSingleton<SsoSignInService>();
         services.AddSingleton(sp => sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<ScimOptions>>().Value);
         services.AddSingleton<ScimRepository>();
+        services.AddSingleton<ScimTokenCache>();
         services.AddSingleton<ScimService>();
         services.AddSingleton<AlertRepository>();
         services.AddSingleton<RootCauseRepository>();
@@ -202,6 +212,7 @@ public static class HostingExtensions
         if (app.Services.GetRequiredService<ForwardedHeadersSettings>().Networks.Length > 0) app.UseForwardedHeaders();
         app.UseExceptionHandler();
         if (app.Services.GetRequiredService<QueryApiOptions>().Origins.Length > 0) app.UseCors();
+        app.UseMiddleware<ScimAuthenticationMiddleware>();
         app.UseRateLimiter();
         app.UseMiddleware<ProjectAccessMiddleware>();
         app.UseMiddleware<QueryQuotaMiddleware>();

@@ -26,14 +26,11 @@ public static class ScimEndpoints
     static async ValueTask<object?> RequireToken(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         var ctx = context.HttpContext;
-        var service = ctx.RequestServices.GetRequiredService<ScimService>();
-        var result = await service.AuthenticateAsync(ctx.Request, ctx.RequestAborted);
-        if (result.Token is not { } token)
+        if (ScimContext.GetRequest(ctx).Token is null)
         {
             ctx.Response.Headers.WWWAuthenticate = "Bearer";
             return Error(StatusCodes.Status401Unauthorized, ScimErrors.Unauthorized);
         }
-        ScimContext.Set(ctx, token);
         return await next(context);
     }
 
@@ -48,14 +45,14 @@ public static class ScimEndpoints
         }
         if (!TryReadInt(ctx.Request.Query["startIndex"], out var startIndex) || !TryReadInt(ctx.Request.Query["count"], out var count))
             return Error(StatusCodes.Status400BadRequest, ScimErrors.InvalidValue, ScimRules.InvalidValue);
-        var token = ScimContext.Get(ctx);
+        var token = ScimContext.GetToken(ctx);
         var response = await service.ListAsync(token.OrganizationId, filter, startIndex, count, ct);
         return Json(response, ScimJsonContext.Default.ScimUsersResponse);
     }
 
     static async Task<IResult> Get(long id, HttpContext ctx, ScimService service, CancellationToken ct)
     {
-        var token = ScimContext.Get(ctx);
+        var token = ScimContext.GetToken(ctx);
         var result = await service.GetAsync(token.OrganizationId, id, ct);
         return result.Problem is { } problem ? Error(problem) : Json(result.User!, ScimJsonContext.Default.ScimUserResource);
     }
@@ -66,8 +63,8 @@ public static class ScimEndpoints
         if (error is not null) return error;
         using (document)
         {
-            var token = ScimContext.Get(ctx);
-            var result = await service.CreateAsync(token.OrganizationId, token.Id, document!.RootElement, ct);
+            var token = ScimContext.GetToken(ctx);
+            var result = await service.CreateAsync(token.OrganizationId, document!.RootElement, ct);
             return result.Problem is { } problem ? Error(problem) : Json(result.User!, ScimJsonContext.Default.ScimUserResource, StatusCodes.Status201Created);
         }
     }
@@ -78,8 +75,8 @@ public static class ScimEndpoints
         if (error is not null) return error;
         using (document)
         {
-            var token = ScimContext.Get(ctx);
-            var result = await service.ReplaceAsync(token.OrganizationId, token.Id, id, document!.RootElement, ct);
+            var token = ScimContext.GetToken(ctx);
+            var result = await service.ReplaceAsync(token.OrganizationId, id, document!.RootElement, ct);
             return result.Problem is { } problem ? Error(problem) : Json(result.User!, ScimJsonContext.Default.ScimUserResource);
         }
     }
@@ -90,16 +87,16 @@ public static class ScimEndpoints
         if (error is not null) return error;
         using (document)
         {
-            var token = ScimContext.Get(ctx);
-            var result = await service.PatchAsync(token.OrganizationId, token.Id, id, document!.RootElement, ct);
+            var token = ScimContext.GetToken(ctx);
+            var result = await service.PatchAsync(token.OrganizationId, id, document!.RootElement, ct);
             return result.Problem is { } problem ? Error(problem) : Json(result.User!, ScimJsonContext.Default.ScimUserResource);
         }
     }
 
     static async Task<IResult> Delete(long id, HttpContext ctx, ScimService service, CancellationToken ct)
     {
-        var token = ScimContext.Get(ctx);
-        return await service.DeleteAsync(token.OrganizationId, token.Id, id, ct) is { } problem ? Error(problem) : Results.NoContent();
+        var token = ScimContext.GetToken(ctx);
+        return await service.DeleteAsync(token.OrganizationId, id, ct) is { } problem ? Error(problem) : Results.NoContent();
     }
 
     static IResult ServiceProviderConfig(ScimOptions options) =>
@@ -156,8 +153,13 @@ public static class ScimContext
 {
     const string ItemKey = nameof(ScimContext);
 
-    public static ScimRepository.ScimTokenRecord Get(HttpContext ctx) =>
-        ctx.Items[ItemKey] as ScimRepository.ScimTokenRecord ?? throw new InvalidOperationException("SCIM token context is missing");
+    public static ScimRequestContext GetRequest(HttpContext ctx) =>
+        ctx.Items[ItemKey] as ScimRequestContext ?? throw new InvalidOperationException("SCIM request context is missing");
 
-    public static void Set(HttpContext ctx, ScimRepository.ScimTokenRecord token) => ctx.Items[ItemKey] = token;
+    public static ScimRequestContext? TryGetRequest(HttpContext ctx) => ctx.Items[ItemKey] as ScimRequestContext;
+
+    public static ScimRepository.ScimTokenRecord GetToken(HttpContext ctx) =>
+        GetRequest(ctx).Token ?? throw new InvalidOperationException("SCIM token context is missing");
+
+    public static void SetRequest(HttpContext ctx, ScimRequestContext request) => ctx.Items[ItemKey] = request;
 }

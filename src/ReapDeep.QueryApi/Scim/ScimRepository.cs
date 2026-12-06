@@ -9,6 +9,7 @@ public enum ScimCreateOutcome
     Created,
     Duplicate,
     DomainNotAllowed,
+    EmailConflict,
 }
 
 public enum ScimMutationOutcome
@@ -16,24 +17,26 @@ public enum ScimMutationOutcome
     Done,
     NotFound,
     Protected,
+    Duplicate,
 }
+
+public readonly record struct ScimMutationResult(ScimMutationOutcome Outcome, ScimRepository.ScimUserRow? Row);
 
 public sealed class ScimRepository(NpgsqlDataSource db)
 {
     public sealed record ScimTokenRecord(long Id, long OrganizationId);
     public sealed record ScimUserRow(long UserId, string Email, string Name, DateTime UserCreatedAt, string? MemberRole, DateTime? MemberCreatedAt,
-        string? ExternalId, bool? ScimActive, string? ScimRole, DateTime? ScimCreatedAt, DateTime? ScimUpdatedAt);
+        string? ExternalId, string? ScimRole, DateTime? ScimCreatedAt, DateTime? ScimUpdatedAt);
     public sealed record ScimUserStateRecord(long UserId, string Email, string Name, string? PasswordHash, bool SsoOnly, string? MemberRole,
-        string? ScimRole, bool? ScimActive, string? ExternalId, DateTime UserCreatedAt, DateTime? MemberCreatedAt, DateTime? ScimCreatedAt,
-        DateTime? ScimUpdatedAt);
+        bool? MemberAllProjects, string? ScimRole, bool? ScimAllProjects, long[]? ScimProjectIds, long[]? MemberProjectIds, string? ExternalId,
+        DateTime UserCreatedAt, DateTime? MemberCreatedAt, DateTime? ScimCreatedAt, DateTime? ScimUpdatedAt);
 
-    const string VisibleCondition = "(m.user_id IS NOT NULL OR (s.user_id IS NOT NULL AND s.active = false))";
+    const string VisibleCondition = "(m.user_id IS NOT NULL OR s.user_id IS NOT NULL)";
 
     const string VisibleSelect = """
         SELECT u.id AS user_id, u.email, u.name, u.created_at AS user_created_at,
                m.role AS member_role, m.created_at AS member_created_at,
-               s.external_id, s.active AS scim_active, s.role AS scim_role,
-               s.created_at AS scim_created_at, s.updated_at AS scim_updated_at
+               s.external_id, s.role AS scim_role, s.created_at AS scim_created_at, s.updated_at AS scim_updated_at
         FROM users u
         LEFT JOIN organization_members m ON m.user_id = u.id AND m.organization_id = @OrganizationId
         LEFT JOIN scim_users s ON s.user_id = u.id AND s.organization_id = @OrganizationId
@@ -52,6 +55,34 @@ public sealed class ScimRepository(NpgsqlDataSource db)
     const string CountExternalId = "SELECT count(*) " + VisibleFrom + " WHERE " + VisibleCondition + " AND s.external_id = @Value";
     const string PageExternalId = VisibleSelect + " WHERE " + VisibleCondition + " AND s.external_id = @Value ORDER BY u.id LIMIT @Limit OFFSET @Offset";
     const string GetUser = VisibleSelect + " WHERE " + VisibleCondition + " AND u.id = @UserId";
+
+    const string ExistingByEmail = """
+        SELECT u.id AS user_id, u.email, u.name, u.password_hash, u.sso_only, u.created_at AS user_created_at,
+               m.role AS member_role, m.all_projects AS member_all_projects, m.created_at AS member_created_at,
+               s.role AS scim_role, s.all_projects AS scim_all_projects, s.project_ids AS scim_project_ids,
+               s.external_id, s.created_at AS scim_created_at, s.updated_at AS scim_updated_at,
+               COALESCE((SELECT array_agg(mp.project_id) FROM member_projects mp
+                         WHERE mp.organization_id = @OrganizationId AND mp.user_id = u.id), '{}') AS member_project_ids
+        FROM users u
+        LEFT JOIN organization_members m ON m.user_id = u.id AND m.organization_id = @OrganizationId
+        LEFT JOIN scim_users s ON s.user_id = u.id AND s.organization_id = @OrganizationId
+        WHERE u.email = @Email
+        FOR UPDATE OF u
+        """;
+
+    const string StateSelect = """
+        SELECT u.id AS user_id, u.email, u.name, u.password_hash, u.sso_only, u.created_at AS user_created_at,
+               m.role AS member_role, m.all_projects AS member_all_projects, m.created_at AS member_created_at,
+               s.role AS scim_role, s.all_projects AS scim_all_projects, s.project_ids AS scim_project_ids,
+               s.external_id, s.created_at AS scim_created_at, s.updated_at AS scim_updated_at,
+               COALESCE((SELECT array_agg(mp.project_id) FROM member_projects mp
+                         WHERE mp.organization_id = @OrganizationId AND mp.user_id = u.id), '{}') AS member_project_ids
+        FROM users u
+        LEFT JOIN organization_members m ON m.user_id = u.id AND m.organization_id = @OrganizationId
+        LEFT JOIN scim_users s ON s.user_id = u.id AND s.organization_id = @OrganizationId
+        WHERE u.id = @UserId AND (m.user_id IS NOT NULL OR s.user_id IS NOT NULL)
+        FOR UPDATE OF u
+        """;
 
     public async Task<ScimTokenRecord?> FindTokenAsync(string tokenHash, CancellationToken ct)
     {
@@ -141,6 +172,15 @@ public sealed class ScimRepository(NpgsqlDataSource db)
     public async Task<(ScimCreateOutcome Outcome, long UserId)> CreateUserAsync(long organizationId, string email, string name, string? externalId, bool active,
         CancellationToken ct)
     {
+        var (outcome, userId) = await CreateAttemptAsync(organizationId, email, name, externalId, active, ct);
+        if (outcome == ScimCreateOutcome.EmailConflict)
+            (outcome, userId) = await CreateAttemptAsync(organizationId, email, name, externalId, active, ct);
+        return (outcome == ScimCreateOutcome.EmailConflict ? ScimCreateOutcome.Duplicate : outcome, userId);
+    }
+
+    async Task<(ScimCreateOutcome Outcome, long UserId)> CreateAttemptAsync(long organizationId, string email, string name, string? externalId, bool active,
+        CancellationToken ct)
+    {
         await using var conn = await db.OpenConnectionAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
         await LockOrganizationAsync(conn, tx, organizationId, ct);
@@ -161,36 +201,27 @@ public sealed class ScimRepository(NpgsqlDataSource db)
                 """, new { OrganizationId = organizationId }, tx) ?? Roles.Viewer;
             if (role is not (Roles.Editor or Roles.Viewer)) role = Roles.Viewer;
 
-            var existing = await conn.QuerySingleOrDefaultAsync<ScimUserStateRecord>("""
-                SELECT u.id AS user_id, u.email, u.name, u.password_hash, u.sso_only, u.created_at AS user_created_at,
-                       m.role AS member_role, m.created_at AS member_created_at,
-                       s.role AS scim_role, s.active AS scim_active, s.external_id,
-                       s.created_at AS scim_created_at, s.updated_at AS scim_updated_at
-                FROM users u
-                LEFT JOIN organization_members m ON m.user_id = u.id AND m.organization_id = @OrganizationId
-                LEFT JOIN scim_users s ON s.user_id = u.id AND s.organization_id = @OrganizationId
-                WHERE u.email = @Email FOR UPDATE OF u
-                """, new { OrganizationId = organizationId, Email = email }, tx);
+            var existing = await conn.QuerySingleOrDefaultAsync<ScimUserStateRecord>(ExistingByEmail,
+                new { OrganizationId = organizationId, Email = email }, tx);
             long userId;
             if (existing is not null)
             {
                 if (existing.MemberRole is not null || existing.ScimRole is not null) return (ScimCreateOutcome.Duplicate, existing.UserId);
                 userId = existing.UserId;
-                await conn.ExecuteAsync("""
-                    INSERT INTO scim_users (organization_id, user_id, external_id, active, role)
-                    VALUES (@OrganizationId, @UserId, @ExternalId, @Active, @Role)
-                    """, new { OrganizationId = organizationId, UserId = userId, ExternalId = externalId, Active = active, Role = role }, tx);
             }
             else
             {
                 userId = await conn.ExecuteScalarAsync<long>("""
                     INSERT INTO users (email, name, password_hash, sso_only) VALUES (@Email, @Name, NULL, true) RETURNING id
                     """, new { Email = email, Name = name }, tx);
-                await conn.ExecuteAsync("""
-                    INSERT INTO scim_users (organization_id, user_id, external_id, active, role)
-                    VALUES (@OrganizationId, @UserId, @ExternalId, @Active, @Role)
-                    """, new { OrganizationId = organizationId, UserId = userId, ExternalId = externalId, Active = active, Role = role }, tx);
             }
+            await conn.ExecuteAsync("""
+                INSERT INTO scim_users (organization_id, user_id, external_id, role, all_projects, project_ids)
+                VALUES (@OrganizationId, @UserId, @ExternalId, @Role, true, '{}')
+                ON CONFLICT (organization_id, user_id) DO UPDATE SET
+                    external_id = EXCLUDED.external_id,
+                    updated_at = now()
+                """, new { OrganizationId = organizationId, UserId = userId, ExternalId = externalId, Role = role }, tx);
             if (active)
             {
                 await conn.ExecuteAsync("""
@@ -204,49 +235,60 @@ public sealed class ScimRepository(NpgsqlDataSource db)
         }
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
         {
-            return (ScimCreateOutcome.Duplicate, 0);
+            return (ScimRules.IsEmailConflict(ex.SqlState, ex.ConstraintName) ? ScimCreateOutcome.EmailConflict : ScimCreateOutcome.Duplicate, 0);
         }
     }
 
-    public async Task<ScimMutationOutcome> SetActiveAsync(long organizationId, long userId, bool active, CancellationToken ct)
+    public async Task<ScimMutationResult> SetActiveAsync(long organizationId, long userId, bool active, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
         await LockOrganizationAsync(conn, tx, organizationId, ct);
         var state = await LoadStateAsync(conn, tx, organizationId, userId, ct);
-        if (state is null) return ScimMutationOutcome.NotFound;
-        if (ScimRules.IsProtected(state.MemberRole)) return ScimMutationOutcome.Protected;
+        if (state is null) return new(ScimMutationOutcome.NotFound, null);
+        if (ScimRules.IsProtected(state.MemberRole)) return new(ScimMutationOutcome.Protected, null);
         if (active) await ReactivateAsync(conn, tx, organizationId, userId, state, ct);
         else await DeactivateAsync(conn, tx, organizationId, userId, state, ct);
+        var row = await ReadRowAsync(conn, tx, organizationId, userId, ct);
         await tx.CommitAsync(ct);
-        return ScimMutationOutcome.Done;
+        return new(row is null ? ScimMutationOutcome.NotFound : ScimMutationOutcome.Done, row);
     }
 
-    public async Task<ScimMutationOutcome> UpdateProfileAsync(long organizationId, long userId, bool displayNameSet, string? displayName, bool externalIdSet,
+    public async Task<ScimMutationResult> UpdateProfileAsync(long organizationId, long userId, bool displayNameSet, string? displayName, bool externalIdSet,
         string? externalId, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
         await LockOrganizationAsync(conn, tx, organizationId, ct);
         var state = await LoadStateAsync(conn, tx, organizationId, userId, ct);
-        if (state is null) return ScimMutationOutcome.NotFound;
-        if (ScimRules.IsProtected(state.MemberRole)) return ScimMutationOutcome.Protected;
-        if (displayNameSet)
+        if (state is null) return new(ScimMutationOutcome.NotFound, null);
+        if (ScimRules.IsProtected(state.MemberRole)) return new(ScimMutationOutcome.Protected, null);
+        try
         {
-            await conn.ExecuteAsync("UPDATE users SET name = @Name WHERE id = @UserId", new { Name = displayName, UserId = userId }, tx);
+            if (displayNameSet)
+            {
+                await conn.ExecuteAsync("UPDATE users SET name = @Name WHERE id = @UserId", new { Name = displayName, UserId = userId }, tx);
+            }
+            var role = state.ScimRole ?? (state.MemberRole is Roles.Admin or Roles.Owner ? Roles.Viewer : state.MemberRole ?? Roles.Viewer);
+            if (role is not (Roles.Editor or Roles.Viewer)) role = Roles.Viewer;
+            var allProjects = state.ScimAllProjects ?? state.MemberAllProjects ?? true;
+            var projectIds = state.ScimProjectIds ?? state.MemberProjectIds ?? [];
+            await conn.ExecuteAsync("""
+                INSERT INTO scim_users (organization_id, user_id, external_id, role, all_projects, project_ids)
+                VALUES (@OrganizationId, @UserId, @ExternalId, @Role, @AllProjects, @ProjectIds)
+                ON CONFLICT (organization_id, user_id) DO UPDATE SET
+                    external_id = CASE WHEN @ExternalIdSet THEN EXCLUDED.external_id ELSE scim_users.external_id END,
+                    updated_at = now()
+                """, new { OrganizationId = organizationId, UserId = userId, ExternalId = externalId, ExternalIdSet = externalIdSet, Role = role,
+                AllProjects = allProjects, ProjectIds = projectIds }, tx);
+            var row = await ReadRowAsync(conn, tx, organizationId, userId, ct);
+            await tx.CommitAsync(ct);
+            return new(ScimMutationOutcome.Done, row);
         }
-        var role = state.ScimRole ?? (state.MemberRole is Roles.Admin or Roles.Owner ? Roles.Viewer : state.MemberRole ?? Roles.Viewer);
-        if (role is not (Roles.Editor or Roles.Viewer)) role = Roles.Viewer;
-        await conn.ExecuteAsync("""
-            INSERT INTO scim_users (organization_id, user_id, external_id, active, role)
-            VALUES (@OrganizationId, @UserId, @ExternalId, @Active, @Role)
-            ON CONFLICT (organization_id, user_id) DO UPDATE SET
-                external_id = CASE WHEN @ExternalIdSet THEN EXCLUDED.external_id ELSE scim_users.external_id END,
-                updated_at = now()
-            """, new { OrganizationId = organizationId, UserId = userId, ExternalId = externalId, ExternalIdSet = externalIdSet,
-            Active = state.ScimActive ?? true, Role = role }, tx);
-        await tx.CommitAsync(ct);
-        return ScimMutationOutcome.Done;
+        catch (PostgresException ex) when (ScimRules.IsExternalIdConflict(ex.SqlState, ex.ConstraintName))
+        {
+            return new(ScimMutationOutcome.Duplicate, null);
+        }
     }
 
     public async Task<ScimMutationOutcome> DeleteAsync(long organizationId, long userId, CancellationToken ct)
@@ -260,7 +302,7 @@ public sealed class ScimRepository(NpgsqlDataSource db)
         if (state.MemberRole is not null) await RemoveMembershipAsync(conn, tx, organizationId, userId, ct);
         await conn.ExecuteAsync("DELETE FROM scim_users WHERE organization_id = @OrganizationId AND user_id = @UserId",
             new { OrganizationId = organizationId, UserId = userId }, tx);
-        if (state.SsoOnly)
+        if (state.SsoOnly && state.PasswordHash is null)
         {
             var remaining = await conn.ExecuteScalarAsync<long>("""
                 SELECT count(*) FROM organization_members WHERE user_id = @UserId
@@ -272,49 +314,79 @@ public sealed class ScimRepository(NpgsqlDataSource db)
         return ScimMutationOutcome.Done;
     }
 
-    static async Task<ScimUserStateRecord?> LoadStateAsync(NpgsqlConnection conn, NpgsqlTransaction tx, long organizationId, long userId, CancellationToken ct) =>
-        await conn.QuerySingleOrDefaultAsync<ScimUserStateRecord>("""
-            SELECT u.id AS user_id, u.email, u.name, u.password_hash, u.sso_only, u.created_at AS user_created_at,
-                   m.role AS member_role, m.created_at AS member_created_at,
-                   s.role AS scim_role, s.active AS scim_active, s.external_id,
-                   s.created_at AS scim_created_at, s.updated_at AS scim_updated_at
-            FROM users u
-            LEFT JOIN organization_members m ON m.user_id = u.id AND m.organization_id = @OrganizationId
-            LEFT JOIN scim_users s ON s.user_id = u.id AND s.organization_id = @OrganizationId
-            WHERE u.id = @UserId AND (m.user_id IS NOT NULL OR s.user_id IS NOT NULL)
-            FOR UPDATE OF u
-            """, new { OrganizationId = organizationId, UserId = userId }, tx);
+    static async Task<ScimUserStateRecord?> LoadStateAsync(NpgsqlConnection conn, NpgsqlTransaction tx, long organizationId, long userId,
+        CancellationToken ct) =>
+        await conn.QuerySingleOrDefaultAsync<ScimUserStateRecord>(StateSelect, new { OrganizationId = organizationId, UserId = userId }, tx);
+
+    static async Task<ScimUserRow?> ReadRowAsync(NpgsqlConnection conn, NpgsqlTransaction tx, long organizationId, long userId, CancellationToken ct) =>
+        await conn.QuerySingleOrDefaultAsync<ScimUserRow>(GetUser, new { OrganizationId = organizationId, UserId = userId }, tx);
 
     static async Task DeactivateAsync(NpgsqlConnection conn, NpgsqlTransaction tx, long organizationId, long userId, ScimUserStateRecord state,
         CancellationToken ct)
     {
-        if (state.MemberRole is not null) await RemoveMembershipAsync(conn, tx, organizationId, userId, ct);
-        var role = state.ScimRole ?? (state.MemberRole is Roles.Owner or Roles.Admin or null ? Roles.Viewer : state.MemberRole);
-        if (role is not (Roles.Editor or Roles.Viewer)) role = Roles.Viewer;
+        if (state.MemberRole is not null)
+        {
+            var role = state.MemberRole is Roles.Editor or Roles.Viewer ? state.MemberRole : Roles.Viewer;
+            await conn.ExecuteAsync("""
+                INSERT INTO scim_users (organization_id, user_id, external_id, role, all_projects, project_ids)
+                VALUES (@OrganizationId, @UserId, @ExternalId, @Role, @AllProjects, @ProjectIds)
+                ON CONFLICT (organization_id, user_id) DO UPDATE SET
+                    role = EXCLUDED.role,
+                    all_projects = EXCLUDED.all_projects,
+                    project_ids = EXCLUDED.project_ids,
+                    updated_at = now()
+                """, new { OrganizationId = organizationId, UserId = userId, ExternalId = state.ExternalId, Role = role,
+                AllProjects = state.MemberAllProjects ?? true, ProjectIds = state.MemberProjectIds ?? [] }, tx);
+            await RemoveMembershipAsync(conn, tx, organizationId, userId, ct);
+            return;
+        }
         await conn.ExecuteAsync("""
-            INSERT INTO scim_users (organization_id, user_id, external_id, active, role)
-            VALUES (@OrganizationId, @UserId, @ExternalId, false, @Role)
-            ON CONFLICT (organization_id, user_id) DO UPDATE SET
-                active = false,
-                updated_at = now()
-            """, new { OrganizationId = organizationId, UserId = userId, ExternalId = state.ExternalId, Role = role }, tx);
+            UPDATE scim_users SET updated_at = now() WHERE organization_id = @OrganizationId AND user_id = @UserId
+            """, new { OrganizationId = organizationId, UserId = userId }, tx);
     }
 
     static async Task ReactivateAsync(NpgsqlConnection conn, NpgsqlTransaction tx, long organizationId, long userId, ScimUserStateRecord state,
         CancellationToken ct)
     {
-        var role = state.ScimRole ?? (state.MemberRole is Roles.Editor or Roles.Viewer ? state.MemberRole : Roles.Viewer);
-        if (role is not (Roles.Editor or Roles.Viewer)) role = Roles.Viewer;
+        if (state.MemberRole is null)
+        {
+            var role = state.ScimRole ?? Roles.Viewer;
+            if (role is not (Roles.Editor or Roles.Viewer)) role = Roles.Viewer;
+            var allProjects = state.ScimAllProjects ?? true;
+            await conn.ExecuteAsync("""
+                INSERT INTO organization_members (organization_id, user_id, role, all_projects)
+                VALUES (@OrganizationId, @UserId, @Role, @AllProjects)
+                ON CONFLICT DO NOTHING
+                """, new { OrganizationId = organizationId, UserId = userId, Role = role, AllProjects = allProjects }, tx);
+            if (!allProjects)
+            {
+                var projectIds = state.ScimProjectIds ?? [];
+                foreach (var projectId in projectIds)
+                {
+                    await conn.ExecuteAsync("""
+                        INSERT INTO member_projects (organization_id, user_id, project_id)
+                        SELECT @OrganizationId, @UserId, p.id FROM projects p
+                        WHERE p.id = @ProjectId AND p.organization_id = @OrganizationId
+                        ON CONFLICT DO NOTHING
+                        """, new { OrganizationId = organizationId, UserId = userId, ProjectId = projectId }, tx);
+                }
+            }
+        }
+        if (state.ScimRole is null)
+        {
+            var role = state.MemberRole is Roles.Editor or Roles.Viewer ? state.MemberRole : Roles.Viewer;
+            var allProjects = state.MemberAllProjects ?? true;
+            var projectIds = allProjects ? [] : state.MemberProjectIds ?? [];
+            await conn.ExecuteAsync("""
+                INSERT INTO scim_users (organization_id, user_id, external_id, role, all_projects, project_ids)
+                VALUES (@OrganizationId, @UserId, @ExternalId, @Role, @AllProjects, @ProjectIds)
+                ON CONFLICT (organization_id, user_id) DO NOTHING
+                """, new { OrganizationId = organizationId, UserId = userId, ExternalId = state.ExternalId, Role = role,
+                AllProjects = allProjects, ProjectIds = projectIds }, tx);
+        }
         await conn.ExecuteAsync("""
-            INSERT INTO scim_users (organization_id, user_id, external_id, active, role)
-            VALUES (@OrganizationId, @UserId, @ExternalId, true, @Role)
-            ON CONFLICT (organization_id, user_id) DO UPDATE SET active = true, updated_at = now()
-            """, new { OrganizationId = organizationId, UserId = userId, ExternalId = state.ExternalId, Role = role }, tx);
-        await conn.ExecuteAsync("""
-            INSERT INTO organization_members (organization_id, user_id, role, all_projects)
-            VALUES (@OrganizationId, @UserId, @Role, true)
-            ON CONFLICT DO NOTHING
-            """, new { OrganizationId = organizationId, UserId = userId, Role = role }, tx);
+            UPDATE scim_users SET updated_at = now() WHERE organization_id = @OrganizationId AND user_id = @UserId
+            """, new { OrganizationId = organizationId, UserId = userId }, tx);
     }
 
     static async Task RemoveMembershipAsync(NpgsqlConnection conn, NpgsqlTransaction tx, long organizationId, long userId, CancellationToken ct)

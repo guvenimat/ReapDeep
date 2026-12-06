@@ -139,6 +139,8 @@ public class SettingsTests
         Assert.Contains(AppSettings.Failures(new SsoOptionsValidator(), ssoTimeout), f => f.Contains("HttpTimeoutSeconds"));
         var scimLimit = AppSettings.Bind<ScimOptions>(AppSettings.Of(QueryApi, ("Scim:RequestsPerMinute", "0")), ScimOptions.Section);
         Assert.Contains(AppSettings.Failures(new ScimOptionsValidator(), scimLimit), f => f.Contains("RequestsPerMinute"));
+        var scimAnonymous = AppSettings.Bind<ScimOptions>(AppSettings.Of(QueryApi, ("Scim:UnauthenticatedRequestsPerMinute", "0")), ScimOptions.Section);
+        Assert.Contains(AppSettings.Failures(new ScimOptionsValidator(), scimAnonymous), f => f.Contains("UnauthenticatedRequestsPerMinute"));
     }
 
     [Fact]

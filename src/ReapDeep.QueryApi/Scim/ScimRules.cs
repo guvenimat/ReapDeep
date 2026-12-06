@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Npgsql;
 using ReapDeep.Analytics;
 using ReapDeep.QueryApi.Auth;
 
@@ -58,6 +59,37 @@ public static partial class ScimRules
 
     public static bool IsProtected(string? role) => role is Roles.Owner or Roles.Admin;
 
+    public static bool UserNameDiffers(string current, string? requested) =>
+        requested is null || !string.Equals(current, requested, StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsEmailConflict(string sqlState, string? constraintName) =>
+        sqlState == PostgresErrorCodes.UniqueViolation && constraintName == "users_email_key";
+
+    public static bool IsExternalIdConflict(string sqlState, string? constraintName) =>
+        sqlState == PostgresErrorCodes.UniqueViolation && constraintName == "scim_users_organization_external";
+
+    public static string PartitionKey(ScimRepository.ScimTokenRecord? token, string? ipAddress) =>
+        token is { } valid ? $"scim:token:{valid.Id}" : $"scim:ip:{ipAddress ?? "unknown"}";
+
+    public static string OperationOf(string method, PathString path)
+    {
+        var value = (path.Value ?? "").TrimEnd('/');
+        if (value.Equals("/scim/v2/ServiceProviderConfig", StringComparison.OrdinalIgnoreCase)) return "discovery.serviceProviderConfig";
+        if (value.Equals("/scim/v2/ResourceTypes", StringComparison.OrdinalIgnoreCase)) return "discovery.resourceTypes";
+        if (value.Equals("/scim/v2/Schemas", StringComparison.OrdinalIgnoreCase)) return "discovery.schemas";
+        if (!value.StartsWith("/scim/v2/Users", StringComparison.OrdinalIgnoreCase)) return "unknown";
+        if (value.Equals("/scim/v2/Users", StringComparison.OrdinalIgnoreCase))
+            return method.Equals("POST", StringComparison.OrdinalIgnoreCase) ? "users.create" : "users.list";
+        return method.ToUpperInvariant() switch
+        {
+            "GET" => "users.get",
+            "PUT" => "users.replace",
+            "PATCH" => "users.patch",
+            "DELETE" => "users.delete",
+            _ => "users.unknown",
+        };
+    }
+
     public static string? BearerToken(HttpRequest request)
     {
         var value = request.Headers.Authorization.ToString();
@@ -65,8 +97,6 @@ public static partial class ScimRules
         var token = value["Bearer ".Length..].Trim();
         return token.Length > 0 && token.Length <= 128 ? token : null;
     }
-
-    public static string? TokenHashOf(HttpRequest request) => BearerToken(request) is { } token ? Hash(token) : null;
 
     public static bool TryParseFilter(string? value, out ScimFilter filter)
     {
@@ -88,7 +118,7 @@ public static partial class ScimRules
     public static (int Offset, int Limit) Page(int? startIndex, int? count, int maxPageSize)
     {
         var start = startIndex is null or < 1 ? 1 : startIndex.Value;
-        var size = count is null ? DefaultPageSize : Math.Clamp(count.Value, 0, maxPageSize);
+        var size = count is null ? Math.Min(DefaultPageSize, maxPageSize) : Math.Clamp(count.Value, 0, maxPageSize);
         return ((int)Math.Min(start - 1L, int.MaxValue), size);
     }
 
@@ -282,26 +312,15 @@ public static partial class ScimRules
                 plan.ExternalId = external;
                 return true;
             case "username":
-            {
-                var userName = value.ValueKind == JsonValueKind.String ? NormalizeEmail(value.GetString()) : null;
-                if (userName is null)
-                {
-                    problem = new(StatusCodes.Status400BadRequest, ScimErrors.InvalidValue, InvalidValue);
-                    return false;
-                }
-                plan.UserNameSet = true;
-                plan.UserName = userName;
-                return true;
-            }
             case "emails":
             {
-                if (value.ValueKind != JsonValueKind.String || NormalizeEmail(value.GetString()) is not { } userName)
+                if (value.ValueKind != JsonValueKind.String)
                 {
                     problem = new(StatusCodes.Status400BadRequest, ScimErrors.InvalidValue, InvalidValue);
                     return false;
                 }
                 plan.UserNameSet = true;
-                plan.UserName = userName;
+                plan.UserName = value.GetString();
                 return true;
             }
             default:
@@ -357,13 +376,13 @@ public static partial class ScimRules
                     plan.ExternalId = external;
                     break;
                 case "username":
-                    if (property.Value.ValueKind != JsonValueKind.String || NormalizeEmail(property.Value.GetString()) is not { } userName)
+                    if (property.Value.ValueKind != JsonValueKind.String)
                     {
                         problem = new(StatusCodes.Status400BadRequest, ScimErrors.InvalidValue, InvalidValue);
                         return false;
                     }
                     plan.UserNameSet = true;
-                    plan.UserName = userName;
+                    plan.UserName = property.Value.GetString();
                     break;
                 case "name":
                     if (property.Value.ValueKind == JsonValueKind.Object && !ApplyObject(plan, property.Value, out problem)) return false;
@@ -376,9 +395,9 @@ public static partial class ScimRules
                             if (email.ValueKind != JsonValueKind.Object) continue;
                             var type = ReadString(email, "type");
                             if (type is not null && !string.Equals(type, "work", StringComparison.OrdinalIgnoreCase)) continue;
-                            if (ReadString(email, "value") is not { } address || NormalizeEmail(address) is not { } normalized) continue;
+                            if (ReadString(email, "value") is not { } address) continue;
                             plan.UserNameSet = true;
-                            plan.UserName = normalized;
+                            plan.UserName = address;
                         }
                     }
                     break;
