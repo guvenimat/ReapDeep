@@ -109,7 +109,7 @@ export const api = {
 
   members: (signal?: AbortSignal) => request<{ members: Member[] }>('GET', '/api/v1/members', undefined, signal),
   addMember: (body: { email: string; name?: string; password?: string; role: Role }) => request<Member>('POST', '/api/v1/members', body),
-  changeRole: (userId: number, role: Role) => request<Member>('PATCH', `/api/v1/members/${userId}`, { role }),
+  updateMember: (userId: number, body: { role?: Role; all_projects?: boolean; project_ids?: number[] }) => request<Member>('PATCH', `/api/v1/members/${userId}`, body),
   removeMember: (userId: number) => request<void>('DELETE', `/api/v1/members/${userId}`),
   resendInvite: (userId: number) => request<void>('POST', `/api/v1/members/${userId}/invite`),
   memberLink: (userId: number) => request<MemberLink>('POST', `/api/v1/members/${userId}/link`),

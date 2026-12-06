@@ -4,6 +4,7 @@ import type { Insight, InsightKind } from '../../api/types'
 import { Icon } from '../../components/icons'
 import { downloadCsv, type CsvTable } from '../../lib/csv'
 import { useQuery } from '../../lib/hooks'
+import { useCanEdit } from '../../lib/access'
 
 export const KIND_LABEL: Record<InsightKind, string> = {
   trends: 'Trend', funnels: 'Funnel', retention: 'Retention', paths: 'Paths', lifecycle: 'Lifecycle', rfm: 'RFM',
@@ -28,6 +29,7 @@ export function insightHref(insight: Insight, params: URLSearchParams) {
 export function SaveInsight({ kind, query, params, onInsight, csv }: {
   kind: InsightKind; query: object; params: URLSearchParams; onInsight: (id?: string) => void; csv?: CsvTable
 }) {
+  const canEdit = useCanEdit()
   const insightId = Number(params.get('insight')) || undefined
   const [version, setVersion] = useState(0)
   const list = useQuery((signal) => api.insights(signal), [version])
@@ -94,28 +96,28 @@ export function SaveInsight({ kind, query, params, onInsight, csv }: {
             <span className="eyebrow">Saved {KIND_NOUN[kind]}</span>
             <span className="strong" data-testid="insight-name">{saved.name}</span>
           </div>
-          <button className="icon-button" onClick={rename} disabled={busy} aria-label="Rename" title="Rename"><Icon name="edit" /></button>
+          {canEdit && <button className="icon-button" onClick={rename} disabled={busy} aria-label="Rename" title="Rename"><Icon name="edit" /></button>}
           {message && <span className={`form-message ${message.error ? 'error' : 'good'}`} role="status">{message.text}</span>}
           <span className="spacer" />
-          {(dashboards.data?.dashboards.length ?? 0) > 0 && (
+          {canEdit && (dashboards.data?.dashboards.length ?? 0) > 0 && (
             <select value="" onChange={(e) => e.target.value && addToDashboard(Number(e.target.value))} aria-label="Add to dashboard" disabled={busy}>
               <option value="">Add to dashboard…</option>
               {dashboards.data?.dashboards.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
           )}
-          <button onClick={() => saveNew()} disabled={busy}>Save as new</button>
-          <button className="primary" onClick={update} disabled={busy} data-testid="save-changes">Save changes</button>
+          {canEdit && <button onClick={() => saveNew()} disabled={busy}>Save as new</button>}
+          {canEdit && <button className="primary" onClick={update} disabled={busy} data-testid="save-changes">Save changes</button>}
           {exportButton}
-          <button className="icon-button" onClick={() => onInsight(undefined)} aria-label="Start a new insight" title="New"><Icon name="plus" /></button>
+          {canEdit && <button className="icon-button" onClick={() => onInsight(undefined)} aria-label="Start a new insight" title="New"><Icon name="plus" /></button>}
         </>
       ) : (
-        <form className="save-form" onSubmit={saveNew}>
+        canEdit ? <form className="save-form" onSubmit={saveNew}>
           <input placeholder={`Name this ${KIND_NOUN[kind]} to save it`} value={name} onChange={(e) => setName(e.target.value)}
             aria-label="Insight name" maxLength={200} />
           {message && <span className={`form-message ${message.error ? 'error' : 'good'}`} role="status">{message.text}</span>}
           <button type="submit" className="primary" disabled={busy || !name.trim()} data-testid="save-insight-button">Save</button>
           {exportButton}
-        </form>
+        </form> : <span className="spacer">{exportButton}</span>
       )}
     </div>
   )

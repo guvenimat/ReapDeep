@@ -4,10 +4,12 @@ import type { ActionDef } from '../../api/types'
 import { ActionsContext, SuggestInput } from '../../components/editors'
 import { Icon } from '../../components/icons'
 import { Card, FormMessage } from '../../components/ui'
+import { useCanEdit } from '../../lib/access'
 
 const MAX_EVENTS = 20
 
 export function Actions() {
+  const canEdit = useCanEdit()
   const { actions, reload } = useContext(ActionsContext)
   const [editing, setEditing] = useState<ActionDef | null>(null)
   const [name, setName] = useState('')
@@ -63,16 +65,16 @@ export function Actions() {
               <span className="action-events">{a.events.map((e) => <span key={e} className="chip">{e}</span>)}</span>
               {a.description && <span className="muted">{a.description}</span>}
               <span className="spacer" />
-              <button type="button" className="icon-button" aria-label={`Edit ${a.name}`} title="Edit" onClick={() => edit(a)}><Icon name="edit" /></button>
-              <button type="button" className="icon-button" aria-label={`Delete ${a.name}`} title="Delete" disabled={busy}
+              {canEdit && <button type="button" className="icon-button" aria-label={`Edit ${a.name}`} title="Edit" onClick={() => edit(a)}><Icon name="edit" /></button>}
+              {canEdit && <button type="button" className="icon-button" aria-label={`Delete ${a.name}`} title="Delete" disabled={busy}
                 onClick={() => window.confirm(`Delete the action "${a.name}"? Saved insights that use it will stop working; cohorts that use it block the delete.`) && run(() => api.deleteAction(a.id))}>
                 <Icon name="trash" />
-              </button>
+              </button>}
             </li>
           ))}
         </ul>
       )}
-      <form className="action-form" onSubmit={save}>
+      {canEdit && <form className="action-form" onSubmit={save}>
         <div className="row">
           <input required maxLength={100} placeholder="Action name, e.g. Checkout" value={name} onChange={(e) => setName(e.target.value)} aria-label="Action name" />
           <input maxLength={500} placeholder="Description (optional)" value={description} onChange={(e) => setDescription(e.target.value)} aria-label="Action description" />
@@ -89,7 +91,7 @@ export function Actions() {
           </button>
           {editing && <button type="button" onClick={reset}>Cancel</button>}
         </div>
-      </form>
+      </form>}
       <FormMessage error={error} />
     </Card>
   )

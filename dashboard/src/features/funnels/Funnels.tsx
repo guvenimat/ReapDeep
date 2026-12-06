@@ -8,6 +8,7 @@ import { AddButton, BreakdownEditor, completeBreakdown, completeFilters, EditorS
 import { Card, FormMessage, IconButton, Segmented, StatTile, Status } from '../../components/ui'
 import { breakdownLabel, duration, ms, num, pct, shortId } from '../../lib/format'
 import { useDebounced, useQuery } from '../../lib/hooks'
+import { useCanEdit } from '../../lib/access'
 import { SaveInsight } from '../insights/SaveInsight'
 import { funnelsCsv } from '../../lib/csv'
 import { ExplainCard } from '../ai/AiAnswer'
@@ -228,6 +229,7 @@ export function Funnels({ params, range, onChange, onInsight }: {
 function DroppedPersons({ body, step, from, to, onClose }: {
   body: ReturnType<typeof funnelBody>; step: number; from: string; to: string; onClose: () => void
 }) {
+  const canEdit = useCanEdit()
   const request = { steps: body.steps, window_seconds: body.window_seconds, filters: body.filters, date_from: body.date_from, date_to: body.date_to, step, kind: 'dropped' }
   const q = useQuery((signal) => api.funnelPersons({ ...request, limit: 100 }, signal), [JSON.stringify(request)])
   const [busy, setBusy] = useState(false)
@@ -280,16 +282,16 @@ function DroppedPersons({ body, step, from, to, onClose }: {
     <Card testId="funnel-dropped" title={`Dropped after ${from}`}
       meta={q.data ? `${num(q.data.total)} persons reached step ${step} but not ${to}` : undefined}
       actions={<>
-        <button type="button" className="small" onClick={saveCohort} disabled={busy || !q.data?.total} data-testid="save-dropped-cohort">
+        {canEdit && <button type="button" className="small" onClick={saveCohort} disabled={busy || !q.data?.total} data-testid="save-dropped-cohort">
           {busy ? 'Saving…' : 'Save as cohort'}
-        </button>
-        <button type="button" className="small" onClick={saveDynamic} disabled={busy || blocked} data-action="save-dynamic-cohort"
+        </button>}
+        {canEdit && <button type="button" className="small" onClick={saveDynamic} disabled={busy || blocked} data-action="save-dynamic-cohort"
           title={actionBlocked ? 'A dynamic cohort cannot follow a funnel with actions yet; save a static cohort instead'
             : filterBlocked ? 'A dynamic funnel cohort cannot keep filters; save a fixed list instead'
               : 'Keeps following this funnel as new events arrive'}>
           Save as dynamic cohort
-        </button>
-        {(body.breakdown || body.sampling < 1) && <span className="muted small">The cohort ignores the breakdown and sampling</span>}
+        </button>}
+        {canEdit && (body.breakdown || body.sampling < 1) && <span className="muted small">The cohort ignores the breakdown and sampling</span>}
         <IconButton icon="close" label="Close" onClick={onClose} />
       </>}>
       <FormMessage error={message?.error ? message.text : undefined} />

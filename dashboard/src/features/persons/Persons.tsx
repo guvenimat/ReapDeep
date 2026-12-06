@@ -3,7 +3,7 @@ import { api, errorMessage } from '../../api/client'
 import type { Person } from '../../api/types'
 import { Icon } from '../../components/icons'
 import { Badge, Card, IconButton, JsonView, Status } from '../../components/ui'
-import { dateTime, initials, num } from '../../lib/format'
+import { creatorLabel, dateTime, initials, num } from '../../lib/format'
 import { useDebounced, useQuery } from '../../lib/hooks'
 import { EventsTable } from '../events/Events'
 
@@ -76,7 +76,7 @@ function DeletionRequests({ version }: { version: number }) {
                 <tr key={r.id}>
                   <td><span className="muted small">{r.target_type}</span> <span className="mono">{r.target_id}</span></td>
                   <td className="nowrap tabular">{dateTime(r.requested_at)}</td>
-                  <td className="muted">{r.requested_by ?? '-'}</td>
+                  <td className="muted">{creatorLabel(r.requested_by)}</td>
                   <td className="nowrap">{r.processed_at ? <Badge tone="good">Deleted {dateTime(r.processed_at)}</Badge> : <Badge>Pending</Badge>}</td>
                 </tr>
               ))}

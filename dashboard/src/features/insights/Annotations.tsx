@@ -3,6 +3,8 @@ import { api, errorMessage } from '../../api/client'
 import type { Annotation, Interval } from '../../api/types'
 import { Icon } from '../../components/icons'
 import { useQuery } from '../../lib/hooks'
+import { useCanEdit } from '../../lib/access'
+import { creatorLabel } from '../../lib/format'
 
 export interface ChartAnnotation extends Annotation { index: number }
 
@@ -38,6 +40,7 @@ export function useAnnotations(buckets: string[], interval: Interval) {
 }
 
 export function AnnotationNotes({ notes, from, to, onChange }: { notes: ChartAnnotation[]; from: string; to: string; onChange: () => void }) {
+  const canEdit = useCanEdit()
   const [today] = useState(() => new Date().toISOString().slice(0, 10))
   const [day, setDay] = useState('')
   const [content, setContent] = useState('')
@@ -74,19 +77,19 @@ export function AnnotationNotes({ notes, from, to, onChange }: { notes: ChartAnn
             <li key={n.id} data-annotation-id={n.id}>
               <span className="annotation-day">{n.day}</span>
               <span className="annotation-text">{n.content}</span>
-              {n.created_by && <span className="muted">{n.created_by}</span>}
-              <button type="button" className="icon-button" aria-label={`Delete note of ${n.day}`} title="Delete note" disabled={busy}
-                onClick={() => run(() => api.deleteAnnotation(n.id))}><Icon name="trash" /></button>
+              <span className="muted">{creatorLabel(n.created_by)}</span>
+              {canEdit && <button type="button" className="icon-button" aria-label={`Delete note of ${n.day}`} title="Delete note" disabled={busy}
+                onClick={() => run(() => api.deleteAnnotation(n.id))}><Icon name="trash" /></button>}
             </li>
           ))}
         </ul>
       )}
-      <form className="annotation-form" onSubmit={add}>
+      {canEdit && <form className="annotation-form" onSubmit={add}>
         <input type="date" aria-label="Note date" value={chosen} min={from || undefined} onChange={(e) => setDay(e.target.value)} required />
         <input aria-label="Note" placeholder="Add a note to the chart, e.g. campaign launched" maxLength={300} value={content}
           onChange={(e) => setContent(e.target.value)} />
         <button type="submit" disabled={busy || !content.trim()}><Icon name="plus" />Add note</button>
-      </form>
+      </form>}
       {error && <p className="form-message error" role="alert">{error}</p>}
     </div>
   )
