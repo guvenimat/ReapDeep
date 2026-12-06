@@ -24,6 +24,12 @@ public sealed class StarRocksDeleter(MySqlDataSource db, DeletionOptions deletio
             await ExecuteAsync(DeletionSql.DeleteProject(table, projectId), ct);
     }
 
+    public async Task DeleteBeforeAsync(long projectId, DateTime floor, CancellationToken ct)
+    {
+        await ExecuteAsync(DataRetentionSql.DeleteEventsBefore(projectId, floor), ct);
+        await ExecuteAsync(DataRetentionSql.DeleteCohortHistoryBefore(projectId, floor), ct);
+    }
+
     public async Task PurgeTombstonesAsync(DateTime olderThanUtc, CancellationToken ct)
     {
         foreach (var table in DeletionSql.TombstoneTables)
