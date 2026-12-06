@@ -22,7 +22,9 @@ public static class SsoEndpoints
     }
 
     static async Task<IResult> Get(ProjectContext project, SsoService sso, CancellationToken ct) =>
-        ApiResults.Ok(await sso.GetAsync(project.ProjectId, ct), AppJsonContext.Default.SsoResponse);
+        !sso.Configured
+            ? ApiResults.Error(StatusCodes.Status503ServiceUnavailable, SsoErrors.NotConfigured)
+            : ApiResults.Ok(await sso.GetAsync(project.ProjectId, ct), AppJsonContext.Default.SsoResponse);
 
     static async Task<IResult> PutOidc(SsoOidcBody body, ProjectContext project, SsoService sso, CancellationToken ct) =>
         !sso.Configured

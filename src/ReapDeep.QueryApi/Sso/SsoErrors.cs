@@ -32,6 +32,8 @@ public static class SsoErrors
 
     public static readonly ApiError TooManyDomains = new("sso.too_many_domains", "At most 20 domains can be configured");
 
+    public static readonly ApiError DomainsRequired = new("sso.domains_required", "domains is required", "domains");
+
     public static readonly ApiError InvalidDomain = new("sso.invalid_domain", "Each domain must be a hostname with at least one dot");
 
     public static readonly ApiError InvalidEmail = new("sso.invalid_email", "A valid email is required");

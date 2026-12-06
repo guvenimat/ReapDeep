@@ -21,12 +21,10 @@ public static class AuthEndpoints
         ReapDeep.QueryApi.Sso.SsoEndpoints.MapSsoAuth(group);
     }
 
-    static async Task<IResult> ForgotPassword(ForgotPasswordRequest req, AccountMailer mailer, AuthTokenRepository tokens,
-        ReapDeep.QueryApi.Sso.SsoRepository sso, CancellationToken ct)
+    static IResult ForgotPassword(ForgotPasswordRequest req, AccountMailer mailer)
     {
         var email = SessionService.NormalizeEmail(req.Email ?? "");
         Ensure.That(email.Length is >= 3 and <= 254 && email.Contains('@'), AuthErrors.ValidEmailRequired);
-        if (await tokens.FindUserIdAsync(email, ct) is { } userId && await sso.IsPasswordSignInBlockedAsync(userId, ct)) return Results.Accepted();
         if (!mailer.CanSend) return ApiResults.Error(StatusCodes.Status503ServiceUnavailable, AuthErrors.PasswordResetEmailAvailableSmtpServer);
         mailer.QueueReset(email);
         return Results.Accepted();

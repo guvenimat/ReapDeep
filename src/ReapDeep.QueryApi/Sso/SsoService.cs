@@ -68,6 +68,7 @@ public sealed class SsoService(SsoRepository repository, OidcClient oidc, SsoOpt
 
     public async Task<(SsoResponse? State, string? Taken)> ReplaceDomainsAsync(long projectId, SsoDomainsBody body, CancellationToken ct)
     {
+        Ensure.That(body.Domains is not null, SsoErrors.DomainsRequired);
         var domains = SsoRules.NormalizeDomains(body.Domains);
         var taken = await repository.ReplaceDomainsAsync(projectId, domains, ct);
         return taken is null ? (await GetAsync(projectId, ct), null) : (null, taken);

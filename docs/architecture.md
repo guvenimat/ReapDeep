@@ -520,6 +520,13 @@ S3 destinations export one UTC day at a time from StarRocks, not Kafka. The job 
 - **Least privilege in StarRocks:** the Query API connects as a SELECT-only user; the deletion job has
   SELECT and DELETE. `root` is used only by init scripts and tests.
 
+- **CORS** on the Query API is off unless configured; the dashboard is served from the same origin.
+- **Public rate limit.** The Recommender limits `/recommend` and `/flags` per client IP (6,000 requests
+  per minute by default, `Recommender__RequestsPerMinutePerIp`, `0` disables it) and answers `429` with
+  `Retry-After: 60`. The local compose sets `0` so the load test can run; use 6,000 in production.
+  `X-Forwarded-For` is honored only from `ForwardedHeaders__TrustedNetworks`. Server-to-server callers
+  can skip the limit when their networks are listed in `Recommender__RateLimitExemptNetworks`.
+
 ### Single sign-on (OIDC)
 
 Each organization can have one OIDC configuration (`organization_sso`, protocol `oidc`; the `saml` value is
@@ -603,13 +610,6 @@ organization and invalidates their session cache after the commit. Password sign
 password change and reset are refused (the reset request still answers `202` and sends nothing), while
 invitations can still be created. Owners are exempt and keep password sign-in as a break-glass. Out of
 scope for now: RP-initiated logout, group-to-role mapping, DNS domain verification, SAML and SCIM.
-
-- **CORS** on the Query API is off unless configured; the dashboard is served from the same origin.
-- **Public rate limit.** The Recommender limits `/recommend` and `/flags` per client IP (6,000 requests
-  per minute by default, `Recommender__RequestsPerMinutePerIp`, `0` disables it) and answers `429` with
-  `Retry-After: 60`. The local compose sets `0` so the load test can run; use 6,000 in production.
-  `X-Forwarded-For` is honored only from `ForwardedHeaders__TrustedNetworks`. Server-to-server callers
-  can skip the limit when their networks are listed in `Recommender__RateLimitExemptNetworks`.
 
 ## 8. Deletion requests
 

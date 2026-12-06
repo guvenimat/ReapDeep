@@ -1,11 +1,12 @@
 using System.Threading.Channels;
 using ReapDeep.QueryApi.Alerts;
+using ReapDeep.QueryApi.Sso;
 
 namespace ReapDeep.QueryApi.Auth;
 
 public readonly record struct MemberLinkResult(string? Link, DateTime ExpiresAt);
 
-public sealed class AccountMailer(AuthTokenRepository tokens, EmailSender email, AuthOptions options, ILogger<AccountMailer> log) : BackgroundService
+public sealed class AccountMailer(AuthTokenRepository tokens, SsoRepository sso, EmailSender email, AuthOptions options, ILogger<AccountMailer> log) : BackgroundService
 {
     public const string SenderName = "ReapDeep";
     public const int MaxInvitesPerHour = 10;
@@ -59,6 +60,7 @@ public sealed class AccountMailer(AuthTokenRepository tokens, EmailSender email,
     async Task SendResetAsync(string address, CancellationToken ct)
     {
         if (await tokens.FindUserIdAsync(address, ct) is not { } userId) return;
+        if (await sso.IsPasswordSignInBlockedAsync(userId, ct)) return;
         var token = AuthTokens.NewToken();
         if (!await tokens.CreateAsync(userId, AuthTokens.Reset, AuthTokens.Hash(token), AuthTokens.ResetLifetime, AuthTokens.MaxResetsPerHour, ct))
         {

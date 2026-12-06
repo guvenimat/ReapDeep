@@ -74,8 +74,15 @@ public class SsoTests
     }
 
     [Fact]
-    public void A_multi_audience_token_with_the_right_azp_passes()
+    public void Email_verified_accepts_the_string_true_only()
     {
+        var now = DateTimeOffset.UtcNow;
+        Assert.Equal(IdTokenFailure.None, Validate(UnsignedToken(Payload(now, verified: "true")), Rsa.Value.Key).Failure);
+        Assert.Equal(IdTokenFailure.EmailNotVerified, Validate(UnsignedToken(Payload(now, verified: "false")), Rsa.Value.Key).Failure);
+    }
+
+    [Fact]
+    public void A_multi_audience_token_with_the_right_azp_passes()    {
         var now = DateTimeOffset.UtcNow;
         var payload = Payload(now, audience: new[] { ClientId, "other-client" }, authorizedParty: ClientId);
         Assert.Equal(IdTokenFailure.None, Validate(UnsignedToken(payload), Rsa.Value.Key).Failure);
