@@ -140,6 +140,18 @@ try {
     $after = (S GET "/ai/schedule").Json
     Check "the next run moves to the following Monday at 09:00 and the run has no error" (([DateTime]$after.next_run_at).ToUniversalTime() -gt [DateTime]::UtcNow -and -not $after.last_error -and $after.last_run_at)
     Check "turning the schedule off" ((S PUT "/ai/schedule" @{ frequency = "off" }).Json.frequency -eq "off")
+
+    Write-Host "`n7) Conversation follow-ups"
+    $week = S POST "/ai/query" @{ question = "show it weekly"; context = @{ kind = $t.Json.kind; query = $t.Json.query; history = @("daily `$pageview count") } }
+    Check "a weekly follow-up changes the previous trend interval" ($week.Status -eq 200 -and $week.Json.query.interval -eq "week")
+    $cmp = S POST "/ai/query" @{ question = "compare with last month"; context = @{ kind = $t.Json.kind; query = $t.Json.query; history = @("daily `$pageview count") } }
+    Check "a compare follow-up sets compare on the previous trend" ($cmp.Status -eq 200 -and $cmp.Json.query.compare -eq $true)
+    $fc = S POST "/ai/query" @{ question = "show it weekly"; context = @{ kind = $q.Json.kind; query = $q.Json.query; history = @("funnel from `$pageview to `$identify") } }
+    Check "a weekly follow-up on a funnel switches to a trend with the same events" ($fc.Status -eq 200 -and $fc.Json.kind -eq "trends" -and @($fc.Json.query.series).Count -eq 2)
+    $badContext = S POST "/ai/query" @{ question = "show it weekly"; context = @{ kind = "trends"; query = @{ series = @(@{ event = "`$pageview"; property = ("x" * 9000) }) }; history = @() } }
+    Check "an oversized context -> 400" ($badContext.Status -eq 400 -and $badContext.Json.error -match "too large")
+    $unknown = S POST "/ai/query" @{ question = "funnel from `$pageview to `$not_a_real_event" }
+    Check "an unknown event in the answer -> 422" ($unknown.Status -eq 422 -and $unknown.Json.error -match "does not have")
 }
 finally {
     if ($before) {

@@ -14,6 +14,7 @@ public sealed class SqlBuilder
 {
     public const int MaxFilters = 50;
     public const string PersonExpr = "COALESCE(pdi.person_id, e.distinct_id)";
+    public static readonly string[] FilterOps = ["eq", "neq", "contains", "not_contains", "in", "is_set", "is_not_set"];
 
     readonly List<(string Name, object Value)> _params = [];
     readonly List<string> _where = [];
@@ -122,6 +123,7 @@ public sealed class SqlBuilder
 
     public string Condition(Filter f)
     {
+        Ensure.That(FilterOps.Contains(f.Op), QueryErrors.InvalidFilterOp(f.Op));
         if (f.Scope == "group") Ensure.That(f.GroupType is not null, GroupErrors.TypeRequiredForGroupScope);
         var expr = f.Scope == "group" ? GroupProperty(f.GroupType!, f.Property) : ColumnMapper.Expression(this, f.Scope, f.Property);
         return f.Op switch

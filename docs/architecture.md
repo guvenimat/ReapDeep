@@ -801,7 +801,13 @@ person property filter while a cohort refresh was running), weekly lifecycle ove
 90-day look-back 0.8 s, daily purchase lifecycle with a 365-day look-back 0.46 s, and the first
 calculation of an `rfm_segment` cohort with 103K persons 0.7 s.
 
-## 10. Testing
+## 10. AI insights
+
+The Query API turns a natural-language question into a trend or funnel definition and never lets the model write SQL. The prompt contains event, property and column names from project metadata, today's date in the project time zone, and up to 150 recent events. The model returns JSON; ReapDeep checks event/action/property names, then deserializes the definition into `TrendRequest` or `FunnelRequest` and runs the same validation as the editor endpoints (date range, interval, metrics, series/step counts, filters, breakdowns and property syntax) without executing StarRocks SQL. A definition that fails validation is rejected with `422 ai.invalid_query` instead of being returned and failing later.
+
+Conversations are stateless. The client may send `context` with the previous kind, the previous definition and up to five earlier questions (each 1-500 characters); the previous definition is capped at 8 KB, validated before the model is called, and placed inside the model's `data` object rather than the instructions. The cache key already covers the model input, so it naturally includes the context. The dashboard keeps the transcript in memory only; switching project or pressing "New conversation" discards it. A follow-up returns a full definition, which the transcript runs through the normal trends/funnels API and renders with the existing chart components.
+
+## 11. Testing
 
 The system is verified end to end against the real stack rather than with mocks:
 
@@ -829,7 +835,7 @@ compiler and its validation, the experiment statistics against scipy reference v
 parsing and bucketing, password hashing and user agent parsing. CI builds everything and runs the SDK and
 unit tests on every push.
 
-## 11. Known limits and what production would need
+## 12. Known limits and what production would need
 
 - Multi-node StarRocks and Kafka replication, then a repeat of the benchmark.
 - Observability exists for the local stack (OTLP to Grafana, a provisioned dashboard, health checks and a

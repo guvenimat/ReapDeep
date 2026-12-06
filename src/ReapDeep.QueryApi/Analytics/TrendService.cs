@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using ReapDeep.Analytics;
-using ReapDeep.Analytics.Groups;
 using ReapDeep.Analytics.Sql;
 using ReapDeep.QueryApi.Actions;
 using ReapDeep.QueryApi.Auth;
@@ -22,6 +21,9 @@ public sealed class TrendService(StarRocksClient starRocks, CohortService cohort
     public async Task<ExplainResponse> ExplainAsync(ProjectContext project, TrendRequest req, CancellationToken ct) =>
         await starRocks.ExplainAsync((await BuildPlanAsync(project, req, ct)).Series.Where(s => !s.IsPrevious)
             .SelectMany(s => new[] { s.Plan.Buckets, s.Plan.Total }).OfType<SqlQuery>().ToList(), ct);
+
+    public async Task ValidateAsync(ProjectContext project, TrendRequest req, CancellationToken ct) =>
+        _ = await BuildPlanAsync(project, req, ct);
 
     public async Task<TrendResponse> RunAsync(ProjectContext project, TrendRequest req, CancellationToken ct)
     {
@@ -56,22 +58,9 @@ public sealed class TrendService(StarRocksClient starRocks, CohortService cohort
     internal async Task<List<Series>> PrepareSeriesAsync(ProjectContext project, TrendRequest req, CancellationToken ct)
     {
         var requested = await actions.ApplyAsync(project.ProjectId, req.Series ?? [], ct);
-        Ensure.That(requested.Count is > 0 and <= 10, AnalysisErrors.SeriesMustContainItems);
-        foreach (var s in requested)
-        {
-            Ensure.That(!string.IsNullOrEmpty(s.Event), AnalysisErrors.SeriesRequiresEvent);
-            Ensure.That(s.Metric is null || TrendSql.Metrics.Contains(s.Metric), AnalysisErrors.InvalidMetric(s.Metric, string.Join(" | ", TrendSql.Metrics)));
-            if (TrendSql.PropertyMetrics.Contains(s.Metric))
-                Ensure.That(!string.IsNullOrWhiteSpace(s.Property), AnalysisErrors.MetricNeedsNumericEventProperty(s.Metric));
-            if (s.Metric == "unique_groups")
-            {
-                Ensure.That(s.GroupType is not null, GroupErrors.TypeRequiredForGroupScope);
-                GroupRules.ValidateType(s.GroupType);
-                await groups.EnsureActiveAsync(project.ProjectId, s.GroupType!, ct);
-            }
-            else
-                Ensure.That(s.GroupType is null, GroupErrors.TypeOnlyForGroupScope);
-        }
+        QueryValidation.ValidateTrendSeries(requested);
+        foreach (var s in requested.Where(s => s.Metric == "unique_groups"))
+            await groups.EnsureActiveAsync(project.ProjectId, s.GroupType!, ct);
         return requested;
     }
 
@@ -81,10 +70,7 @@ public sealed class TrendService(StarRocksClient starRocks, CohortService cohort
     async Task<Plan> BuildPlanAsync(ProjectContext project, TrendRequest req, CancellationToken ct)
     {
         var requested = await PrepareSeriesAsync(project, req, ct);
-        var formula = string.IsNullOrWhiteSpace(req.Formula) ? null : TrendFormula.Parse(req.Formula, requested.Count);
-        var interval = Ensure.OneOf(req.Interval ?? "day", "interval", TimeRange.Intervals);
-        var range = TimeRange.Parse(req.DateFrom, req.DateTo, project.TimeZone, TimeSpan.FromDays(7));
-        TimeRange? previous = req.Compare ? TimeRange.Between(range.FromUtc - (range.ToUtc - range.FromUtc), range.FromUtc, project.TimeZone) : null;
+        var (formula, interval, range, previous) = QueryValidation.TrendPlan(req, requested.Count, project.TimeZone);
         var refs = await ResolveCohortsAsync(project, req, ct);
         await EnsureGroupTypesAsync(project, req.Filters, req.Breakdown, null, ct);
 
