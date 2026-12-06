@@ -21,7 +21,7 @@ public sealed class EventConsumer(IdentityOptions options, KafkaSettings kafka, 
             AutoOffsetReset = AutoOffsetReset.Earliest,
             EnableAutoCommit = true,
             EnableAutoOffsetStore = false,
-        }.Connect(kafka))
+        }.ConnectConsumer(kafka))
         .SetErrorHandler((_, e) => log.LogWarning("Kafka: {Reason}", e.Reason))
         .Build();
 

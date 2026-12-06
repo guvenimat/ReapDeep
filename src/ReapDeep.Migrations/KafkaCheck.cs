@@ -51,7 +51,7 @@ public static class KafkaCheck
             {
                 GroupId = kafka.ConsumerGroup("kafka-check"),
                 EnableAutoCommit = false,
-            }.Connect(kafka)).Build();
+            }.ConnectConsumer(kafka)).Build();
             consumer.Assign(new TopicPartitionOffset(topic, 0, delivery.Offset));
             var deadline = DateTime.UtcNow + Timeout;
             while (DateTime.UtcNow < deadline)

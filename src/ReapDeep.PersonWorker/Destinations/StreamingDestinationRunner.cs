@@ -48,7 +48,7 @@ public sealed class StreamingDestinationRunner : IDestinationRunner
                 AutoOffsetReset = AutoOffsetReset.Earliest,
                 EnableAutoCommit = false,
                 EnableAutoOffsetStore = false,
-            }.Connect(_kafka))
+            }.ConnectConsumer(_kafka))
             .SetErrorHandler((_, e) => _log.LogWarning("Destination {Destination}: Kafka: {Reason}", _destination.Id, e.Reason))
             .Build();
             _consumer.Subscribe(_kafka.Topic(KafkaSettings.EventsTopic));

@@ -171,6 +171,20 @@ public class KafkaTests
     }
 
     [Fact]
+    public void Consumer_buffers_are_optional_and_positive()
+    {
+        var configured = Of(("ConsumerQueuedMaxMessagesKbytes", "2048"), ("ConsumerFetchMaxBytes", "2097152"));
+        Assert.Equal(new KeyValuePair<string, string>[]
+        {
+            new("queued.max.messages.kbytes", "2048"),
+            new("fetch.max.bytes", "2097152"),
+        }, configured.ConsumerProperties());
+        Assert.Empty(Of().ConsumerProperties());
+        Assert.Contains("positive integer", Message(() => Of(("ConsumerQueuedMaxMessagesKbytes", "0"))));
+        Assert.Contains("positive integer", Message(() => Of(("ConsumerFetchMaxBytes", "x"))));
+    }
+
+    [Fact]
     public void Setup_options_default_to_creating_six_partition_topics_with_the_broker_replication()
     {
         var o = KafkaSetupOptions.From(_ => null);

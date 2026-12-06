@@ -10,6 +10,13 @@ public static class KafkaClients
         foreach (var (key, value) in settings.ClientProperties()) config.Set(key, value);
         return config;
     }
+
+    public static T ConnectConsumer<T>(this T config, KafkaSettings settings) where T : ClientConfig
+    {
+        config.Connect(settings);
+        foreach (var (key, value) in settings.ConsumerProperties()) config.Set(key, value);
+        return config;
+    }
 }
 
 public sealed record TopicSpec(string Name, int Partitions, IReadOnlyDictionary<string, string> Config);
