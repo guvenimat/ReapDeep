@@ -103,10 +103,13 @@ function Complete-IdpLogin($client, [string]$authorizationUrl, [string]$email, [
             }
             return [pscustomobject]@{ Response = $post; CallbackUrl = $null }
         }
-        if ($action -and $page.Text -match 'name="approval"') {
-            $post = Invoke-PostForm $client (Resolve-Url $url $action) "approval=approve"
+        if ($page.Text -match 'name="approval"') {
+            $target = if ($action) { Resolve-Url $url $action } else { $url }
+            $req = [regex]::Match($page.Text, 'name="req" value="([^"]+)"')
+            $form = if ($req.Success) { "req=" + [uri]::EscapeDataString($req.Groups[1].Value) + "&approval=approve" } else { "approval=approve" }
+            $post = Invoke-PostForm $client $target $form
             if ($post.Status -ge 300 -and $post.Status -lt 400 -and $post.Location) {
-                $url = Resolve-Url (Resolve-Url $url $action) $post.Location
+                $url = Resolve-Url $target $post.Location
                 continue
             }
             return [pscustomobject]@{ Response = $post; CallbackUrl = $null }
@@ -157,7 +160,7 @@ try {
     $first = Complete-IdpLogin $alice $start.Json.redirect_url $aliceEmail $alicePassword
     Check "the callback redirects to the dashboard" ($first.Response.Status -eq 302 -and $first.Response.Location -match "/#/settings")
     $me = (Send $alice GET "/auth/me").Json
-    Check "alice is signed in as a viewer of the organization" ($me.user.email -eq $aliceEmail -and @($me.projects | Where-Object { $_.organization_id -eq 1 -and $_.role -eq "viewer" }).Count -eq 1)
+    Check "alice is signed in as a viewer of the organization" ($me.user.email -eq $aliceEmail -and @($me.projects | Where-Object { $_.id -eq 1 -and $_.role -eq "viewer" }).Count -eq 1)
 
     $alice2 = New-Client
     $start2 = Start-Sso $alice2 $aliceEmail
