@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ReapDeep.Analytics;
 using ReapDeep.Analytics.Cohorts;
+using ReapDeep.Analytics.Experiments;
 using ReapDeep.Analytics.Rfm;
 using ReapDeep.Analytics.Sql;
 using ReapDeep.QueryApi.Actions;
@@ -34,6 +35,7 @@ public static class AiEndpoints
         api.MapPost("/ai/explain", ExplainInsight).RequireEditor();
         api.MapPost("/ai/query", Query).RequireEditor();
         api.MapPost("/ai/cohort", Cohort).RequireEditor();
+        api.MapPost("/ai/experiment-design", ExperimentDesign).RequireEditor();
         api.MapPost("/ai/digest", Digest).RequireEditor();
         api.MapGet("/ai/notes", Notes).RequireUser();
         api.MapGet("/ai/schedule", GetSchedule).RequireUser();
@@ -242,6 +244,48 @@ public static class AiEndpoints
         }
         return ApiResults.Ok(new AiQueryAnswer(kind, query, AiParse.Text(reply.Json, "explanation", 300) ?? "", reply.Model, reply.Cached),
             AppJsonContext.Default.AiQueryAnswer);
+    }
+
+    static async Task<IResult> ExperimentDesign(ExperimentDesignRequest req, ProjectContext project, MetadataRepository metadata,
+        FunnelService funnels, AiGateway ai, CancellationToken ct)
+    {
+        var hypothesis = Ensure.NotBlank(req.Hypothesis, "hypothesis", 1000);
+        var minimumEffect = Ensure.InRange(req.MinimumEffect ?? 0.1, 0.01, 1, "minimum_effect");
+        var variants = Ensure.InRange(req.Variants ?? 2, 2, 5, "variants");
+        var meta = await metadata.GetAsync(project.ProjectId, ct);
+        var events = meta.Events.OrderByDescending(e => e.LastSeenAt).Select(e => e.Name).Take(150).ToList();
+        var data = new JsonObject { ["events"] = new JsonArray(events.Select(e => (JsonNode?)e).ToArray()) };
+        var reply = await ai.AskAsync(project, AiFeatures.ExperimentExplain, AiTasks.ExperimentDesign, ExperimentDesignRules.Instructions, data, hypothesis, ct);
+        ExperimentDesignSuggestion suggestion;
+        try
+        {
+            suggestion = ExperimentDesignRules.Parse(reply.Json, events);
+        }
+        catch (ValidationException e)
+        {
+            return ApiResults.Error(StatusCodes.Status422UnprocessableEntity, e.Error);
+        }
+
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, project.TimeZone));
+        var from = today.AddDays(-ExperimentDesignRules.WindowDays);
+        var to = today.AddDays(-1);
+        var request = new FunnelRequest(
+            [new FunnelStep(suggestion.EntryEvent, null), new FunnelStep(suggestion.GoalEvent, null)],
+            from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ExperimentDesignRules.WindowSeconds, null, null, 1, false);
+        var funnel = await funnels.RunAsync(project, request, ct);
+        var result = funnel.Results.FirstOrDefault();
+        var entered = result?.Steps.Count > 0 ? result.Steps[0].Count : 0;
+        var converted = result?.Steps.Count > 1 ? result.Steps[1].Count : 0;
+        var math = ExperimentDesignRules.Compute(entered, converted, minimumEffect, variants);
+        var primary = new ExperimentMetric(MetricKinds.Funnel, Steps: [suggestion.EntryEvent, suggestion.GoalEvent], WindowSeconds: ExperimentDesignRules.WindowSeconds);
+        var secondary = suggestion.SecondaryEvents.Select(e => new ExperimentMetric(MetricKinds.Conversion, e)).ToList();
+        var answer = new ExperimentDesignAnswer(
+            suggestion.Name, suggestion.EntryEvent, suggestion.GoalEvent, suggestion.SecondaryEvents, suggestion.Rationale,
+            math.BaselineRate, math.DailyTraffic, math.SampleSizePerVariant, math.TotalSample, math.EstimatedDays, math.Warnings,
+            new ExperimentDesignAssumptions(ExperimentDesignRules.Alpha, ExperimentDesignRules.Power, minimumEffect, variants, ExperimentDesignRules.WindowDays),
+            primary, secondary, reply.Model, reply.Cached);
+        return ApiResults.Ok(answer, AppJsonContext.Default.ExperimentDesignAnswer);
     }
 
     static async Task<IResult> Cohort(AiCohortRequest req, ProjectContext project, MetadataRepository metadata, ActionRepository actions,

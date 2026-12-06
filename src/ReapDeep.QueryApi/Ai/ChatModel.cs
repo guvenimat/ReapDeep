@@ -103,6 +103,7 @@ public sealed class FakeChatModel : IChatModel
         {
             AiTasks.Query => FakeQuery(question, data),
             AiTasks.Cohort => FakeCohort(question, data),
+            AiTasks.ExperimentDesign => FakeExperimentDesign(data),
             AiTasks.Digest => """
                 {"summary":"[fake] Weekly summary","findings":["[fake] finding"],"recommendation":"[fake] Test a change on the busiest page",
                  "caveats":["[fake] caveat"],"next_steps":["[fake] next step"],
@@ -113,6 +114,28 @@ public sealed class FakeChatModel : IChatModel
                  "recommendation":"[fake] recommendation","caveats":["[fake] caveat"],"next_steps":["[fake] next step"]}
                 """,
         });
+    }
+
+    static string FakeExperimentDesign(JsonElement data)
+    {
+        var events = data.TryGetProperty("events", out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToList()
+            : [];
+        var entry = events.FirstOrDefault(e => e.Contains("view", StringComparison.OrdinalIgnoreCase)) ?? events.FirstOrDefault() ?? "";
+        var goal = events.FirstOrDefault(e => e.Equals("purchase", StringComparison.OrdinalIgnoreCase)) ?? events.LastOrDefault() ?? "";
+        if (entry == goal && events.Count > 1) entry = events.First(e => !e.Equals(goal, StringComparison.Ordinal));
+        var secondary = events
+            .Where(e => !e.Equals(entry, StringComparison.Ordinal) && !e.Equals(goal, StringComparison.Ordinal)
+                && (e.Contains("cart", StringComparison.OrdinalIgnoreCase) || e.Contains("checkout", StringComparison.OrdinalIgnoreCase)))
+            .Distinct(StringComparer.Ordinal).Take(2).ToList();
+        return new JsonObject
+        {
+            ["entry_event"] = entry,
+            ["goal_event"] = goal,
+            ["secondary_events"] = new JsonArray(secondary.Select(e => (JsonNode?)e).ToArray()),
+            ["rationale"] = "[fake] " + entry + " to " + goal,
+            ["name"] = ("Test " + goal).Trim(),
+        }.ToJsonString();
     }
 
     static string FakeCohort(string sentence, JsonElement data)
