@@ -92,6 +92,8 @@ namespace ReapDeep.QueryApi.Infrastructure;
 [JsonSerializable(typeof(AuthTokenRequest))]
 [JsonSerializable(typeof(ResetPasswordRequest))]
 [JsonSerializable(typeof(AuthTokenInfo))]
+[JsonSerializable(typeof(AccountDeletionRequest))]
+[JsonSerializable(typeof(AccountDeletionResponse))]
 [JsonSerializable(typeof(PasswordChangeRequest))]
 [JsonSerializable(typeof(MeResponse))]
 [JsonSerializable(typeof(ApiKeyRepository.ActiveKey))]

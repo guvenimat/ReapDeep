@@ -54,6 +54,9 @@ public sealed class MemberRepository(NpgsqlDataSource db)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
+        var organizationId = await conn.ExecuteScalarAsync<long>("SELECT organization_id FROM projects WHERE id = @ProjectId",
+            new { ProjectId = projectId }, tx);
+        await LockOrganizationAsync(conn, tx, organizationId, ct);
 
         var userId = await conn.ExecuteScalarAsync<long?>("SELECT id FROM users WHERE email = @Email", new { Email = email }, tx);
         if (userId is null)
@@ -79,24 +82,39 @@ public sealed class MemberRepository(NpgsqlDataSource db)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
+        var organizationId = await conn.ExecuteScalarAsync<long>("SELECT organization_id FROM projects WHERE id = @ProjectId",
+            new { ProjectId = projectId }, tx);
+        await LockOrganizationAsync(conn, tx, organizationId, ct);
 
         var members = (await conn.QueryAsync<MembershipRecord>("""
             SELECT organization_id, user_id, role, all_projects FROM organization_members
-            WHERE organization_id = (SELECT organization_id FROM projects WHERE id = @ProjectId)
+            WHERE organization_id = @OrganizationId
             FOR UPDATE
-            """, new { ProjectId = projectId }, tx)).AsList();
+            """, new { OrganizationId = organizationId }, tx)).AsList();
         var current = members.FirstOrDefault(m => m.UserId == userId);
         var targetRole = remove ? null : newRole ?? current?.Role;
         var error = MembershipRules.CanChange(actorRole, members.ToDictionary(m => m.UserId, m => m.Role), userId, targetRole);
         if (error != MembershipError.None) return new(error, false);
 
-        var organizationId = members[0].OrganizationId;
         if (remove)
         {
             await conn.ExecuteAsync("DELETE FROM organization_members WHERE organization_id = @OrganizationId AND user_id = @UserId",
                 new { OrganizationId = organizationId, UserId = userId }, tx);
+            var passwordHash = await conn.ExecuteScalarAsync<string?>(
+                "SELECT password_hash FROM users WHERE id = @UserId FOR UPDATE", new { UserId = userId }, tx);
+            var userDeleted = false;
+            if (passwordHash is null)
+            {
+                var remaining = await conn.ExecuteScalarAsync<long>(
+                    "SELECT count(*) FROM organization_members WHERE user_id = @UserId", new { UserId = userId }, tx);
+                if (remaining == 0)
+                {
+                    await conn.ExecuteAsync("DELETE FROM users WHERE id = @UserId", new { UserId = userId }, tx);
+                    userDeleted = true;
+                }
+            }
             await tx.CommitAsync(ct);
-            return new(MembershipError.None, false);
+            return new(MembershipError.None, userDeleted);
         }
 
         var accessRequested = allProjects is not null || projectIds is not null;
@@ -144,5 +162,12 @@ public sealed class MemberRepository(NpgsqlDataSource db)
 
         await tx.CommitAsync(ct);
         return new(MembershipError.None, false);
+    }
+
+    static async Task LockOrganizationAsync(NpgsqlConnection conn, NpgsqlTransaction tx, long organizationId, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("SELECT pg_advisory_xact_lock($1)", conn, tx);
+        cmd.Parameters.Add(new NpgsqlParameter<long> { TypedValue = organizationId });
+        await cmd.ExecuteNonQueryAsync(ct);
     }
 }

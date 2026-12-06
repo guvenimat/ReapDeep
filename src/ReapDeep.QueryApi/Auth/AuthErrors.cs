@@ -41,6 +41,16 @@ public static class AuthErrors
 
     public static readonly ApiError InvalidLink = new("auth.invalid_link", "This link is invalid, already used or expired");
 
+    public static readonly ApiError AccountEmailConfirmationMismatch = new("auth.account_email_confirmation_mismatch", "confirm_email must match your account email");
+
+    public static readonly ApiError AccountPasswordIncorrect = new("auth.account_password_incorrect", "Password is incorrect");
+
+    public static ApiError AccountLastOwner(string organizations) =>
+        new("account.last_owner", $"You are the last owner of: {organizations}; transfer ownership first");
+
+    public static ApiError AccountSoleMemberOrganizations(string organizations) =>
+        new("account.sole_member_organizations", $"You are the only member of: {organizations}; delete these organizations to continue");
+
     public static readonly ApiError PasswordLength = new("auth.password_length", "Password must be 8-1024 characters", "password");
 
     public static readonly ApiError ProjectQuotaExceeded = new("quota.project_exceeded", "This project is over its request quota for this minute");

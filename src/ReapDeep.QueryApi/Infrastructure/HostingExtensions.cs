@@ -92,6 +92,7 @@ public static class HostingExtensions
         services.AddSingleton<ReapDeep.QueryApi.Health.HealthRepository>();
 
         services.AddSingleton<AccountRepository>();
+        services.AddSingleton<AccountDeletionRepository>();
         services.AddSingleton<RedisConnection>();
         services.AddSingleton<AuthCache>();
         services.AddSingleton<QueryQuota>();

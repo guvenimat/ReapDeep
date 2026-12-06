@@ -66,6 +66,8 @@ public sealed class SessionService(AccountRepository accounts, AuthCache cache, 
 
     public Task InvalidateUserAsync(long userId) => cache.RemoveUserAsync(userId);
 
+    public void ClearCookie(HttpContext ctx) => ctx.Response.Cookies.Delete(CookieName, CookieOptions(null));
+
     public static string NormalizeEmail(string email) =>
         email.Trim().ToLowerInvariant();
 
