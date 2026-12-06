@@ -577,11 +577,11 @@ function OwnerSsoCard({ project }: { project: Project }) {
   const [version, setVersion] = useState(0)
   const settings = useQuery((signal) => api.ssoSettings(signal), [project.id, version])
   const formKey = settings.data
-    ? `${settings.data.oidc?.issuer}|${settings.data.oidc?.client_id}|${settings.data.oidc?.enabled}|${settings.data.oidc?.has_client_secret}|${settings.data.oidc?.default_role}|${settings.data.domains.join(',')}|${settings.data.enforced}`
+    ? `${settings.data.oidc?.issuer}|${settings.data.oidc?.client_id}|${settings.data.oidc?.enabled}|${settings.data.oidc?.has_client_secret}|${settings.data.oidc?.default_role}|${settings.data.saml?.idp_entity_id}|${settings.data.saml?.idp_sso_url}|${settings.data.saml?.enabled}|${settings.data.saml?.default_role}|${settings.data.saml?.certificate_not_after}|${settings.data.domains.join(',')}|${settings.data.enforced}`
     : ''
 
   return (
-    <Card testId="sso-settings" title={<><Icon name="lock" />SSO</>} meta="OIDC sign-in for this organization. Domains are declared by owners; ownership is not verified by DNS.">
+    <Card testId="sso-settings" title={<><Icon name="lock" />SSO</>} meta="OIDC or SAML sign-in for this organization. Domains are declared by owners; ownership is not verified by DNS.">
       <Status state={settings}>
         {settings.data && (
           <>
@@ -668,19 +668,31 @@ function ScimSettings({ baseUrl }: { baseUrl: string }) {
 
 function SsoForm({ initial, onSaved }: { initial: SsoResponse; onSaved: () => void }) {
   const oidc = initial.oidc
+  const saml = initial.saml
+  const [protocol, setProtocol] = useState<'oidc' | 'saml'>(saml?.enabled ? 'saml' : 'oidc')
   const [issuer, setIssuer] = useState(oidc?.issuer ?? '')
   const [clientId, setClientId] = useState(oidc?.client_id ?? '')
   const [secret, setSecret] = useState('')
   const [role, setRole] = useState<'editor' | 'viewer'>(oidc?.default_role ?? 'viewer')
   const [enabled, setEnabled] = useState(oidc?.enabled ?? false)
+  const [samlEntityId, setSamlEntityId] = useState(saml?.idp_entity_id ?? '')
+  const [samlSsoUrl, setSamlSsoUrl] = useState(saml?.idp_sso_url ?? '')
+  const [samlCertificate, setSamlCertificate] = useState('')
+  const [samlRole, setSamlRole] = useState<'editor' | 'viewer'>(saml?.default_role ?? 'viewer')
+  const [samlEnabled, setSamlEnabled] = useState(saml?.enabled ?? false)
   const [domains, setDomains] = useState(initial.domains.join(', '))
   const [enforced, setEnforced] = useState(initial.enforced)
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState('')
   const oidcAction = useAction()
+  const samlAction = useAction()
   const domainsAction = useAction()
   const enforcementAction = useAction()
   const deleteAction = useAction()
   const callbackUrl = oidc?.callback_url ?? ''
+  const spEntityId = saml?.sp_entity_id ?? ''
+  const acsUrl = saml?.acs_url ?? ''
+  const metadataUrl = saml?.metadata_url ?? ''
+  const copy = (key: string, value: string) => void navigator.clipboard?.writeText(value).then(() => setCopied(key))
 
   const saveOidc = async () => {
     await oidcAction.run(async () => {
@@ -693,6 +705,23 @@ function SsoForm({ initial, onSaved }: { initial: SsoResponse; onSaved: () => vo
       })
       setSecret('')
       setEnabled(saved.oidc?.enabled ?? false)
+      onSaved()
+    })
+  }
+  const saveSaml = async () => {
+    await samlAction.run(async () => {
+      const saved = await api.saveSsoSaml({
+        idp_entity_id: samlEntityId.trim(),
+        idp_sso_url: samlSsoUrl.trim(),
+        idp_certificate: samlCertificate.trim(),
+        default_role: samlRole,
+        enabled: samlEnabled,
+      })
+      setSamlEntityId(saved.saml?.idp_entity_id ?? '')
+      setSamlSsoUrl(saved.saml?.idp_sso_url ?? '')
+      setSamlCertificate('')
+      setSamlRole(saved.saml?.default_role ?? 'viewer')
+      setSamlEnabled(saved.saml?.enabled ?? false)
       onSaved()
     })
   }
@@ -711,52 +740,124 @@ function SsoForm({ initial, onSaved }: { initial: SsoResponse; onSaved: () => vo
       onSaved()
     })
   }
-  const removeConfig = async () => {
-    if (!window.confirm('Remove the OIDC configuration? Linked identities stay but cannot be used until OIDC is back on.')) return
+  const removeConfig = async (kind: 'oidc' | 'saml') => {
+    const label = kind === 'oidc' ? 'OIDC' : 'SAML'
+    if (!window.confirm(`Remove the ${label} configuration? Linked identities stay but cannot be used until ${label} is back on.`)) return
     await deleteAction.run(async () => {
-      await api.deleteSsoOidc()
+      await (kind === 'oidc' ? api.deleteSsoOidc() : api.deleteSsoSaml())
       onSaved()
     })
   }
 
   return (
     <div className="settings-form">
-      <label className="field" htmlFor="sso-issuer">
-        <span>Issuer</span>
-        <input id="sso-issuer" placeholder="https://idp.example.com" value={issuer} onChange={(e) => setIssuer(e.target.value)} />
-      </label>
-      <label className="field" htmlFor="sso-client-id">
-        <span>Client ID</span>
-        <input id="sso-client-id" placeholder="reapdeep" value={clientId} onChange={(e) => setClientId(e.target.value)} />
-      </label>
-      <label className="field" htmlFor="sso-client-secret">
-        <span>Client secret</span>
-        <input id="sso-client-secret" type="password" autoComplete="new-password" value={secret} placeholder={oidc?.has_client_secret ? 'stored' : 'Client secret'} onChange={(e) => setSecret(e.target.value)} />
-      </label>
-      <label className="field" htmlFor="sso-default-role">
-        <span>Default role</span>
-        <select id="sso-default-role" value={role} onChange={(e) => setRole(e.target.value as 'editor' | 'viewer')}>
-          <option value="viewer">Viewer</option>
-          <option value="editor">Editor</option>
-        </select>
-      </label>
-      <label className="switch">
-        <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-        <span className="switch-track" aria-hidden />
-        OIDC sign-in is enabled
-      </label>
-      <label className="field" htmlFor="sso-callback-url">
-        <span>Callback URL</span>
-        <div className="row">
-          <input id="sso-callback-url" readOnly value={callbackUrl} onFocus={(e) => e.target.select()} />
-          <button type="button" onClick={() => void navigator.clipboard?.writeText(callbackUrl).then(() => setCopied(true))}><Icon name="copy" />{copied ? 'Copied' : 'Copy'}</button>
-        </div>
-      </label>
-      <div className="row">
-        <button type="button" className="primary" onClick={() => void saveOidc()} disabled={oidcAction.busy}>Save OIDC</button>
-        {oidc && <button type="button" onClick={() => void removeConfig()} disabled={deleteAction.busy}>Remove configuration</button>}
+      <div className="row" data-testid="sso-protocol">
+        <button type="button" className={protocol === 'oidc' ? 'primary' : undefined} aria-pressed={protocol === 'oidc'}
+          data-testid="sso-protocol-oidc" onClick={() => setProtocol('oidc')}>OIDC</button>
+        <button type="button" className={protocol === 'saml' ? 'primary' : undefined} aria-pressed={protocol === 'saml'}
+          data-testid="sso-protocol-saml" onClick={() => setProtocol('saml')}>SAML</button>
       </div>
-      <FormMessage error={oidcAction.error ?? deleteAction.error} />
+      {protocol === 'oidc' ? (
+        <>
+          <label className="field" htmlFor="sso-issuer">
+            <span>Issuer</span>
+            <input id="sso-issuer" placeholder="https://idp.example.com" value={issuer} onChange={(e) => setIssuer(e.target.value)} />
+          </label>
+          <label className="field" htmlFor="sso-client-id">
+            <span>Client ID</span>
+            <input id="sso-client-id" placeholder="reapdeep" value={clientId} onChange={(e) => setClientId(e.target.value)} />
+          </label>
+          <label className="field" htmlFor="sso-client-secret">
+            <span>Client secret</span>
+            <input id="sso-client-secret" type="password" autoComplete="new-password" value={secret} placeholder={oidc?.has_client_secret ? 'stored' : 'Client secret'} onChange={(e) => setSecret(e.target.value)} />
+          </label>
+          <label className="field" htmlFor="sso-default-role">
+            <span>Default role</span>
+            <select id="sso-default-role" value={role} onChange={(e) => setRole(e.target.value as 'editor' | 'viewer')}>
+              <option value="viewer">Viewer</option>
+              <option value="editor">Editor</option>
+            </select>
+          </label>
+          <label className="switch">
+            <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+            <span className="switch-track" aria-hidden />
+            OIDC sign-in is enabled
+          </label>
+          <label className="field" htmlFor="sso-callback-url">
+            <span>Callback URL</span>
+            <div className="row">
+              <input id="sso-callback-url" readOnly value={callbackUrl} onFocus={(e) => e.target.select()} />
+              <button type="button" onClick={() => copy('callback', callbackUrl)}><Icon name="copy" />{copied === 'callback' ? 'Copied' : 'Copy'}</button>
+            </div>
+          </label>
+          <div className="row">
+            <button type="button" className="primary" onClick={() => void saveOidc()} disabled={oidcAction.busy}>Save OIDC</button>
+            {oidc && <button type="button" onClick={() => void removeConfig('oidc')} disabled={deleteAction.busy}>Remove configuration</button>}
+          </div>
+          <FormMessage error={oidcAction.error ?? deleteAction.error} />
+        </>
+      ) : (
+        <div data-testid="sso-saml-form">
+          <label className="field" htmlFor="sso-saml-entity-id">
+            <span>IdP entity ID</span>
+            <input id="sso-saml-entity-id" placeholder="https://idp.example.com/saml" value={samlEntityId} onChange={(e) => setSamlEntityId(e.target.value)} />
+          </label>
+          <label className="field" htmlFor="sso-saml-sso-url">
+            <span>IdP SSO URL</span>
+            <input id="sso-saml-sso-url" placeholder="https://idp.example.com/saml/sso" value={samlSsoUrl} onChange={(e) => setSamlSsoUrl(e.target.value)} />
+          </label>
+          <label className="field" htmlFor="sso-saml-certificate">
+            <span>IdP certificate</span>
+            <textarea id="sso-saml-certificate" rows={6} placeholder="-----BEGIN CERTIFICATE-----" value={samlCertificate} onChange={(e) => setSamlCertificate(e.target.value)} />
+          </label>
+          <label className="field" htmlFor="sso-saml-role">
+            <span>Default role</span>
+            <select id="sso-saml-role" value={samlRole} onChange={(e) => setSamlRole(e.target.value as 'editor' | 'viewer')}>
+              <option value="viewer">Viewer</option>
+              <option value="editor">Editor</option>
+            </select>
+          </label>
+          <label className="switch">
+            <input type="checkbox" checked={samlEnabled} onChange={(e) => setSamlEnabled(e.target.checked)} />
+            <span className="switch-track" aria-hidden />
+            SAML sign-in is enabled
+          </label>
+          {saml && (
+            <>
+              <label className="field" htmlFor="sso-saml-sp-entity-id">
+                <span>SP entity ID</span>
+                <div className="row">
+                  <input id="sso-saml-sp-entity-id" data-testid="sso-saml-sp-entity-id" readOnly value={spEntityId} onFocus={(e) => e.target.select()} />
+                  <button type="button" onClick={() => copy('sp', spEntityId)}><Icon name="copy" />{copied === 'sp' ? 'Copied' : 'Copy'}</button>
+                </div>
+              </label>
+              <label className="field" htmlFor="sso-saml-acs-url">
+                <span>ACS URL</span>
+                <div className="row">
+                  <input id="sso-saml-acs-url" data-testid="sso-saml-acs-url" readOnly value={acsUrl} onFocus={(e) => e.target.select()} />
+                  <button type="button" onClick={() => copy('acs', acsUrl)}><Icon name="copy" />{copied === 'acs' ? 'Copied' : 'Copy'}</button>
+                </div>
+              </label>
+              <label className="field" htmlFor="sso-saml-metadata-url">
+                <span>Metadata URL</span>
+                <div className="row">
+                  <input id="sso-saml-metadata-url" data-testid="sso-saml-metadata-url" readOnly value={metadataUrl} onFocus={(e) => e.target.select()} />
+                  <button type="button" onClick={() => copy('metadata', metadataUrl)}><Icon name="copy" />{copied === 'metadata' ? 'Copied' : 'Copy'}</button>
+                </div>
+              </label>
+              <p className="editor-hint" data-testid="sso-saml-certificate">
+                {saml.certificate_subject ? `Certificate: ${saml.certificate_subject}` : 'Certificate: not parsed'}
+                {saml.certificate_not_after ? ` · expires ${dateTime(saml.certificate_not_after)}` : ''}
+              </p>
+            </>
+          )}
+          <div className="row">
+            <button type="button" className="primary" onClick={() => void saveSaml()} disabled={samlAction.busy}>Save SAML</button>
+            {saml && <button type="button" onClick={() => void removeConfig('saml')} disabled={deleteAction.busy}>Remove configuration</button>}
+          </div>
+          <FormMessage error={samlAction.error ?? deleteAction.error} />
+        </div>
+      )}
       <label className="field" htmlFor="sso-domains">
         <span>Email domains</span>
         <input id="sso-domains" placeholder="example.com, example.org" value={domains} onChange={(e) => setDomains(e.target.value)} />

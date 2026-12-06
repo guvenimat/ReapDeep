@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../api/client'
-import type { Project, SsoResponse } from '../api/types'
+import type { Project, SsoResponse, SsoSamlConfig } from '../api/types'
 import { Login } from '../features/auth/Login'
 import { SsoSettingsCard } from '../features/settings/Settings'
 
@@ -33,6 +33,7 @@ const settings: SsoResponse = {
     default_role: 'viewer',
     callback_url: 'http://localhost:3000/api/v1/auth/sso/oidc/callback',
   },
+  saml: null,
   domains: ['example.com'],
   enforced: false,
   scim_base_url: 'http://localhost:3000/scim/v2',
@@ -117,6 +118,74 @@ describe('SSO settings', () => {
 
     await waitFor(() => expect((screen.getByLabelText('Issuer') as HTMLInputElement).value).toBe('https://new.example.com'))
     expect((screen.getByLabelText('Email domains') as HTMLInputElement).value).toBe('new.example.com')
+  })
+
+  it('switches between the OIDC and SAML forms', async () => {
+    vi.spyOn(api, 'ssoSettings').mockResolvedValue(settings)
+    render(<SsoSettingsCard project={owner} />)
+
+    expect(await screen.findByLabelText('Issuer')).toBeTruthy()
+    expect(screen.queryByLabelText('IdP entity ID')).toBeNull()
+    fireEvent.click(screen.getByTestId('sso-protocol-saml'))
+    expect(screen.getByLabelText('IdP entity ID')).toBeTruthy()
+    expect(screen.queryByLabelText('Issuer')).toBeNull()
+    fireEvent.click(screen.getByTestId('sso-protocol-oidc'))
+    expect(screen.getByLabelText('Issuer')).toBeTruthy()
+  })
+
+  it('sends the SAML form body and renders the read-only SP values', async () => {
+    const saml: SsoSamlConfig = {
+      enabled: true,
+      idp_entity_id: 'https://idp.example.com/saml',
+      idp_sso_url: 'https://idp.example.com/sso',
+      certificate_subject: 'CN=idp.example.com',
+      certificate_not_after: '2027-01-01T00:00:00Z',
+      default_role: 'viewer',
+      sp_entity_id: 'http://localhost:3000/api/v1/auth/sso/saml/metadata',
+      acs_url: 'http://localhost:3000/api/v1/auth/sso/saml/acs',
+      metadata_url: 'http://localhost:3000/api/v1/auth/sso/saml/metadata',
+    }
+    const samlSettings: SsoResponse = { ...settings, oidc: null, saml }
+    vi.spyOn(api, 'ssoSettings').mockResolvedValue(samlSettings)
+    const save = vi.spyOn(api, 'saveSsoSaml').mockResolvedValue(samlSettings)
+    render(<SsoSettingsCard project={owner} />)
+
+    expect((await screen.findByTestId('sso-saml-sp-entity-id') as HTMLInputElement).value).toBe(saml.sp_entity_id)
+    expect((screen.getByTestId('sso-saml-acs-url') as HTMLInputElement).value).toBe(saml.acs_url)
+    expect((screen.getByTestId('sso-saml-metadata-url') as HTMLInputElement).value).toBe(saml.metadata_url)
+    expect(screen.getByTestId('sso-saml-certificate').textContent).toContain('CN=idp.example.com')
+    const certificate = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----'
+    fireEvent.change(screen.getByLabelText('IdP certificate'), { target: { value: certificate } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save SAML' }))
+
+    await waitFor(() => expect(save).toHaveBeenCalledWith({
+      idp_entity_id: saml.idp_entity_id,
+      idp_sso_url: saml.idp_sso_url,
+      idp_certificate: certificate,
+      default_role: 'viewer',
+      enabled: true,
+    }))
+  })
+
+  it('shows the other-protocol conflict from the API', async () => {
+    const saml: SsoSamlConfig = {
+      enabled: false,
+      idp_entity_id: 'https://idp.example.com/saml',
+      idp_sso_url: 'https://idp.example.com/sso',
+      certificate_subject: null,
+      certificate_not_after: null,
+      default_role: 'viewer',
+      sp_entity_id: 'http://localhost:3000/api/v1/auth/sso/saml/metadata',
+      acs_url: 'http://localhost:3000/api/v1/auth/sso/saml/acs',
+      metadata_url: 'http://localhost:3000/api/v1/auth/sso/saml/metadata',
+    }
+    vi.spyOn(api, 'ssoSettings').mockResolvedValue({ ...settings, saml })
+    vi.spyOn(api, 'saveSsoSaml').mockRejectedValue(new ApiError(409, 'The other SSO protocol is already enabled; disable it before enabling this one', 'sso.other_protocol_enabled'))
+    render(<SsoSettingsCard project={owner} />)
+
+    fireEvent.click(await screen.findByTestId('sso-protocol-saml'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save SAML' }))
+    expect(await screen.findByText(/other SSO protocol is already enabled/)).toBeTruthy()
   })
 })
 
