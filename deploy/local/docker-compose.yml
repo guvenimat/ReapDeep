@@ -502,7 +502,7 @@ services:
       dockerfile: ReapDeep.PersonWorker/Dockerfile
     image: reapdeep-person-worker
     container_name: reapdeep-person-worker
-    mem_limit: 2048m
+    mem_limit: 768m
     profiles: ["app"]
     environment:
       <<: *kafka-environment
