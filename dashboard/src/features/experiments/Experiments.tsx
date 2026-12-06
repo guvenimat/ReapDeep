@@ -1,15 +1,16 @@
 import { useState, type FormEvent } from 'react'
 import { api, errorMessage } from '../../api/client'
-import type { Experiment, ExperimentAnalysis, ExperimentComparison, ExperimentCorrection, ExperimentInput, ExperimentMetric, ExperimentResults, ExperimentSeries, ExperimentStatus, ExperimentVariantResult, Filter, MetricKind, SampleSize } from '../../api/types'
+import type { Experiment, ExperimentAnalysis, ExperimentComparison, ExperimentCorrection, ExperimentDesignAnswer, ExperimentInput, ExperimentMetric, ExperimentResults, ExperimentSeries, ExperimentStatus, ExperimentVariantResult, Filter, MetricKind, SampleSize } from '../../api/types'
 import { Legend } from '../../components/charts/common'
 import { TimeChart, type ChartSeries } from '../../components/charts/TimeChart'
 import { FilterEditor, SuggestInput } from '../../components/editors'
 import { Icon } from '../../components/icons'
 import { Badge, Card, FormMessage, IconButton, Segmented, StatTile, Status } from '../../components/ui'
 import { downloadCsv, experimentCsv } from '../../lib/csv'
-import { ago, creatorLabel, dateTime, duration, num } from '../../lib/format'
+import { ago, creatorLabel, dateTime, duration, num, pct } from '../../lib/format'
 import { useQuery } from '../../lib/hooks'
 import { ExplainCard } from '../ai/AiAnswer'
+import { useAiFeature } from '../ai/AiAccess'
 import { AnnotationNotes, useAnnotations } from '../insights/Annotations'
 
 const KINDS: { id: MetricKind; label: string }[] = [
@@ -475,6 +476,13 @@ function ExperimentEditor({ experiment, onSaved, onCancel }: { experiment?: Expe
   const [endDate, setEndDate] = useState(toDay(experiment?.end_date ?? null))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  const [designHypothesis, setDesignHypothesis] = useState('')
+  const [designEffect, setDesignEffect] = useState(10)
+  const [designVariants, setDesignVariants] = useState(2)
+  const [design, setDesign] = useState<ExperimentDesignAnswer>()
+  const [designBusy, setDesignBusy] = useState(false)
+  const [designError, setDesignError] = useState<string>()
+  const designAi = useAiFeature('experiment_explain')
 
   const flag = multivariate.find((f) => f.id === flagId) ?? multivariate[0]
   const selectedFlag = flagId ?? flag?.id
@@ -484,6 +492,33 @@ function ExperimentEditor({ experiment, onSaved, onCancel }: { experiment?: Expe
     secondary.every((m) => m.kind === 'funnel'
       ? (m.steps ?? []).filter((s) => s.trim()).length >= 2
       : !!m.event?.trim() && (m.kind !== 'revenue' || !!m.property?.trim()))
+
+  const generateDesign = async () => {
+    const text = designHypothesis.trim()
+    if (!text) return
+    setDesignBusy(true)
+    setDesignError(undefined)
+    try {
+      setDesign(await api.aiExperimentDesign(text, designEffect / 100, designVariants))
+    } catch (err) {
+      setDesignError(errorMessage(err))
+    } finally {
+      setDesignBusy(false)
+    }
+  }
+
+  const useDesign = () => {
+    if (!design) return
+    setName(design.name)
+    setDescription(designHypothesis.trim())
+    setKind('funnel')
+    setSteps(design.primary_metric.steps ?? [design.entry_event, design.goal_event])
+    setWindowHours(String((design.primary_metric.window_seconds ?? 604800) / 3600))
+    setProperty('')
+    setFilters(design.primary_metric.filters ?? [])
+    setSecondary(design.secondary_metrics)
+    setMinimumEffect(Math.round(design.assumptions.minimum_effect * 100))
+  }
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -512,6 +547,45 @@ function ExperimentEditor({ experiment, onSaved, onCancel }: { experiment?: Expe
 
   return (
     <form onSubmit={submit} data-testid="experiment-editor">
+      {!experiment && designAi && (
+        <div data-ai-design="">
+          <Card title="Design with AI" meta="A hypothesis becomes a funnel metric; ReapDeep computes the sample size and duration from the last 28 days">
+            <div className="field-pair">
+              <label className="field" htmlFor="design-hypothesis"><span>Hypothesis</span>
+                <textarea id="design-hypothesis" rows={2} maxLength={1000} value={designHypothesis} onChange={(e) => setDesignHypothesis(e.target.value)}
+                  placeholder="A one-page checkout sells more" data-ai-design-input="" />
+              </label>
+              <label className="field" htmlFor="design-effect"><span>Minimum effect</span>
+                <span className="inline"><input id="design-effect" type="number" min={1} max={100} value={designEffect}
+                  onChange={(e) => setDesignEffect(Math.max(1, Math.min(100, Number(e.target.value) || 1)))} />%</span>
+              </label>
+              <label className="field" htmlFor="design-variants"><span>Variants</span>
+                <input id="design-variants" type="number" min={2} max={5} value={designVariants}
+                  onChange={(e) => setDesignVariants(Math.max(2, Math.min(5, Number(e.target.value) || 2)))} />
+              </label>
+            </div>
+            <div className="row">
+              <button type="button" className="primary" onClick={generateDesign} disabled={designBusy || !designHypothesis.trim()} data-ai-design-generate="">{designBusy ? 'Designing…' : 'Generate'}</button>
+              {design && <button type="button" onClick={useDesign} data-ai-design-use="">Use this design</button>}
+            </div>
+            {designError && <p className="form-message error" role="alert" data-ai-design-error="">{designError}</p>}
+            {design && (
+              <div data-ai-design-result="">
+                <p className="strong">{design.name}</p>
+                <p className="muted small">{design.rationale}</p>
+                <div className="stats">
+                  <StatTile label="Baseline" value={pct(design.baseline_rate)} />
+                  <StatTile label="Daily traffic" value={num(Math.round(design.daily_traffic))} />
+                  <StatTile label="Per variant" value={num(design.sample_size_per_variant)} />
+                  <StatTile label="Total" value={num(design.total_sample)} />
+                  <StatTile label="Estimated days" value={design.estimated_days === null ? '—' : num(design.estimated_days)} />
+                </div>
+                {design.warnings.length > 0 && <ul data-ai-design-warnings="">{design.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
       <Card title={experiment ? `Edit ${experiment.name}` : 'New experiment'} actions={<>
         <button type="button" onClick={onCancel}>Cancel</button>
         <button type="submit" className="primary" disabled={busy || !valid}>{busy ? 'Saving…' : experiment ? 'Save changes' : 'Create experiment'}</button>

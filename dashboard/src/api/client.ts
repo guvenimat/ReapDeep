@@ -1,4 +1,4 @@
-import type { FunnelCorrelationResponse, FunnelPropertyResponse, SampleSize, StickinessResponse, NotificationItem, NotificationPreference, MemberLink, PlatformAuditEntry, AiNote, DigestSchedule, DigestFrequency, AiAccess, AiFeature, PlatformOrganization, AiAnswer, AiCohortAnswer, AiQueryAnswer, AiQueryContext, ActionDef, Annotation,
+import type { FunnelCorrelationResponse, FunnelPropertyResponse, SampleSize, StickinessResponse, NotificationItem, NotificationPreference, MemberLink, PlatformAuditEntry, AiNote, DigestSchedule, DigestFrequency, AiAccess, AiFeature, PlatformOrganization, AiAnswer, AiCohortAnswer, ExperimentDesignAnswer, AiQueryAnswer, AiQueryContext, ActionDef, Annotation,
   Alert, AlertEvent, AlertInput, AlertTestInput, AlertTestResult, RootCauseResponse, DestinationRow, DestinationBody, DestinationCreateResponse, DestinationSecretResponse, DestinationTestResponse, DestinationExportsResponse, DestinationExportAcceptedResponse, DestinationsResponse, AccountDeletionResponse, AuthTokenInfo, Experiment, ExperimentInput, ExperimentResults, FeatureFlag, FlagInput,
   ApiKey, CatalogItem, CatalogItemDetail, CatalogItemInput, Cohort, CohortDefinition, CohortKind, CohortPerson, Dashboard, DashboardSummary, DateRange, DeletionRequest, EventRow, FunnelPersonsResponse, FunnelRequest, FunnelResponse, Insight, InsightKind,
   HitRate, KeyScope, Me, Member, Metadata, ModelRun, LifecycleResponse, PathsResponse, WebAnalyticsResponse, HeatmapRequest, HeatmapResponse, AutocaptureSettings, ReplayChunksResponse, ReplaySessionDetail, ReplaySessionsResponse, ReplaySettings, Person, PersonCohortsResponse, RecommendationPerformanceResponse, RetentionResponse, RfmMigrationResponse, RfmPerson, RfmResponse, Role, TrendRequest, TrendResponse, ProjectDetail, CurrencySettings, GroupDetail, GroupTypesResponse, GroupsResponse,
@@ -163,6 +163,8 @@ export const api = {
   aiQuery: (question: string, context?: AiQueryContext) =>
     request<AiQueryAnswer>('POST', '/api/v1/ai/query', context ? { question, context } : { question }),
   aiCohort: (sentence: string) => request<AiCohortAnswer>('POST', '/api/v1/ai/cohort', { sentence }),
+  aiExperimentDesign: (hypothesis: string, minimumEffect: number, variants: number) =>
+    request<ExperimentDesignAnswer>('POST', '/api/v1/ai/experiment-design', { hypothesis, minimum_effect: minimumEffect, variants }),
   aiDigest: () => request<AiAnswer>('POST', '/api/v1/ai/digest'),
   funnelCorrelation: (body: object, signal?: AbortSignal) => request<FunnelCorrelationResponse>('POST', '/api/v1/query/funnels/correlation', body, signal),
   funnelPropertyCorrelation: (body: object, signal?: AbortSignal) =>

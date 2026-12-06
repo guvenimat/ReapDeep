@@ -382,4 +382,11 @@ export interface DigestSchedule {
 }
 export interface AiQueryAnswer { kind: 'trends' | 'funnels'; query: Record<string, unknown>; explanation: string; model: string; cached: boolean }
 export interface AiCohortAnswer { name: string; definition: CohortDefinition; explanation: string; model: string; cached: boolean }
+export interface ExperimentDesignAssumptions { alpha: number; power: number; minimum_effect: number; variants: number; window_days: number }
+export interface ExperimentDesignAnswer {
+  name: string; entry_event: string; goal_event: string; secondary_events: string[]; rationale: string
+  baseline_rate: number; daily_traffic: number; sample_size_per_variant: number; total_sample: number; estimated_days: number | null
+  warnings: string[]; assumptions: ExperimentDesignAssumptions; primary_metric: ExperimentMetric; secondary_metrics: ExperimentMetric[]
+  model: string; cached: boolean
+}
 export interface AiQueryContext { kind: 'trends' | 'funnels'; query: Record<string, unknown>; history: string[] }
