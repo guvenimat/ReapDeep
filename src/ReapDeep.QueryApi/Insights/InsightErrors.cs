@@ -14,6 +14,11 @@ public static class InsightErrors
 
     public static readonly ApiError InsightIdsContainsUnknownInsight = new("insight.insight_ids_contains_unknown_insight", "insight_ids contains an unknown insight");
 
+    public static readonly ApiError DashboardInsightsCount = new("dashboard.insights_count", "A dashboard needs between 1 and 8 insights");
+
+    public static ApiError InvalidDashboardInsight(object? name, object? reason) =>
+        new("dashboard.invalid_insight", $"Insight '{name}' is not valid: {reason}");
+
     public static readonly ApiError QueryMustJsonObject = new("insight.query_must_json_object", "query must be a JSON object");
 
     public static readonly ApiError QueryTooLarge = new("insight.query_too_large", "query is too large");

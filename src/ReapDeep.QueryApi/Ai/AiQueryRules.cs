@@ -11,9 +11,35 @@ public static class AiQueryRules
         var knownActions = actions.ToHashSet(StringComparer.Ordinal);
         var eventProps = eventProperties.ToHashSet(StringComparer.Ordinal);
         var personProps = personProperties.ToHashSet(StringComparer.Ordinal);
-        var unknown = kind == "trends" ? UnknownSeries(query, knownEvents, knownActions) : UnknownSteps(query, knownEvents, knownActions);
+        var unknown = kind switch
+        {
+            "trends" => UnknownSeries(query, knownEvents, knownActions),
+            "funnels" => UnknownSteps(query, knownEvents, knownActions),
+            "retention" => UnknownRetention(query, knownEvents, knownActions),
+            _ => ["(unsupported kind)"],
+        };
         unknown.AddRange(UnknownProperties(query, eventProps, personProps));
         return unknown;
+    }
+
+    static List<string> UnknownRetention(JsonElement query, HashSet<string> events, HashSet<string> actions)
+    {
+        var unknown = new List<string>();
+        Check("start_event", "start_action");
+        Check("return_event", "return_action");
+        return unknown;
+
+        void Check(string eventField, string actionField)
+        {
+            if (query.TryGetProperty(actionField, out var action) && action.ValueKind == JsonValueKind.String)
+            {
+                if (!actions.Contains(action.GetString()!)) unknown.Add(action.GetString()!);
+                return;
+            }
+            if (query.TryGetProperty(eventField, out var value) && value.ValueKind == JsonValueKind.String
+                && !events.Contains(value.GetString()!))
+                unknown.Add(value.GetString()!);
+        }
     }
 
     static List<string> UnknownSeries(JsonElement query, HashSet<string> events, HashSet<string> actions) =>

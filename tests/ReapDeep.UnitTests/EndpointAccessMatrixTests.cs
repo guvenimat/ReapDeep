@@ -32,6 +32,7 @@ PUT /api/v1/ai/schedule Manager
 POST /api/v1/experiments/{id:long}/explain Editor
 POST /api/v1/ai/explain Editor
 POST /api/v1/ai/query Editor
+POST /api/v1/ai/dashboard Editor
 POST /api/v1/ai/cohort Editor
 POST /api/v1/ai/experiment-design Editor
 POST /api/v1/ai/digest Editor
@@ -92,6 +93,7 @@ PUT /api/v1/project/currency Manager
 GET /api/v1/dashboards Project
 GET /api/v1/dashboards/{id:long} Project
 POST /api/v1/dashboards Editor
+POST /api/v1/dashboards/from-draft Editor
 PUT /api/v1/dashboards/{id:long} Editor
 DELETE /api/v1/dashboards/{id:long} Editor
 GET /api/v1/deletion-requests AnyUser

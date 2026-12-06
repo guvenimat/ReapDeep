@@ -1,6 +1,6 @@
 import type { FunnelCorrelationResponse, FunnelPropertyResponse, SampleSize, StickinessResponse, NotificationItem, NotificationPreference, MemberLink, PlatformAuditEntry, AiNote, DigestSchedule, DigestFrequency, AiAccess, AiFeature, PlatformOrganization, AiAnswer, AiCohortAnswer, ExperimentDesignAnswer, AiQueryAnswer, AiQueryContext, ActionDef, Annotation,
   Alert, AlertEvent, AlertInput, AlertTestInput, AlertTestResult, RootCauseResponse, DestinationRow, DestinationBody, DestinationCreateResponse, DestinationSecretResponse, DestinationTestResponse, DestinationExportsResponse, DestinationExportAcceptedResponse, DestinationsResponse, AccountDeletionResponse, AuthTokenInfo, Experiment, ExperimentInput, ExperimentResults, FeatureFlag, FlagInput,
-  ApiKey, CatalogItem, CatalogItemDetail, CatalogItemInput, Cohort, CohortDefinition, CohortKind, CohortPerson, Dashboard, DashboardSummary, DateRange, DeletionRequest, EventRow, FunnelPersonsResponse, FunnelRequest, FunnelResponse, Insight, InsightKind,
+  ApiKey, CatalogItem, CatalogItemDetail, CatalogItemInput, Cohort, CohortDefinition, CohortKind, CohortPerson, Dashboard, DashboardDraftResponse, DashboardFromDraftInput, DashboardSummary, DateRange, DeletionRequest, EventRow, FunnelPersonsResponse, FunnelRequest, FunnelResponse, Insight, InsightKind,
   HitRate, KeyScope, Me, Member, Metadata, ModelRun, LifecycleResponse, PathsResponse, WebAnalyticsResponse, HeatmapRequest, HeatmapResponse, AutocaptureSettings, ReplayChunksResponse, ReplaySessionDetail, ReplaySessionsResponse, ReplaySettings, Person, PersonCohortsResponse, RecommendationPerformanceResponse, RetentionResponse, RfmMigrationResponse, RfmPerson, RfmResponse, Role, TrendRequest, TrendResponse, ProjectDetail, CurrencySettings, GroupDetail, GroupTypesResponse, GroupsResponse,
   SsoResponse, SsoStartResponse, ScimTokensResponse, CreatedScimToken, SchemaReport, SchemaSuggestions, SensitiveFindingsResponse,
 } from './types'
@@ -184,6 +184,7 @@ export const api = {
   setNotificationPreference: (kind: string, enabled: boolean) =>
     request<void>('PUT', '/api/v1/notifications/preferences', { kind, enabled }),
   aiNotes: (signal?: AbortSignal) => request<{ notes: AiNote[] }>('GET', '/api/v1/ai/notes', undefined, signal),
+  aiDashboardDraft: (requestText: string) => request<DashboardDraftResponse>('POST', '/api/v1/ai/dashboard', { request: requestText }),
   aiSchedule: (signal?: AbortSignal) => request<DigestSchedule>('GET', '/api/v1/ai/schedule', undefined, signal),
   setAiSchedule: (body: { frequency: DigestFrequency; weekday?: number; month_day?: number; hour?: number; email_to?: string[] }) =>
     request<DigestSchedule>('PUT', '/api/v1/ai/schedule', body),
@@ -206,6 +207,7 @@ export const api = {
   dashboards: (signal?: AbortSignal) => request<{ dashboards: DashboardSummary[] }>('GET', '/api/v1/dashboards', undefined, signal),
   dashboard: (id: number, signal?: AbortSignal) => request<Dashboard>('GET', `/api/v1/dashboards/${id}`, undefined, signal),
   createDashboard: (body: { name: string; description?: string; insight_ids?: number[] }) => request<Dashboard>('POST', '/api/v1/dashboards', body),
+  createDashboardFromDraft: (body: DashboardFromDraftInput) => request<Dashboard>('POST', '/api/v1/dashboards/from-draft', body),
   updateDashboard: (id: number, body: { name?: string; description?: string; insight_ids?: number[] }) =>
     request<Dashboard>('PUT', `/api/v1/dashboards/${id}`, body),
   deleteDashboard: (id: number) => request<void>('DELETE', `/api/v1/dashboards/${id}`),

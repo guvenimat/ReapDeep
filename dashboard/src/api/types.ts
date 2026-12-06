@@ -185,6 +185,11 @@ export interface Insight {
 }
 export interface DashboardSummary { id: number; name: string; description: string; created_by: string | null; updated_at: string; items: number }
 export interface Dashboard { id: number; name: string; description: string; updated_at: string; items: Insight[] }
+export type DashboardDraftKind = 'trends' | 'funnels' | 'retention'
+export interface DashboardDraftInsight { name: string; kind: DashboardDraftKind; query: Record<string, unknown> }
+export interface DashboardDraftWarning { name: string; reason: string }
+export interface DashboardDraftResponse { name: string; insights: DashboardDraftInsight[]; warnings: DashboardDraftWarning[]; model: string; cached: boolean }
+export interface DashboardFromDraftInput { name: string; description?: string; insights: DashboardDraftInsight[] }
 
 export interface DeletionRequest {
   id: number; target_type: 'person' | 'distinct_id'; target_id: string; requested_by: string | null

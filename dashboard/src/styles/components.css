@@ -350,6 +350,10 @@ dd { margin: 0; overflow-wrap: anywhere; }
 :is(.retention, .rfm-grid) td.heat-5 { background: var(--seq-5); color: var(--seq-ink-5); }
 :is(.retention, .rfm-grid) td.heat-6 { background: var(--seq-6); color: var(--seq-ink-6); }
 .retention-average td { font-weight: 650; }
+.draft-include { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.draft-include input { flex: none; }
+.draft-excluded { opacity: 0.45; }
+.dashboard-draft .notice ul { margin: 6px 0 0; padding-left: 20px; }
 .tile .retention td.heat { min-width: 50px; font-size: 12px; }
 .tile .retention td.heat > span { padding: 0 6px; }
 .tile .retention th { padding: 8px 6px; }
