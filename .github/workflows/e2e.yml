@@ -83,6 +83,9 @@ jobs:
       - name: Server SDKs
         run: pwsh -NoProfile -File deploy/local/server-test.ps1
 
+      - name: Mobile SDKs
+        run: pwsh -NoProfile -File deploy/local/mobile-test.ps1
+
       - name: Dashboard in the browser
         run: pwsh -NoProfile -File deploy/local/dashboard-test.ps1
 

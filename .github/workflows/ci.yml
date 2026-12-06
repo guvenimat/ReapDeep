@@ -72,6 +72,32 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  swift-sdk:
+    name: Swift SDK
+    runs-on: ubuntu-latest
+    container: swift:6.0-noble
+    defaults:
+      run:
+        working-directory: sdk/ios
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift build
+      - run: swift test
+
+  kotlin-sdk:
+    name: Kotlin SDK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+      - run: gradle -p sdk/android test --no-daemon
+
   sdk:
     name: JS SDK
     runs-on: ubuntu-latest
