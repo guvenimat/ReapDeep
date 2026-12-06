@@ -142,6 +142,28 @@ public class DashboardDraftTests
     }
 
     [Fact]
+    public void The_demo_dashboard_shapes_convert_to_valid_requests()
+    {
+        var trendSaved = Json("""
+            {"series":[{"event":"$pageview","metric":"unique_users"}],"filters":[],"deduplicate":false,"chart":"line"}
+            """);
+        var funnelSaved = Json("""
+            {"steps":["product_viewed","add_to_cart","checkout_started","purchase"],"window_seconds":86400,"filters":[],"sampling":1}
+            """);
+        var retentionSaved = Json("""
+            {"start_event":"$identify","return_event":"$pageview","period":"week","periods":6,"filters":[]}
+            """);
+
+        var trend = DashboardDraftRules.TrendRequestFromSaved(trendSaved, "2026-01-01", "2026-01-30");
+        var funnel = DashboardDraftRules.FunnelRequestFromSaved(funnelSaved, "2026-01-01", "2026-01-30");
+        var retention = DashboardDraftRules.RetentionRequestFromSaved(retentionSaved, "2026-01-01", "2026-01-30");
+
+        QueryValidation.TrendPlan(trend, 1, TimeZoneInfo.Utc);
+        QueryValidation.ValidateFunnel(funnel, TimeZoneInfo.Utc);
+        Assert.Equal(("$identify", "$pageview", "week", 6), (retention.StartEvent, retention.ReturnEvent, retention.Period, retention.Periods));
+    }
+
+    [Fact]
     public async Task The_fake_model_proposes_a_deterministic_dashboard_with_one_invalid_insight()
     {
         var user = new JsonObject
