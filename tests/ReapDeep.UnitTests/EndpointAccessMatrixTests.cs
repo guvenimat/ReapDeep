@@ -194,6 +194,24 @@ GET /api/v1/platform/audit Platform
         Assert.Equal(expected.OrderBy(pair => pair.Key).ToList(), actual.OrderBy(pair => pair.Key).ToList());
     }
 
+    [Fact]
+    public void Only_control_plane_endpoints_are_allowed_in_any_region()
+    {
+        var app = WebApplication.CreateSlimBuilder().Build();
+        app.MapQueryApi();
+
+        var anyRegion = ((IEndpointRouteBuilder)app).DataSources
+            .SelectMany(source => source.Endpoints)
+            .OfType<RouteEndpoint>()
+            .Where(endpoint => endpoint.Metadata.GetMetadata<AnyRegionMetadata>() is not null)
+            .SelectMany(endpoint => (endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? []).Select(method =>
+                $"{method} {endpoint.RoutePattern.RawText}"))
+            .OrderBy(value => value, StringComparer.Ordinal)
+            .ToList();
+
+        Assert.Equal(["DELETE /api/v1/project", "GET /api/v1/members", "GET /api/v1/project", "POST /api/v1/projects"], anyRegion);
+    }
+
     static Expected ExpectedOf(string path, EndpointAccess? access) =>
         path.StartsWith("/api/v1/auth", StringComparison.Ordinal) ? Expected.Auth
         : path.StartsWith("/api/v1/platform", StringComparison.Ordinal) ? Expected.Platform

@@ -24,7 +24,7 @@ public sealed class AccountRepository(NpgsqlDataSource db)
         if (user is null) return null;
 
         var projects = await conn.QueryAsync<ProjectInfo>("""
-            SELECT p.id, p.name, o.id AS organization_id, o.name AS organization_name, m.role, p.timezone
+            SELECT p.id, p.name, o.id AS organization_id, o.name AS organization_name, m.role, p.timezone, p.data_region
             FROM organization_members m
             JOIN organizations o ON o.id = m.organization_id
             JOIN projects p ON p.organization_id = o.id
@@ -34,7 +34,7 @@ public sealed class AccountRepository(NpgsqlDataSource db)
                   WHERE mp.user_id = m.user_id AND mp.project_id = p.id))
             ORDER BY o.id, p.id
             """, new { UserId = user.Id });
-        return new MeResponse(user, projects.AsList());
+        return new MeResponse(user, projects.AsList(), "");
     }
 
     public async Task CreateSessionAsync(long userId, string tokenHash, DateTime expiresAt, CancellationToken ct)

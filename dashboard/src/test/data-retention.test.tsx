@@ -9,7 +9,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const project: Project = { id: 1, name: 'Store', organization_id: 1, organization_name: 'Org', role: 'owner', timezone: 'Europe/Istanbul' }
+const project: Project = { id: 1, name: 'Store', organization_id: 1, organization_name: 'Org', role: 'owner', timezone: 'Europe/Istanbul', data_region: 'eu' }
 
 describe('data retention', () => {
   it('shows the current retention value', () => {

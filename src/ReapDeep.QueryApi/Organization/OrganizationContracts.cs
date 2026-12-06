@@ -11,11 +11,12 @@ public sealed record ApiKeyRow(long Id, string Name, string Prefix, string Scope
 public sealed record ApiKeysResponse(List<ApiKeyRow> ApiKeys);
 public sealed record CreatedApiKey(ApiKeyRow ApiKey, string Key);
 
-public sealed record CreateProjectRequest(string? Name, string? Timezone);
+public sealed record CreateProjectRequest(string? Name, string? Timezone, string? DataRegion);
 public sealed record DeleteProjectRequest(string? Confirm);
 public sealed record DataRetentionRequest(int? RetentionDays, string? Confirm);
 public sealed record ProjectDetail(long Id, string Name, long OrganizationId, string OrganizationName, string Timezone, string PublicKey, DateTime CreatedAt,
-    bool AnonymizeIp, int? IngestEventsPerSecond, int RetentionDays, string? RecommendationSecret = null, List<string>? AiFeatures = null, string? AiModel = null);
+    bool AnonymizeIp, int? IngestEventsPerSecond, int RetentionDays, string DataRegion, string? RecommendationSecret = null, List<string>? AiFeatures = null,
+    string? AiModel = null, string? IngestUrl = null);
 public sealed record ProjectSettingsRequest(bool? AnonymizeIp);
 public sealed record AutocaptureSettings(bool Enabled);
 public sealed record AutocaptureSettingsRequest(bool? Enabled);

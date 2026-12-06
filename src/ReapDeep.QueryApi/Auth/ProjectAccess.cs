@@ -1,10 +1,17 @@
+using ReapDeep.Analytics;
 using ReapDeep.QueryApi.Infrastructure;
+using ReapDeep.ServiceDefaults;
 
 namespace ReapDeep.QueryApi.Auth;
 
 public sealed class ProjectAccessMetadata
 {
     public static readonly ProjectAccessMetadata Instance = new();
+}
+
+public sealed class AnyRegionMetadata
+{
+    public static readonly AnyRegionMetadata Instance = new();
 }
 
 public sealed class CatalogEndpointMetadata
@@ -25,7 +32,7 @@ public enum EndpointAccess
 
 public sealed record EndpointAccessMetadata(EndpointAccess Access);
 
-public sealed class ProjectAccessMiddleware(RequestDelegate next, ApiKeyAuthenticator apiKeys, SessionService sessions)
+public sealed class ProjectAccessMiddleware(RequestDelegate next, ApiKeyAuthenticator apiKeys, SessionService sessions, RegionOptions regions)
 {
     public const string ProjectHeader = "X-Project-Id";
 
@@ -53,6 +60,12 @@ public sealed class ProjectAccessMiddleware(RequestDelegate next, ApiKeyAuthenti
             await ApiResults.Forbidden(AuthErrors.ServerKeyWorksIngestionApiRecommender).ExecuteAsync(ctx);
             return;
         }
+        var anyRegion = ctx.GetEndpoint()?.Metadata.GetMetadata<AnyRegionMetadata>() is not null;
+        if (RegionGuard.IsMisdirected(project.DataRegion, regions.Current, anyRegion))
+        {
+            await RegionResponses.Misdirected(project.DataRegion!, regions.Host(project.DataRegion!)).ExecuteAsync(ctx);
+            return;
+        }
         ProjectContext.Set(ctx, project);
         await next(ctx);
     }
@@ -76,6 +89,8 @@ public sealed class ProjectAccessMiddleware(RequestDelegate next, ApiKeyAuthenti
 public static class ProjectAccessConventions
 {
     public static RouteGroupBuilder RequireProjectAccess(this RouteGroupBuilder group) => group.WithMetadata(ProjectAccessMetadata.Instance);
+
+    public static RouteHandlerBuilder AllowAnyRegion(this RouteHandlerBuilder route) => route.WithMetadata(AnyRegionMetadata.Instance);
 
     public static RouteHandlerBuilder RequireUser(this RouteHandlerBuilder route) =>
         route.WithMetadata(new EndpointAccessMetadata(EndpointAccess.AnyUser))

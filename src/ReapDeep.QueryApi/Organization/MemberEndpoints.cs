@@ -8,7 +8,7 @@ public static class MemberEndpoints
 {
     public static void MapMembers(this RouteGroupBuilder api)
     {
-        api.MapGet("/members", List).RequireUser();
+        api.MapGet("/members", List).RequireUser().AllowAnyRegion();
         api.MapPost("/members", Add).RequireManager();
         api.MapPatch("/members/{userId:long}", Update).RequireManager();
         api.MapPost("/members/{userId:long}/invite", Resend).RequireManager();
