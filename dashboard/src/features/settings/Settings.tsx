@@ -583,9 +583,86 @@ function OwnerSsoCard({ project }: { project: Project }) {
   return (
     <Card testId="sso-settings" title={<><Icon name="lock" />SSO</>} meta="OIDC sign-in for this organization. Domains are declared by owners; ownership is not verified by DNS.">
       <Status state={settings}>
-        {settings.data && <SsoForm key={formKey} initial={settings.data} onSaved={() => setVersion((v) => v + 1)} />}
+        {settings.data && (
+          <>
+            <SsoForm key={formKey} initial={settings.data} onSaved={() => setVersion((v) => v + 1)} />
+            <ScimSettings baseUrl={settings.data.scim_base_url} />
+          </>
+        )}
       </Status>
     </Card>
+  )
+}
+
+function ScimSettings({ baseUrl }: { baseUrl: string }) {
+  const [version, setVersion] = useState(0)
+  const tokens = useQuery((signal) => api.scimTokens(signal), [version])
+  const [name, setName] = useState('')
+  const [secret, setSecret] = useState<string>()
+  const [copied, setCopied] = useState(false)
+  const createAction = useAction()
+  const revokeAction = useAction()
+
+  const create = async (e: FormEvent) => {
+    e.preventDefault()
+    await createAction.run(async () => {
+      const created = await api.createScimToken(name.trim())
+      setSecret(created.secret)
+      setName('')
+      setCopied(false)
+      setVersion((v) => v + 1)
+    })
+  }
+  const revoke = async (id: number) => {
+    if (!window.confirm('Revoke this SCIM token? The identity provider stops provisioning immediately.')) return
+    if (await revokeAction.run(() => api.revokeScimToken(id))) {
+      setSecret(undefined)
+      setVersion((v) => v + 1)
+    }
+  }
+
+  return (
+    <div className="settings-form" data-testid="scim-settings">
+      <h3>SCIM provisioning</h3>
+      <label className="field" htmlFor="scim-base-url">
+        <span>SCIM base URL</span>
+        <input id="scim-base-url" readOnly value={baseUrl} onFocus={(e) => e.target.select()} />
+      </label>
+      <form className="row" onSubmit={create}>
+        <label className="field" htmlFor="scim-token-name">
+          <span>New token name</span>
+          <input id="scim-token-name" placeholder="Okta" value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <button type="submit" className="primary" disabled={createAction.busy}><Icon name="plus" />New token</button>
+      </form>
+      {secret && (
+        <div className="new-key" data-testid="scim-secret">
+          <span>Copy this token now. It is shown only once and cannot be recovered.</span>
+          <div className="row">
+            <code>{secret}</code>
+            <button type="button" onClick={() => void navigator.clipboard?.writeText(secret).then(() => setCopied(true))}><Icon name="copy" />{copied ? 'Copied' : 'Copy'}</button>
+          </div>
+        </div>
+      )}
+      <FormMessage error={createAction.error ?? revokeAction.error} />
+      <Status state={tokens} empty={tokens.data?.tokens.length === 0} emptyTitle="No SCIM tokens">
+        <div className="check-list" data-testid="scim-token-list">
+          {tokens.data?.tokens.map((token) => (
+            <div key={token.id} className="row">
+              <span className="truncate">
+                {token.name} <span className="muted">{token.prefix}…</span>{' '}
+                <span className="muted">created {dateTime(token.created_at)}</span>{' '}
+                <span className="muted">last used {token.last_used_at ? dateTime(token.last_used_at) : 'never'}</span>{' '}
+                {token.revoked_at && <Badge tone="muted">Revoked</Badge>}
+              </span>
+              {!token.revoked_at && (
+                <button type="button" onClick={() => void revoke(token.id)} disabled={revokeAction.busy} aria-label={`Revoke ${token.name}`}>Revoke</button>
+              )}
+            </div>
+          ))}
+        </div>
+      </Status>
+    </div>
   )
 }
 
