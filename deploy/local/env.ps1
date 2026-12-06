@@ -16,6 +16,8 @@
         OBJECT_STORE_ACCESS_KEY = { "reapdeep" }
         OBJECT_STORE_SECRET_KEY = { [guid]::NewGuid().ToString('N') }
         DESTINATIONS_ENCRYPTION_KEY = { $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b) }
+        SSO_ENCRYPTION_KEY = { $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b) }
+        DEX_CLIENT_SECRET = { [guid]::NewGuid().ToString('N') }
         CLICKHOUSE_PASSWORD = { [guid]::NewGuid().ToString('N') }
     }
     $existing = if (Test-Path $path) { [IO.File]::ReadAllText($path) } else { "" }

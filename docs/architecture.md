@@ -519,6 +519,83 @@ S3 destinations export one UTC day at a time from StarRocks, not Kafka. The job 
   organizations require `delete_organizations=true` and go through the normal project-deletion queue.
 - **Least privilege in StarRocks:** the Query API connects as a SELECT-only user; the deletion job has
   SELECT and DELETE. `root` is used only by init scripts and tests.
+
+### Single sign-on (OIDC)
+
+Each organization can have one OIDC configuration (`organization_sso`, protocol `oidc`; the `saml` value is
+reserved for the later task) and a set of owner-declared email domains (`organization_sso_domains`). A
+domain belongs to at most one organization; there is no DNS verification, so an owner can claim any
+domain. The client secret is encrypted with AES-GCM through the destinations `SecretBox` with a separate
+`Sso:EncryptionKey` (`SSO_ENCRYPTION_KEY`); the API exposes only `has_client_secret`.
+
+Sign-in flow:
+
+```
+dashboard              Query API                    Redis                 IdP
+POST /auth/sso/start -> domain -> enabled OIDC row
+                        discovery (cached) + SSRF guard
+                        state/nonce/PKCE verifier, binding -> GET sso:tx:<sha256(state)>
+                        Set-Cookie rd_sso (Lax)
+   <- redirect_url
+browser ------------------------------------------------------------------> authorization_endpoint
+                                                                          login + consent
+browser -> GET /auth/sso/oidc/callback?code&state
+                        GETDEL transaction, constant-time binding check
+                        code -> token_endpoint (client_secret_basic/post, backchannel rewrite)
+                        id_token -> jwks_uri (RS256/ES256, refetch on unknown kid)
+                        validate iss/aud/azp/exp/iat/nonce/sub/email_verified, domain
+                        provisioning transaction (per-organization advisory lock)
+                        session row auth_method=oidc, Set-Cookie rd_session (Strict)
+   <- 302 return_to or /#/login?sso_error=<code>
+```
+
+The start transaction lives for `Sso:TransactionSeconds` (600) and stores the organization, issuer,
+client ID, nonce, PKCE verifier, SHA-256 of the browser-binding value, sanitized `return_to` and email
+hint. `return_to` must start with `/#/` and contain neither `//` nor a backslash; anything else becomes
+`/#/`. The authorization request uses `scope=openid email profile`, S256 PKCE and `login_hint`.
+
+Token validation accepts only JWS compact tokens with `alg` RS256 or ES256; `none`, HMAC and any other
+algorithm are rejected. The `kid` must exist in the discovered JWKS (one refetch on an unknown `kid`);
+`kty`, `alg` when present and `use` when present must match, and `jku`, `jwk` and `x5u` headers are
+ignored. `iss` must equal the configured issuer exactly, `aud` must be the client ID (or an array
+containing it; with more than one audience `azp` must be the client ID), `exp` must be after
+`now - Sso:ClockSkewSeconds`, `iat` no later than `now + skew`, `nonce` must match the transaction, the
+subject must be 1-255 characters, and `email` must be present with `email_verified` true (boolean or the
+string `"true"`). The email domain must still be one of the organization's domains.
+
+Provisioning runs in one PostgreSQL transaction under the same `pg_advisory_xact_lock(organization_id)`
+used by member changes. An existing identity `(organization, protocol, issuer, subject)` signs in as its
+user, but if that user is no longer a member the result is `not_a_member` (no re-add). Otherwise an
+existing user with the email is linked (a pending invitation keeps its invited role and becomes active),
+or gets a membership with the configured default role and all projects, or an SSO-only user is created.
+SSO itself never creates an owner or admin; `users.sso_only` keeps such a user out of the pending-invite
+state. Sessions record `auth_method` (`password`, `oidc` or later `saml`).
+
+The two cookies have different SameSite needs. `rd_session` stays `SameSite=Strict`: the dashboard and
+API share an origin, so the SPA's fetches are same-site, and a session set by the callback response is
+sent on them. `rd_sso` binds the authorization request to the browser that started it; because the
+callback is a cross-site top-level GET from the identity provider, a Strict cookie would not be sent at
+all, while Lax cookies are sent on top-level GET navigations. It is HttpOnly, limited to
+`/api/v1/auth/sso`, lives as long as the transaction and is deleted by the callback; the stored value is
+only its SHA-256 hash and the comparison is constant-time.
+
+Server-to-server calls (discovery, token, JWKS) go through a dedicated `HttpClient` with a
+`SocketsHttpHandler` connect callback shared with the webhook guard: private, loopback, link-local and
+multicast addresses are refused unless `Sso:AllowPrivateIdentityProviders`; automatic redirects are off,
+responses are capped at 1 MB and the timeout is `Sso:HttpTimeoutSeconds`. Issuers must use `https`
+unless `Sso:AllowHttpIssuers`. `Sso:BackchannelRewrites` replaces an absolute base URL prefix only on
+those server calls (the local stack maps `http://localhost:5556` to `http://dex:5556`); the issuer
+comparison, the discovery document's `authorization_endpoint` and the browser redirect are never
+rewritten.
+
+Enforcement (`organizations.sso_enforced`) requires an enabled OIDC configuration and at least one
+domain. Turning it on deletes every `auth_method='password'` session of non-owner members in the
+organization and invalidates their session cache after the commit. Password sign-in answers
+`403 auth.sso_required` only after the password was verified, so a wrong password still gets `401`;
+password change and reset are refused (the reset request still answers `202` and sends nothing), while
+invitations can still be created. Owners are exempt and keep password sign-in as a break-glass. Out of
+scope for now: RP-initiated logout, group-to-role mapping, DNS domain verification, SAML and SCIM.
+
 - **CORS** on the Query API is off unless configured; the dashboard is served from the same origin.
 - **Public rate limit.** The Recommender limits `/recommend` and `/flags` per client IP (6,000 requests
   per minute by default, `Recommender__RequestsPerMinutePerIp`, `0` disables it) and answers `429` with
@@ -609,6 +686,7 @@ The system is verified end to end against the real stack rather than with mocks:
 | `destinations-test.ps1` | signed webhook batches and event filters, pause/resume, failing receivers, a customer Kafka topic, a customer S3 export with gzip NDJSON, write-only secrets and member access |
 | `rfm-lifecycle-test.ps1` | one customer per RFM segment with known scores (ties, merged identities, orders without `order_id`, invalid amounts), `rfm_segment` cohorts, every lifecycle state per day and the look-back |
 | `auth-test.ps1`, `settings-test.ps1` | sessions, roles, API keys, CORS, forwarded headers, StarRocks grants |
+| `sso-test.ps1` | OIDC discovery, authorization code + PKCE with the local Dex profile, JIT provisioning and a second login, callback replay, binding-cookie mismatch, email-domain rejection, enforcement and cleanup |
 | `web-test.ps1` | visitors, pageviews, sessions, bounces and durations against hand-built sessions (including a merged identity, a session without a pageview, a pageview without a session and an earlier custom event), local-time buckets, the previous period, entry pages, referrers, UTM values, devices, filters, cache, access and project isolation |
 | `heatmap-test.ps1` | disabled/enabled autocapture ingestion, known-answer bins, selectors/visitors, page list and host, viewport filters, rage clicks, validation, read-key access and project isolation |
 | `experiments-test.ps1` | conversion, funnel, window and revenue results against hand-built data with z, t, p and intervals from scipy, secondary metrics, sample size, result notifications, excluded persons, conversions before exposure, SRM on skewed data, the variant lock, access and project isolation |

@@ -43,6 +43,11 @@ x-query-api-environment: &query-api-environment
   Alerts__RunJob: "false"
   Destinations__EncryptionKey: ${DESTINATIONS_ENCRYPTION_KEY:?Missing DESTINATIONS_ENCRYPTION_KEY in .env - run run-local.ps1}
   Destinations__AllowPrivateTargets: "true"
+  Sso__EncryptionKey: ${SSO_ENCRYPTION_KEY:?Missing SSO_ENCRYPTION_KEY in .env - run run-local.ps1}
+  Sso__AllowHttpIssuers: "true"
+  Sso__AllowPrivateIdentityProviders: "true"
+  Sso__BackchannelRewrites__0__From: http://localhost:5556
+  Sso__BackchannelRewrites__0__To: http://dex:5556
   ObjectStore__Endpoint: http://object-store:8333
   ObjectStore__Bucket: reapdeep-replay
   ObjectStore__AccessKey: ${OBJECT_STORE_ACCESS_KEY:?Missing OBJECT_STORE_ACCESS_KEY in .env - run run-local.ps1}
@@ -250,6 +255,21 @@ services:
       retries: 12
       start_period: 10s
     restart: "no"
+
+  dex:
+    image: ghcr.io/dexidp/dex:v2.46.1
+    container_name: reapdeep-dex
+    profiles: ["sso"]
+    mem_limit: 128m
+    ports:
+      - "127.0.0.1:5556:5556"
+    environment:
+      DEX_CLIENT_SECRET: ${DEX_CLIENT_SECRET:?Missing DEX_CLIENT_SECRET in .env - run run-local.ps1}
+    volumes:
+      - ./dex/config.yaml:/etc/dex/config.yaml:ro
+    entrypoint: ["/usr/local/bin/dex"]
+    command: ["serve", "/etc/dex/config.yaml"]
+    restart: unless-stopped
 
   clickhouse:
     image: clickhouse/clickhouse-server:26.8.54.12
