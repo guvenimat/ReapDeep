@@ -148,7 +148,7 @@ function Ensure-PerfGroups($session) {
 
 Step "Building the load test tool"
 $inNetwork = Build-LoadTestTool $toolOut
-$pgHost, $srHost, $queryApi = if ($inNetwork) { "postgres", "starrocks", "http://query-api:8001" } else { "localhost", "localhost", "http://localhost:8001" }
+$pgHost, $srHost, $queryApi = if ($inNetwork) { "postgres", "starrocks", "http://query-api:8080" } else { "localhost", "localhost", "http://localhost:8001" }
 $pg = "Host=$pgHost;Port=5432;Database=reapdeep;Username=reapdeep;Password=$($envValues.POSTGRES_PASSWORD)"
 $sr = "Server=$srHost;Port=9030;User ID=root;Database=analytics;ConnectionReset=false"
 
