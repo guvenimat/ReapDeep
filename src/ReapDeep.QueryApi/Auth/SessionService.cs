@@ -1,9 +1,20 @@
 using ReapDeep.QueryApi.Infrastructure;
+using ReapDeep.QueryApi.Sso;
 using ReapDeep.ServiceDefaults;
 
 namespace ReapDeep.QueryApi.Auth;
 
-public sealed class SessionService(AccountRepository accounts, AuthCache cache, AuthOptions options, RegionOptions regions, ILogger<SessionService> log)
+public enum PasswordSignInOutcome
+{
+    SignedIn,
+    InvalidCredentials,
+    SsoRequired,
+}
+
+public sealed record PasswordSignInResult(PasswordSignInOutcome Outcome, MeResponse? Me);
+
+public sealed class SessionService(AccountRepository accounts, AuthCache cache, AuthOptions options, RegionOptions regions, SsoRepository sso,
+    ILogger<SessionService> log)
 {
     public const string CookieName = "rd_session";
     readonly TimeSpan _lifetime = options.SessionLifetime;
@@ -29,12 +40,14 @@ public sealed class SessionService(AccountRepository accounts, AuthCache cache, 
             ? ProjectContext.Create(p.Id, p.Timezone, p.Role, me.User.Id, log, dataRegion: p.DataRegion)
             : null;
 
-    public async Task<MeResponse?> SignInAsync(HttpContext ctx, string email, string password)
+    public async Task<PasswordSignInResult> SignInAsync(HttpContext ctx, string email, string password)
     {
         var ct = ctx.RequestAborted;
         var credentials = await accounts.FindCredentialsAsync(NormalizeEmail(email), ct);
-        if (!PasswordHasher.Verify(password, credentials?.PasswordHash) || credentials is null) return null;
-        return await SignInUserAsync(ctx, credentials.Id);
+        if (!PasswordHasher.Verify(password, credentials?.PasswordHash) || credentials is null)
+            return new(PasswordSignInOutcome.InvalidCredentials, null);
+        if (await sso.IsPasswordSignInBlockedAsync(credentials.Id, ct)) return new(PasswordSignInOutcome.SsoRequired, null);
+        return new(PasswordSignInOutcome.SignedIn, await SignInUserAsync(ctx, credentials.Id));
     }
 
     public async Task<MeResponse?> SignInUserAsync(HttpContext ctx, long userId) => await SignInUserAsync(ctx, userId, "password", _lifetime);
