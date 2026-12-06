@@ -532,6 +532,12 @@ button.link.active { text-decoration: underline; }
 .ai-summary { font-size: 14px; line-height: 1.55; }
 .ai-section ul { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 3px; }
 .ai-verdict { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.ai-transcript { display: grid; gap: 14px; margin-bottom: 16px; }
+.ai-turn { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--border); }
+.ai-turn:first-child { border-top: 0; padding-top: 0; }
+.ai-question { margin: 0; font-weight: 600; }
+.ai-question .eyebrow { margin-right: 8px; }
+.ai-result { margin: 4px 0; }
 .ai-ask { display: flex; gap: 8px; align-items: flex-start; }
 .ai-ask textarea { flex: 1; min-height: 44px; resize: vertical; font: inherit; }
 .ai-ideas { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 8px; }

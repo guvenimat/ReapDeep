@@ -1,73 +1,193 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { api, errorMessage } from '../../api/client'
-import type { AiExperimentIdea, AiNote, AiQueryAnswer, DigestFrequency, DigestSchedule } from '../../api/types'
+import type { AiExperimentIdea, AiNote, AiQueryAnswer, AiQueryContext, Breakdown, DigestFrequency, DigestSchedule, Filter, FunnelRequest, FunnelResponse, Interval, Metric, TrendRequest, TrendResponse } from '../../api/types'
 import { ACTION_PREFIX } from '../../components/editors'
 import { Icon } from '../../components/icons'
 import { Card } from '../../components/ui'
+import { Legend } from '../../components/charts/common'
+import { TimeChart } from '../../components/charts/TimeChart'
+import { FunnelChart } from '../../components/charts/FunnelChart'
 import { AiAnswerView } from './AiAnswer'
 import { useAiFeature } from './AiAccess'
 import { useQuery } from '../../lib/hooks'
 import { dateTime } from '../../lib/format'
 import { useCanEdit } from '../../lib/access'
+import { funnelBody, funnelGroups, type FunnelState } from '../funnels/Funnels'
+import { trendBody, trendChartSeries, visibleResults, type TrendState } from '../trends/Trends'
+import type { Range } from '../../app/route'
 
-type Item = { event?: string; action?: string; metric?: string; property?: string }
+type Item = { event?: string; action?: string; metric?: string; property?: string; group_type?: string }
+type Query = Record<string, unknown> & {
+  series?: Item[]
+  steps?: Item[]
+  interval?: Interval
+  date_from?: string
+  date_to?: string
+  filters?: Filter[]
+  breakdown?: Breakdown
+  deduplicate?: boolean
+  formula?: string
+  compare?: boolean
+  window_seconds?: number
+  sampling?: number
+  aggregation_group_type?: string
+}
 const ref = (i: Item) => (i.action ? ACTION_PREFIX + i.action : i.event ?? '')
+const queryOf = (a: AiQueryAnswer) => a.query as Query
+
+function rangeOf(a: AiQueryAnswer): Range {
+  const q = queryOf(a)
+  return q.date_from
+    ? { preset: 'custom', from: q.date_from.slice(0, 10), to: q.date_to?.slice(0, 10) }
+    : { preset: '30d' }
+}
+
+export function trendStateFromAnswer(a: AiQueryAnswer): TrendState {
+  const q = queryOf(a)
+  return {
+    series: (q.series ?? []).map((s) => ({
+      event: ref(s), metric: (s.metric as Metric | undefined) ?? 'total',
+      ...(s.property ? { property: s.property } : {}), ...(s.group_type ? { group_type: s.group_type } : {}),
+    })),
+    interval: q.interval,
+    filters: q.filters ?? [],
+    breakdown: q.breakdown,
+    deduplicate: q.deduplicate ?? false,
+    chart: 'line',
+    formula: q.formula,
+    compare: q.compare ?? false,
+  }
+}
+
+export function funnelStateFromAnswer(a: AiQueryAnswer): FunnelState {
+  const q = queryOf(a)
+  return {
+    steps: (q.steps ?? []).map(ref),
+    window_seconds: q.window_seconds ?? 7 * 86400,
+    filters: q.filters ?? [],
+    breakdown: q.breakdown,
+    sampling: q.sampling ?? 1,
+    ...(q.aggregation_group_type ? { aggregation_group_type: q.aggregation_group_type } : {}),
+  }
+}
 
 export function queryHref(a: AiQueryAnswer): string {
-  const q = a.query as Record<string, unknown> & { date_from?: string; date_to?: string }
-  const range = q.date_from ? `range=custom&from=${encodeURIComponent(q.date_from.slice(0, 10))}${q.date_to ? `&to=${encodeURIComponent(q.date_to.slice(0, 10))}` : ''}` : 'range=30d'
-  const state = a.kind === 'trends'
-    ? {
-        series: ((q.series as Item[]) ?? []).map((s) => ({ event: ref(s), metric: s.metric ?? 'total', ...(s.property ? { property: s.property } : {}) })),
-        ...(q.interval ? { interval: q.interval } : {}), filters: q.filters ?? [], ...(q.breakdown ? { breakdown: q.breakdown } : {}),
-        deduplicate: false, chart: 'line', compare: false,
-      }
-    : {
-        steps: ((q.steps as Item[]) ?? []).map(ref), window_seconds: q.window_seconds ?? 7 * 86400, filters: q.filters ?? [],
-        ...(q.breakdown ? { breakdown: q.breakdown } : {}), sampling: 1,
-      }
+  const q = queryOf(a)
+  const range = q.date_from
+    ? `range=custom&from=${encodeURIComponent(q.date_from.slice(0, 10))}${q.date_to ? `&to=${encodeURIComponent(q.date_to.slice(0, 10))}` : ''}`
+    : 'range=30d'
+  const state = a.kind === 'trends' ? trendStateFromAnswer(a) : funnelStateFromAnswer(a)
   return `#/${a.kind}?${range}&q=${encodeURIComponent(JSON.stringify(state))}`
 }
 
+function TurnResult({ answer }: { answer: AiQueryAnswer }) {
+  const key = `${answer.kind}:${JSON.stringify(answer.query)}`
+  const result = useQuery<TrendResponse | FunnelResponse>((signal) => {
+    const range = rangeOf(answer)
+    return answer.kind === 'trends'
+      ? api.trends(trendBody(trendStateFromAnswer(answer), range) as TrendRequest, signal)
+      : api.funnels(funnelBody(funnelStateFromAnswer(answer), range) as FunnelRequest, signal)
+  }, [key])
+  if (result.error) return <p className="form-message error" role="alert">{result.error}</p>
+  if (!result.data) return <p className="muted small">Loading the result…</p>
+  if (answer.kind === 'trends') {
+    const data = result.data as TrendResponse
+    const state = trendStateFromAnswer(answer)
+    const current = visibleResults(data).filter((r) => !r.compare)
+    const buckets = current[0]?.data.map((d) => d.bucket) ?? []
+    if (buckets.length === 0) return <p className="muted small">No data in this range.</p>
+    const series = trendChartSeries(data, state.breakdown?.property)
+    return (
+      <div className="ai-result">
+        <Legend items={series.map((s) => ({ label: s.label, colorIndex: s.colorIndex, dashed: s.dashed }))} />
+        <TimeChart buckets={buckets} interval={data.interval} series={series} mode="line" />
+      </div>
+    )
+  }
+  const data = result.data as FunnelResponse
+  const state = funnelStateFromAnswer(answer)
+  const groups = funnelGroups(data, state.breakdown?.property)
+  const steps = data.results[0]?.steps.map((s) => s.event) ?? []
+  if (steps.length === 0) return <p className="muted small">No data in this range.</p>
+  return (
+    <div className="ai-result">
+      <Legend items={groups.map((g) => ({ label: g.label, colorIndex: g.colorIndex }))} />
+      <FunnelChart steps={steps} groups={groups} />
+    </div>
+  )
+}
+
+type Turn = { id: number; question: string; answer?: AiQueryAnswer; error?: string }
+
+export function conversationHistory(questions: string[]): string[] {
+  return questions.slice(-5)
+}
+
 function Ask() {
+  const [turns, setTurns] = useState<Turn[]>([])
   const [question, setQuestion] = useState('')
-  const [answer, setAnswer] = useState<AiQueryAnswer>()
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string>()
+  const nextId = useRef(0)
+  const lastAnswer = turns.toReversed().find((t) => t.answer)?.answer
+  const hasAnswer = lastAnswer !== undefined
   const ask = async (e: FormEvent) => {
     e.preventDefault()
-    if (!question.trim()) return
+    const text = question.trim()
+    if (!text) return
+    const id = nextId.current++
+    const context: AiQueryContext | undefined = lastAnswer
+      ? { kind: lastAnswer.kind, query: lastAnswer.query, history: conversationHistory(turns.map((t) => t.question)) }
+      : undefined
+    setTurns((current) => [...current, { id, question: text }])
+    setQuestion('')
     setBusy(true)
-    setError(undefined)
-    setAnswer(undefined)
     try {
-      setAnswer(await api.aiQuery(question.trim()))
+      const answer = await api.aiQuery(text, context)
+      setTurns((current) => current.map((t) => (t.id === id ? { ...t, answer } : t)))
     } catch (err) {
-      setError(errorMessage(err))
+      const message = errorMessage(err)
+      setTurns((current) => current.map((t) => (t.id === id ? { ...t, error: message } : t)))
     } finally {
       setBusy(false)
     }
   }
+  const reset = () => {
+    setTurns([])
+    setQuestion('')
+  }
   return (
     <Card className="ai-card" title={<><Icon name="search" />Ask a question</>}
-      meta="Turns a question into a trend or funnel you can open and adjust; the model sees event and property names, never people">
-      <form className="ai-ask" onSubmit={ask}>
-        <textarea rows={2} maxLength={500} value={question} onChange={(e) => setQuestion(e.target.value)} aria-label="Question"
-          placeholder="e.g. How many people bought on mobile each day last month? / Funnel from product_viewed to purchase this week" />
-        <button type="submit" className="primary" disabled={busy || !question.trim()}>{busy ? 'Thinking…' : 'Ask'}</button>
-      </form>
-      {error && <p className="form-message error" role="alert">{error}</p>}
-      {answer && (
-        <div className="ai-answer" data-ai-query={answer.kind}>
-          <p className="ai-summary">{answer.explanation || `A ${answer.kind === 'trends' ? 'trend' : 'funnel'} for your question.`}</p>
-          <a className="insight-link" href={queryHref(answer)} data-ai-open=""><Icon name={answer.kind} />Open in {answer.kind === 'trends' ? 'Trends' : 'Funnels'}</a>
-          <details>
-            <summary className="muted small">Request</summary>
-            <pre className="json">{JSON.stringify(answer.query, null, 2)}</pre>
-          </details>
-          <p className="footnote">Written by {answer.model}{answer.cached ? ' · cached' : ''}; the analysis itself runs in ReapDeep.</p>
+      actions={turns.length > 0 ? <button type="button" data-ai-reset="" onClick={reset}>New conversation</button> : undefined}
+      meta="Follow up in the same conversation; the model sees event and property names, never people">
+      {turns.length > 0 && (
+        <div className="ai-transcript">
+          {turns.map((turn) => (
+            <article className="ai-turn" data-ai-turn={turn.id} key={turn.id}>
+              <p className="ai-question"><span className="eyebrow">You</span>{turn.question}</p>
+              {turn.error && <p className="form-message error" role="alert">{turn.error}</p>}
+              {!turn.answer && !turn.error && <p className="muted small">Thinking…</p>}
+              {turn.answer && (
+                <div className="ai-answer" data-ai-query={turn.answer.kind}>
+                  <p className="ai-summary">{turn.answer.explanation || `A ${turn.answer.kind === 'trends' ? 'trend' : 'funnel'} for your question.`}</p>
+                  <TurnResult answer={turn.answer} />
+                  <a className="insight-link" href={queryHref(turn.answer)} data-ai-open=""><Icon name={turn.answer.kind} />Open in {turn.answer.kind === 'trends' ? 'Trends' : 'Funnels'}</a>
+                  <details>
+                    <summary className="muted small">Request</summary>
+                    <pre className="json">{JSON.stringify(turn.answer.query, null, 2)}</pre>
+                  </details>
+                  <p className="footnote">Written by {turn.answer.model}{turn.answer.cached ? ' · cached' : ''}; the analysis itself runs in ReapDeep.</p>
+                </div>
+              )}
+            </article>
+          ))}
         </div>
       )}
+      <form className="ai-ask" onSubmit={ask}>
+        <textarea rows={2} maxLength={500} value={question} onChange={(e) => setQuestion(e.target.value)}
+          data-ai-followup="" aria-label={hasAnswer ? 'Ask a follow-up' : 'Ask a question'}
+          placeholder={hasAnswer ? 'e.g. break it down by $device_type / compare with last month' : 'e.g. How many people bought on mobile each day last month? / Funnel from product_viewed to purchase this week'} />
+        <button type="submit" className="primary" disabled={busy || !question.trim()}>{busy ? 'Thinking…' : hasAnswer ? 'Follow up' : 'Ask'}</button>
+      </form>
     </Card>
   )
 }

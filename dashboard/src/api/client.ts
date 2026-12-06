@@ -1,4 +1,4 @@
-import type { FunnelCorrelationResponse, FunnelPropertyResponse, SampleSize, StickinessResponse, NotificationItem, NotificationPreference, MemberLink, PlatformAuditEntry, AiNote, DigestSchedule, DigestFrequency, AiAccess, AiFeature, PlatformOrganization, AiAnswer, AiQueryAnswer, ActionDef, Annotation,
+import type { FunnelCorrelationResponse, FunnelPropertyResponse, SampleSize, StickinessResponse, NotificationItem, NotificationPreference, MemberLink, PlatformAuditEntry, AiNote, DigestSchedule, DigestFrequency, AiAccess, AiFeature, PlatformOrganization, AiAnswer, AiQueryAnswer, AiQueryContext, ActionDef, Annotation,
   Alert, AlertEvent, AlertInput, AlertTestInput, AlertTestResult, RootCauseResponse, DestinationRow, DestinationBody, DestinationCreateResponse, DestinationSecretResponse, DestinationTestResponse, DestinationExportsResponse, DestinationExportAcceptedResponse, DestinationsResponse, AccountDeletionResponse, AuthTokenInfo, Experiment, ExperimentInput, ExperimentResults, FeatureFlag, FlagInput,
   ApiKey, CatalogItem, CatalogItemDetail, CatalogItemInput, Cohort, CohortDefinition, CohortKind, CohortPerson, Dashboard, DashboardSummary, DateRange, DeletionRequest, EventRow, FunnelPersonsResponse, FunnelRequest, FunnelResponse, Insight, InsightKind,
   HitRate, KeyScope, Me, Member, Metadata, ModelRun, LifecycleResponse, PathsResponse, WebAnalyticsResponse, HeatmapRequest, HeatmapResponse, AutocaptureSettings, ReplayChunksResponse, ReplaySessionDetail, ReplaySessionsResponse, ReplaySettings, Person, PersonCohortsResponse, RecommendationPerformanceResponse, RetentionResponse, RfmMigrationResponse, RfmPerson, RfmResponse, Role, TrendRequest, TrendResponse, ProjectDetail, CurrencySettings, GroupDetail, GroupTypesResponse, GroupsResponse,
@@ -160,7 +160,8 @@ export const api = {
   platformAudit: (signal?: AbortSignal) => request<{ entries: PlatformAuditEntry[] }>('GET', '/api/v1/platform/audit?limit=50', undefined, signal),
   explainExperiment: (id: number) => request<AiAnswer>('POST', `/api/v1/experiments/${id}/explain`),
   explainInsight: (kind: 'trends' | 'funnels' | 'retention', query: object) => request<AiAnswer>('POST', '/api/v1/ai/explain', { kind, query }),
-  aiQuery: (question: string) => request<AiQueryAnswer>('POST', '/api/v1/ai/query', { question }),
+  aiQuery: (question: string, context?: AiQueryContext) =>
+    request<AiQueryAnswer>('POST', '/api/v1/ai/query', context ? { question, context } : { question }),
   aiDigest: () => request<AiAnswer>('POST', '/api/v1/ai/digest'),
   funnelCorrelation: (body: object, signal?: AbortSignal) => request<FunnelCorrelationResponse>('POST', '/api/v1/query/funnels/correlation', body, signal),
   funnelPropertyCorrelation: (body: object, signal?: AbortSignal) =>
