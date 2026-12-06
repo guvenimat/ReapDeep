@@ -81,6 +81,54 @@ public sealed class DashboardRepository(NpgsqlDataSource db)
         return SetItemsResult.Updated;
     }
 
+    public async Task<long> CreateWithInsightsAsync(long projectId, string name, string description, long createdBy,
+        IReadOnlyList<(string Name, string Kind, string Query)> insights, CancellationToken ct)
+    {
+        await using var conn = await db.OpenConnectionAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        long dashboardId;
+        await using (var cmd = new NpgsqlCommand("""
+            INSERT INTO dashboards (project_id, name, description, created_by)
+            VALUES (@ProjectId, @Name, @Description, @CreatedBy) RETURNING id
+            """, conn, tx))
+        {
+            cmd.Parameters.Add(new NpgsqlParameter<long> { ParameterName = "ProjectId", TypedValue = projectId });
+            cmd.Parameters.Add(new NpgsqlParameter<string> { ParameterName = "Name", TypedValue = name });
+            cmd.Parameters.Add(new NpgsqlParameter<string> { ParameterName = "Description", TypedValue = description });
+            cmd.Parameters.Add(new NpgsqlParameter<long> { ParameterName = "CreatedBy", TypedValue = createdBy });
+            dashboardId = (long)(await cmd.ExecuteScalarAsync(ct))!;
+        }
+
+        var ids = new List<long>(insights.Count);
+        foreach (var insight in insights)
+        {
+            await using var cmd = new NpgsqlCommand("""
+                INSERT INTO insights (project_id, name, kind, query, created_by)
+                VALUES (@ProjectId, @Name, @Kind, @Query::jsonb, @CreatedBy) RETURNING id
+                """, conn, tx);
+            cmd.Parameters.Add(new NpgsqlParameter<long> { ParameterName = "ProjectId", TypedValue = projectId });
+            cmd.Parameters.Add(new NpgsqlParameter<string> { ParameterName = "Name", TypedValue = insight.Name });
+            cmd.Parameters.Add(new NpgsqlParameter<string> { ParameterName = "Kind", TypedValue = insight.Kind });
+            cmd.Parameters.Add(new NpgsqlParameter<string> { ParameterName = "Query", TypedValue = insight.Query });
+            cmd.Parameters.Add(new NpgsqlParameter<long> { ParameterName = "CreatedBy", TypedValue = createdBy });
+            ids.Add((long)(await cmd.ExecuteScalarAsync(ct))!);
+        }
+
+        for (var position = 0; position < ids.Count; position++)
+        {
+            await using var cmd = new NpgsqlCommand("""
+                INSERT INTO dashboard_items (dashboard_id, insight_id, position) VALUES (@DashboardId, @InsightId, @Position)
+                """, conn, tx);
+            cmd.Parameters.Add(new NpgsqlParameter<long> { ParameterName = "DashboardId", TypedValue = dashboardId });
+            cmd.Parameters.Add(new NpgsqlParameter<long> { ParameterName = "InsightId", TypedValue = ids[position] });
+            cmd.Parameters.Add(new NpgsqlParameter<int> { ParameterName = "Position", TypedValue = position });
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+
+        await tx.CommitAsync(ct);
+        return dashboardId;
+    }
+
     public async Task<bool> DeleteAsync(long projectId, long id, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
