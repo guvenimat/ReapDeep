@@ -316,20 +316,23 @@ public final class ReapDeep {
     }
 
     public func getFlag(_ key: String) -> FlagValue? {
-        workQueue.sync {
+        let result: (value: FlagValue, expose: Bool)? = workQueue.sync {
             guard let value = self.state.flags[key] else { return nil }
-            if !self.state.optedOut {
-                let token = "\(key)\n\(Self.exposureToken(value))"
-                if !self.exposureCache.contains(token) {
-                    self.exposureCache.insert(token)
-                    self.captureLocked("$feature_flag_called", properties: [
-                        "$feature_flag": .string(key),
-                        "$feature_flag_response": value.exposureValue,
-                    ])
-                }
-            }
-            return value
+            guard !self.state.optedOut else { return (value, false) }
+            let token = "\(key)\n\(Self.exposureToken(value))"
+            return (value, self.exposureCache.insert(token).inserted)
         }
+        guard let result else { return nil }
+        if result.expose {
+            let properties: [String: JSONValue] = [
+                "$feature_flag": .string(key),
+                "$feature_flag_response": result.value.exposureValue,
+            ]
+            workQueue.async {
+                self.captureLocked("$feature_flag_called", properties: properties)
+            }
+        }
+        return result.value
     }
 
     public func isEnabled(_ key: String) -> Bool {
@@ -373,48 +376,52 @@ public final class ReapDeep {
         _ options: RecommendOptions = RecommendOptions(),
         completion: @escaping (Result<[RecommendationItem], ReapDeepError>) -> Void
     ) {
-        if workQueue.sync(execute: { state.optedOut }) {
-            completion(.failure(ReapDeepError("opted out")))
-            return
-        }
-        guard let recommenderHost = recommenderHost else {
-            completion(.failure(ReapDeepError("recommenderHost is required")))
-            return
-        }
-        var query = [
-            URLQueryItem(name: "api_key", value: apiKey),
-            URLQueryItem(name: "model", value: options.model),
-        ]
-        if let itemId = options.itemId { query.append(URLQueryItem(name: "item_id", value: itemId)) }
-        if let category = options.category { query.append(URLQueryItem(name: "category", value: category)) }
-        if let limit = options.limit { query.append(URLQueryItem(name: "limit", value: String(limit))) }
-        if let maxPerCategory = options.maxPerCategory {
-            query.append(URLQueryItem(name: "max_per_category", value: String(maxPerCategory)))
-        }
-        if let fallback = options.fallback { query.append(URLQueryItem(name: "fallback", value: fallback)) }
-        if let distinctId = options.distinctId { query.append(URLQueryItem(name: "distinct_id", value: distinctId)) }
-        if let expires = options.expires { query.append(URLQueryItem(name: "expires", value: String(expires))) }
-        if let signature = options.signature { query.append(URLQueryItem(name: "signature", value: signature)) }
-        guard let url = Self.makeURL(host: recommenderHost, path: "/recommend", query: query) else {
-            completion(.failure(ReapDeepError("invalid recommender host")))
-            return
-        }
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        transport.send(request) { result in
-            switch result {
-            case .failure(let error):
-                completion(.failure(ReapDeepError(error.localizedDescription)))
-            case .success(let response):
-                guard response.statusCode == 200 else {
-                    completion(.failure(ReapDeepError("recommend request failed", statusCode: response.statusCode)))
-                    return
+        workQueue.async {
+            guard !self.state.optedOut else {
+                completion(.failure(ReapDeepError("opted out")))
+                return
+            }
+            guard let recommenderHost = self.recommenderHost else {
+                completion(.failure(ReapDeepError("recommenderHost is required")))
+                return
+            }
+            var query = [
+                URLQueryItem(name: "api_key", value: self.apiKey),
+                URLQueryItem(name: "model", value: options.model),
+            ]
+            if let itemId = options.itemId { query.append(URLQueryItem(name: "item_id", value: itemId)) }
+            if let category = options.category { query.append(URLQueryItem(name: "category", value: category)) }
+            if let limit = options.limit { query.append(URLQueryItem(name: "limit", value: String(limit))) }
+            if let maxPerCategory = options.maxPerCategory {
+                query.append(URLQueryItem(name: "max_per_category", value: String(maxPerCategory)))
+            }
+            if let fallback = options.fallback { query.append(URLQueryItem(name: "fallback", value: fallback)) }
+            if let distinctId = options.distinctId { query.append(URLQueryItem(name: "distinct_id", value: distinctId)) }
+            if let expires = options.expires { query.append(URLQueryItem(name: "expires", value: String(expires))) }
+            if let signature = options.signature { query.append(URLQueryItem(name: "signature", value: signature)) }
+            guard let url = Self.makeURL(host: recommenderHost, path: "/recommend", query: query) else {
+                completion(.failure(ReapDeepError("invalid recommender host")))
+                return
+            }
+            var request = URLRequest(url: url)
+            request.httpMethod = "GET"
+            self.transport.send(request) { result in
+                self.workQueue.async {
+                    switch result {
+                    case .failure(let error):
+                        completion(.failure(ReapDeepError(error.localizedDescription)))
+                    case .success(let response):
+                        guard response.statusCode == 200 else {
+                            completion(.failure(ReapDeepError("recommend request failed", statusCode: response.statusCode)))
+                            return
+                        }
+                        guard let decoded = try? JSONDecoder().decode(RecommendResponse.self, from: response.body) else {
+                            completion(.failure(ReapDeepError("invalid recommend response")))
+                            return
+                        }
+                        completion(.success(decoded.items))
+                    }
                 }
-                guard let decoded = try? JSONDecoder().decode(RecommendResponse.self, from: response.body) else {
-                    completion(.failure(ReapDeepError("invalid recommend response")))
-                    return
-                }
-                completion(.success(decoded.items))
             }
         }
     }
