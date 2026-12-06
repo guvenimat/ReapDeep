@@ -103,7 +103,7 @@ static class Seeder
             ),
             ts
         FROM (
-            SELECT i, r, h4, h5, h6, h7,
+            SELECT i, r, h3, h4, h5, h6, h7,
                 seconds_add('{day:yyyy-MM-dd} 00:00:00', h2 % 86400) AS ts,
                 concat('v', (h3 % {VisitorsPerDay} + {d * VisitorShiftPerDay})) AS did,
                 element_at(['/', '/products', '/products/42', '/products/117', '/cart', '/checkout', '/pricing', '/blog/launch', '/account', '/search'], h4 % 10 + 1) AS path,
