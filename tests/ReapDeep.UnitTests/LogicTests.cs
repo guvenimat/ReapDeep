@@ -183,6 +183,34 @@ public class MembershipRulesTests
         var roles = new Dictionary<long, string> { [1] = Roles.Owner, [2] = Roles.Owner };
         Assert.Equal(MembershipError.None, MembershipRules.CanChange(Roles.Owner, roles, 1, Roles.Editor));
     }
+
+    [Fact]
+    public void Viewer_and_editor_cannot_manage() =>
+        Assert.False(Roles.CanManage(Roles.Viewer) || Roles.CanManage(Roles.Editor));
+
+    [Fact]
+    public void Owner_and_admin_always_have_all_projects()
+    {
+        Assert.Equal(MembershipError.None, MembershipRules.NormalizeAccess(Roles.Owner, false, null, out var ownerAll, out var ownerIds));
+        Assert.True(ownerAll);
+        Assert.Empty(ownerIds);
+        Assert.Equal(MembershipError.None, MembershipRules.NormalizeAccess(Roles.Admin, null, null, out var adminAll, out _));
+        Assert.True(adminAll);
+    }
+
+    [Fact]
+    public void Project_access_is_normalized()
+    {
+        Assert.Equal(MembershipError.None, MembershipRules.NormalizeAccess(Roles.Editor, false, [3, 2, 3], out var all, out var ids));
+        Assert.False(all);
+        Assert.Equal([2L, 3L], ids);
+        Assert.Equal(MembershipError.None, MembershipRules.NormalizeAccess(Roles.Viewer, true, null, out var viewerAll, out var viewerIds));
+        Assert.True(viewerAll);
+        Assert.Empty(viewerIds);
+        Assert.Equal(MembershipError.InvalidProjectAccess, MembershipRules.NormalizeAccess(Roles.Editor, null, [1], out _, out _));
+        Assert.Equal(MembershipError.InvalidProjectAccess, MembershipRules.NormalizeAccess(Roles.Editor, true, [1], out _, out _));
+        Assert.Equal(MembershipError.InvalidProjectAccess, MembershipRules.NormalizeAccess(Roles.Editor, false, null, out _, out _));
+    }
 }
 
 public class DapperConventionTests

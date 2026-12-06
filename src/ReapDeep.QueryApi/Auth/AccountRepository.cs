@@ -28,7 +28,11 @@ public sealed class AccountRepository(NpgsqlDataSource db)
             FROM organization_members m
             JOIN organizations o ON o.id = m.organization_id
             JOIN projects p ON p.organization_id = o.id
-            WHERE m.user_id = @UserId ORDER BY o.id, p.id
+            WHERE m.user_id = @UserId
+              AND (m.all_projects OR EXISTS (
+                  SELECT 1 FROM member_projects mp
+                  WHERE mp.user_id = m.user_id AND mp.project_id = p.id))
+            ORDER BY o.id, p.id
             """, new { UserId = user.Id });
         return new MeResponse(user, projects.AsList());
     }

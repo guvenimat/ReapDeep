@@ -96,7 +96,7 @@ namespace ReapDeep.QueryApi.Infrastructure;
 [JsonSerializable(typeof(MeResponse))]
 [JsonSerializable(typeof(ApiKeyRepository.ActiveKey))]
 [JsonSerializable(typeof(AddMemberRequest))]
-[JsonSerializable(typeof(RoleChangeRequest))]
+[JsonSerializable(typeof(MemberUpdateRequest))]
 [JsonSerializable(typeof(MemberRow))]
 [JsonSerializable(typeof(MembersResponse))]
 [JsonSerializable(typeof(CreateApiKeyRequest))]
