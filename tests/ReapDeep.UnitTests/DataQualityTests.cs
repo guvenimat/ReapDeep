@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using ReapDeep.Analytics.DataQuality;
 using ReapDeep.Analytics.Privacy;
 using ReapDeep.Ingestion.Definitions;
+using ReapDeep.Ingestion.Privacy;
 using ReapDeep.QueryApi.DataQuality;
 
 namespace ReapDeep.UnitTests;
@@ -249,5 +250,49 @@ public class SensitiveDataRulesTests
     {
         Assert.Null(SensitiveDataRules.Classify("a@b.c"));
         Assert.Null(SensitiveDataRules.Classify(new string('a', 257)));
+    }
+}
+
+public class SensitiveDataTrackerTests
+{
+    static Dictionary<string, JsonElement> Props(string json) =>
+        JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!;
+
+    [Fact]
+    public void Event_and_person_values_are_found_once()
+    {
+        var tracker = new SensitiveDataTracker();
+        tracker.Observe(1, "signup", Props("""{"qa_contact":"qa.user@example.com","$set":{"qa_phone":"+90 100 000 00 01"}}"""));
+        tracker.Observe(1, "signup", Props("""{"qa_contact":"qa.user@example.com","$set":{"qa_phone":"+90 100 000 00 01"}}"""));
+
+        var findings = tracker.Drain(10);
+        Assert.Contains(findings, f => f is { Scope: "event", Property: "qa_contact", Kind: "email", Event: "signup" });
+        Assert.Contains(findings, f => f is { Scope: "person", Property: "qa_phone", Kind: "phone", Event: "signup" });
+        Assert.Equal(2, findings.Count);
+        Assert.Empty(tracker.Drain(10));
+    }
+
+    [Fact]
+    public void Skipped_names_and_non_strings_are_ignored()
+    {
+        var tracker = new SensitiveDataTracker();
+        tracker.Observe(1, "signup", Props("""
+            {"$ip":"qa.user@example.com","$groups":{"x":"qa.user@example.org"},
+             "$feature_flag":"qa.user@example.com","$lib":"qa.user@example.com",
+             "qa_count":4111111111111111,
+             "$set":{"$lib_version":"4111 1111 1111 1111"}}
+            """));
+
+        Assert.Empty(tracker.Drain(10));
+    }
+
+    [Fact]
+    public void Data_is_checked_per_project()
+    {
+        var tracker = new SensitiveDataTracker();
+        tracker.Observe(1, "signup", Props("""{"qa_contact":"qa.user@example.com"}"""));
+        tracker.Observe(2, "signup", Props("""{"qa_contact":"qa.user@example.com"}"""));
+
+        Assert.Equal(2, tracker.Drain(10).Select(f => f.ProjectId).Distinct().Count());
     }
 }

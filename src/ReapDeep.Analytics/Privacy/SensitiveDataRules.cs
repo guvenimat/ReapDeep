@@ -14,6 +14,15 @@ public static partial class SensitiveDataRules
 {
     public const int MinLength = 5;
     public const int MaxLength = 256;
+    public const string NotificationKind = "sensitive_data";
+
+    public static string KindName(SensitiveKind kind) => kind switch
+    {
+        SensitiveKind.Email => "email",
+        SensitiveKind.Phone => "phone",
+        SensitiveKind.NationalId => "national_id",
+        _ => "card",
+    };
 
     static readonly char[] Separators = [' ', '\t', '\r', '\n', ',', ';', ':', '(', ')', '[', ']', '<', '>', '"', '\'', '|'];
 
