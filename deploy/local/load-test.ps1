@@ -209,7 +209,11 @@ if (-not $SkipBench) {
     Step "Performance API setup (flag, experiment, group type)"
     $session = Connect-PerfApi
     Ensure-PerfExperiment $session
-    if (-not $SkipSeed) { Ensure-PerfGroups $session }
+    $needsGroups = (-not $SkipSeed) -or [string]::IsNullOrWhiteSpace($Scenarios) -or $Scenarios -match '(?i)(^|,)\s*(groups|group-breakdown|g1|gb1)\s*(,|$)'
+    if ($needsGroups) {
+        try { $null = Invoke-PerfApi $session "GET" "/groups/detail?type=company&key=c0" }
+        catch { Ensure-PerfGroups $session }
+    }
     Step "Cohorts (calculated by the person worker)"
     Tool cohorts --pg $pg
     Step "Recommendation models and item_id column vs JSON"
