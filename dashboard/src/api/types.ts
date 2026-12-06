@@ -381,4 +381,5 @@ export interface DigestSchedule {
   last_run_at: string | null; last_error: string | null; timezone: string; email_available: boolean
 }
 export interface AiQueryAnswer { kind: 'trends' | 'funnels'; query: Record<string, unknown>; explanation: string; model: string; cached: boolean }
+export interface AiCohortAnswer { name: string; definition: CohortDefinition; explanation: string; model: string; cached: boolean }
 export interface AiQueryContext { kind: 'trends' | 'funnels'; query: Record<string, unknown>; history: string[] }

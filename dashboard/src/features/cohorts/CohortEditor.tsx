@@ -10,6 +10,7 @@ import {
   cleanDefinition, COUNT_OPS, definitionProblem, emptyDefinition, MAX_CONDITIONS, MAX_GROUPS, MAX_WITHIN_DAYS, newCondition, parseIds,
 } from './cohortRules'
 import { RFM_SEGMENT_KEYS, RFM_SEGMENT_NAMES, RFM_WINDOWS } from '../rfm/segments'
+import { useAiFeature } from '../ai/AiAccess'
 
 const CONDITION_TYPES: { id: CohortCondition['type']; label: string }[] = [
   { id: 'performed_event', label: 'Did event' },
@@ -29,6 +30,11 @@ export function CohortEditor({ cohort, onSaved, onCancel }: { cohort?: Cohort; o
   const [membersText, setMembersText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  const [aiSentence, setAiSentence] = useState('')
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiError, setAiError] = useState<string>()
+  const [aiExplanation, setAiExplanation] = useState<string>()
+  const ai = useAiFeature('query')
 
   const ids = parseIds(membersText)
   const problem = kind === 'dynamic' ? definitionProblem(definition) : undefined
@@ -50,6 +56,23 @@ export function CohortEditor({ cohort, onSaved, onCancel }: { cohort?: Cohort; o
       setError(errorMessage(err))
     } finally {
       setBusy(false)
+    }
+  }
+
+  const generate = async () => {
+    const sentence = aiSentence.trim()
+    if (!sentence) return
+    setAiBusy(true)
+    setAiError(undefined)
+    try {
+      const answer = await api.aiCohort(sentence)
+      setName(answer.name)
+      setDefinition(answer.definition)
+      setAiExplanation(answer.explanation)
+    } catch (err) {
+      setAiError(errorMessage(err))
+    } finally {
+      setAiBusy(false)
     }
   }
 
@@ -81,6 +104,20 @@ export function CohortEditor({ cohort, onSaved, onCancel }: { cohort?: Cohort; o
             <span className="editor-hint">
               {kind === 'dynamic' ? 'Recalculated automatically; membership follows the rules.' : 'A fixed list of persons or distinct_ids, for example from a CSV export.'}
             </span>
+          </div>
+        )}
+        {!cohort && kind === 'dynamic' && ai && (
+          <div className="editor-block" data-ai-cohort="">
+            <label className="field" htmlFor="cohort-ai-sentence"><span>Describe with AI</span>
+              <textarea id="cohort-ai-sentence" rows={2} maxLength={500} value={aiSentence}
+                onChange={(e) => setAiSentence(e.target.value)} placeholder="e.g. users who purchased at least twice in the last 30 days but never opened the app on mobile"
+                data-ai-cohort-input="" />
+            </label>
+            <div className="row">
+              <button type="button" onClick={generate} disabled={aiBusy || !aiSentence.trim()} data-ai-cohort-generate="">{aiBusy ? 'Generating…' : 'Generate'}</button>
+              {aiExplanation && <span className="editor-hint" data-ai-cohort-explanation="">{aiExplanation}</span>}
+            </div>
+            {aiError && <p className="form-message error" role="alert" data-ai-cohort-error="">{aiError}</p>}
           </div>
         )}
         <FormMessage error={error} />
