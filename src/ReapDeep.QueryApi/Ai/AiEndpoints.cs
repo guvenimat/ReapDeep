@@ -12,6 +12,7 @@ using ReapDeep.QueryApi.Analytics;
 using ReapDeep.QueryApi.Auth;
 using ReapDeep.QueryApi.Catalog;
 using ReapDeep.QueryApi.Cohorts;
+using ReapDeep.QueryApi.DataQuality;
 using ReapDeep.QueryApi.Experiments;
 using ReapDeep.QueryApi.Infrastructure;
 using ReapDeep.QueryApi.Metadata;
@@ -37,6 +38,7 @@ public static class AiEndpoints
         api.MapPost("/ai/cohort", Cohort).RequireEditor();
         api.MapPost("/ai/experiment-design", ExperimentDesign).RequireEditor();
         api.MapPost("/ai/digest", Digest).RequireEditor();
+        api.MapPost("/ai/schema-suggestions", SchemaSuggestions).RequireEditor();
         api.MapGet("/ai/notes", Notes).RequireUser();
         api.MapGet("/ai/schedule", GetSchedule).RequireUser();
         api.MapPut("/ai/schedule", SetSchedule).RequireManager();
@@ -355,6 +357,35 @@ public static class AiEndpoints
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, project.TimeZone));
         var (answer, _) = await digests.WriteAsync(project, DigestRules.OnDemand(today), "manual", ct);
         return ApiResults.Ok(answer, AppJsonContext.Default.AiAnswer);
+    }
+
+    static async Task<IResult> SchemaSuggestions(ProjectContext project, DataQualityRepository definitions, AiGateway ai, CancellationToken ct)
+    {
+        var report = await definitions.GetSchemaAsync(project.ProjectId, DateTime.UtcNow.AddDays(-90), ct);
+        var events = report.MissingDescriptions.Events.Take(60).ToList();
+        var properties = report.MissingDescriptions.Properties.Take(40).ToList();
+        var pairs = report.SimilarEvents;
+        var data = new JsonObject
+        {
+            ["events"] = new JsonArray(events.Select(e => (JsonNode?)e).ToArray()),
+            ["properties"] = new JsonArray(properties.Select(p => (JsonNode?)$"{p.Scope}:{p.Name}").ToArray()),
+            ["similar_events"] = new JsonArray(pairs.Select(p => (JsonNode?)new JsonObject { ["a"] = p.A, ["b"] = p.B }).ToArray()),
+        };
+        var reply = await ai.AskAsync(project, AiFeatures.InsightExplain, AiTasks.SchemaSuggestions, """
+            Task: suggest short descriptions for event and property definitions and notes for similar event names.
+            data.events contains event names without a description; data.properties contains "scope:name" entries without a
+            description; data.similar_events contains pairs found by ReapDeep. Use only these names. Never invent names.
+            You do not receive property values, persons or page content.
+            Reply with one JSON object:
+            {"descriptions":[{"kind":"event"|"property","scope":"event"|"person" (property only),"name":string,
+              "description":string at most 200 chars}],
+             "merge_notes":[{"a":string,"b":string,"note":string at most 200 chars}],
+             "sensitive_names":[{"scope":"event"|"person","name":string,"reason":string at most 200 chars}]}
+            Only include merge notes for pairs present in data.similar_events. Only flag a sent property when its NAME looks
+            personal (e-mail, phone, national id, card, address); never claim to have seen a value.
+            """, data, null, ct);
+        return ApiResults.Ok(SchemaSuggestionRules.Parse(reply.Json, events, properties, pairs, reply.Model, reply.Cached),
+            AppJsonContext.Default.SchemaSuggestionsResponse);
     }
 
     static async Task<IResult> Notes(ProjectContext project, DigestRepository notes, CancellationToken ct) =>

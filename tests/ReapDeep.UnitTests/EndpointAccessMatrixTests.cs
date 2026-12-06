@@ -35,6 +35,7 @@ POST /api/v1/ai/query Editor
 POST /api/v1/ai/cohort Editor
 POST /api/v1/ai/experiment-design Editor
 POST /api/v1/ai/digest Editor
+POST /api/v1/ai/schema-suggestions Editor
 GET /api/v1/organization/ai Project
 PUT /api/v1/organization/ai Manager
 GET /api/v1/alerts AnyUser

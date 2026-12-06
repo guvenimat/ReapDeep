@@ -10,3 +10,8 @@ public sealed record SensitiveFindingRow(long Id, string Scope, string Property,
     DateTime FirstSeenAt, DateTime LastSeenAt);
 public sealed record SensitiveFindingsResponse(List<SensitiveFindingRow> Findings);
 public sealed record SensitiveScanRequest(bool? SensitiveDataScan);
+public sealed record SchemaSuggestionDescription(string Kind, string? Scope, string Name, string Description);
+public sealed record SchemaSuggestionMerge(string A, string B, string Note);
+public sealed record SchemaSuggestionSensitiveName(string Scope, string Name, string Reason);
+public sealed record SchemaSuggestionsResponse(List<SchemaSuggestionDescription> Descriptions, List<SchemaSuggestionMerge> MergeNotes,
+    List<SchemaSuggestionSensitiveName> SensitiveNames, string Model, bool Cached);

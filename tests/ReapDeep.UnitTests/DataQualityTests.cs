@@ -1,7 +1,9 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using ReapDeep.Analytics.DataQuality;
 using ReapDeep.Ingestion.Definitions;
+using ReapDeep.QueryApi.DataQuality;
 
 namespace ReapDeep.UnitTests;
 
@@ -121,5 +123,66 @@ public class DefinitionTrackerTypeTests
         Assert.Single(definitions);
         Assert.Equal("purchase", definitions[0].Key.Name);
         Assert.Null(definitions[0].Type);
+    }
+}
+
+public class SchemaSuggestionRulesTests
+{
+    static readonly string[] Events = ["Sign Up", "purchase"];
+    static readonly PropertyRef[] Properties = [new("event", "qa_amount"), new("person", "qa_email")];
+    static readonly SimilarEventPair[] Pairs = [new("purchase", "order_completed", SimilarEventPair.Synonym)];
+
+    [Fact]
+    public void Only_sent_names_are_kept_and_texts_are_truncated()
+    {
+        using var doc = JsonDocument.Parse("""
+            {"descriptions":[
+              {"kind":"event","name":"Sign Up","description":"  Sign up  "},
+              {"kind":"event","name":"invented","description":"no"},
+              {"kind":"property","scope":"event","name":"qa_amount","description":"Amount"},
+              {"kind":"property","scope":"person","name":"qa_amount","description":"wrong scope"},
+              {"kind":"property","score":"event","name":"qa_email","description":"wrong kind"}
+            ],
+             "merge_notes":[
+              {"a":"purchase","b":"order_completed","note":"Same thing"},
+              {"a":"purchase","b":"invented","note":"No"}
+            ],
+             "sensitive_names":[
+              {"scope":"person","name":"qa_email","reason":"email"},
+              {"scope":"person","name":"qa_amount","reason":"not sent"}
+            ]}
+            """);
+        var result = SchemaSuggestionRules.Parse(doc.RootElement, Events, Properties, Pairs, "m", false);
+
+        Assert.Contains(result.Descriptions, d => d.Kind == "event" && d.Name == "Sign Up");
+        Assert.Contains(result.Descriptions, d => d.Kind == "property" && d.Scope == "event" && d.Name == "qa_amount");
+        Assert.Equal(2, result.Descriptions.Count);
+        var merge = Assert.Single(result.MergeNotes);
+        Assert.Equal(("purchase", "order_completed"), (merge.A, merge.B));
+        var sensitive = Assert.Single(result.SensitiveNames);
+        Assert.Equal(("person", "qa_email"), (sensitive.Scope, sensitive.Name));
+    }
+
+    [Fact]
+    public async Task The_fake_model_builds_schema_suggestions_from_names_only()
+    {
+        var user = new JsonObject
+        {
+            ["task"] = ReapDeep.QueryApi.Ai.AiTasks.SchemaSuggestions,
+            ["data"] = new JsonObject
+            {
+                ["events"] = new JsonArray("Sign Up"),
+                ["properties"] = new JsonArray("event:qa_amount", "person:qa_email", "person:qa_phone"),
+                ["similar_events"] = new JsonArray(new JsonObject { ["a"] = "Sign Up", ["b"] = "signup" }),
+            },
+        }.ToJsonString();
+        using var doc = JsonDocument.Parse(await new ReapDeep.QueryApi.Ai.FakeChatModel().CompleteJsonAsync("", user, CancellationToken.None));
+        var result = SchemaSuggestionRules.Parse(doc.RootElement, ["Sign Up"], [.. Properties, new PropertyRef("person", "qa_phone")],
+            [new("Sign Up", "signup", SimilarEventPair.SimilarSpelling)], "fake", false);
+
+        Assert.Contains(result.Descriptions, d => d.Kind == "event" && d.Description == "Tracks Sign Up");
+        Assert.Contains(result.Descriptions, d => d.Kind == "property" && d.Name == "qa_amount" && d.Description == "Tracks qa amount");
+        Assert.Single(result.MergeNotes);
+        Assert.Equal(["qa_email", "qa_phone"], result.SensitiveNames.Select(s => s.Name).OrderBy(s => s).ToArray());
     }
 }
