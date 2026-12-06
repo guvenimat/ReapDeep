@@ -289,6 +289,12 @@ S3 destinations export every UTC day after `now >= day+1 02:00 UTC` (configurabl
 
 The bell in the top bar collects what happened in the project: an alert that fires, resolves or cannot be checked, a stopped experiment whose results are ready, and a scheduled strategy note that is ready. Each entry links to its page, unread entries are marked per user and opening the bell marks them read (`GET /api/v1/notifications`, `POST /api/v1/notifications/read`). Each user can switch kinds off in the bell's Notification preferences (`GET`/`PUT /api/v1/notifications/preferences`); muted kinds are hidden from the list and the unread count. The last 200 per project are kept. This works without any e-mail setup; webhooks, Slack and e-mail stay available on top.
 
+### Data quality and sensitive data
+
+The Events tab has a data-quality section. It reports similar event names (same normalized name, close spelling or known synonyms), properties seen with more than one type, and definitions without a description. Descriptions are stored on the definitions (`PUT /api/v1/definitions/events/{name}/description`, `PUT /api/v1/definitions/properties/{scope}/{name}/description`) and are returned by `GET /api/v1/metadata`. The schema report (`GET /api/v1/data-quality/schema`) is computed from PostgreSQL definitions seen in the last 90 days and never reads StarRocks or property values. `POST /api/v1/ai/schema-suggestions` can suggest descriptions and merge notes with the existing `insight_explain` feature; only event and property names are sent to the model.
+
+When the project setting `sensitive_data_scan` is on (default), ingestion checks incoming event string properties and `$set` / `$set_once` person properties for e-mail addresses, phone numbers, Turkish national ids (TCKN checksum), and card numbers (Luhn). Findings store only the scope, property name, kind, an example event name and counts; no property value is stored, logged, returned or sent to AI. Detection does not change the event: events are stored as sent, so sensitive values must be removed at the source. A new `(property, kind)` pair adds one in-app notification (kind `sensitive_data`) until it is dismissed; findings are listed at `GET /api/v1/data-quality/sensitive` and dismissed with `DELETE /api/v1/data-quality/sensitive/{id}`. Owners and admins can turn the check off in Settings; ingestion picks the change up within 30 seconds. Turning it off does not delete existing findings or remove values.
+
 ### Feature flags
 
 A flag has a key (letters, digits, `-`, `_`), an on/off switch, a rollout percentage, optional person property conditions and either no variants (the value is `true` or `false`) or 2-10 variants whose percentages add up to 100. Owners and admins manage flags on the *Feature flags* tab or through `/api/v1/flags` (`GET`, `POST`, `PUT /{id}`, `DELETE /{id}`); members and read keys can list them. A flag's key cannot be changed and is unique per project.
@@ -692,6 +698,7 @@ cd deploy/local
 .\geoip-test.ps1        # GeoIP country: /batch $ip lookup, client precedence, private IP, trends and web breakdown, metadata
 .\groups-test.ps1       # group analytics: $groups, $groupidentify, unique groups, group funnels, filters/breakdowns, Groups API, type limit, deletion
 .\query-test.ps1        # Query API: trends, funnels, retention, paths, events, persons, EXPLAIN, latency
+.\data-quality-test.ps1 # schema report, type conflicts, descriptions, sensitive findings and the Settings switch
 .\durability-test.ps1   # duplicate retries, Redis and Kafka outages without loss, dead letters, de-duplicated event list, ingestion quota, health check
 .\kafka-auth-test.ps1   # a SASL-only broker: kafka-check, topic prefix, wrong credentials, ingestion over SASL, routine loads left alone
 .\datastore-tls-test.ps1  # PostgreSQL and Redis over TLS with a private CA, migrations over TLS, plaintext refused, ingestion dedup through TLS Redis
