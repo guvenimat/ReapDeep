@@ -12,7 +12,19 @@ public static class SsoErrors
 
     public static readonly ApiError DomainTaken = new("sso.domain_taken", "This domain belongs to another organization");
 
-    public static readonly ApiError EnforcementRequiresSso = new("sso.enforcement_requires_sso", "Turn on OIDC with at least one domain before enforcing SSO");
+    public static readonly ApiError EnforcementRequiresSso = new("sso.enforcement_requires_sso", "Turn on OIDC or SAML with at least one domain before enforcing SSO");
+
+    public static readonly ApiError OtherProtocolEnabled = new("sso.other_protocol_enabled", "The other SSO protocol is already enabled; disable it before enabling this one");
+
+    public static readonly ApiError InvalidIdpEntityId = new("sso.invalid_idp_entity_id", "idp_entity_id must be 1-1024 characters", "idp_entity_id");
+
+    public static readonly ApiError InvalidIdpSsoUrl = new("sso.invalid_idp_sso_url", "idp_sso_url must be an absolute http or https URL without a fragment", "idp_sso_url");
+
+    public static readonly ApiError InvalidCertificate = new("sso.invalid_certificate", "idp_certificate must be a PEM or base64 DER X.509 certificate", "idp_certificate");
+
+    public static readonly ApiError ExpiredCertificate = new("sso.expired_certificate", "idp_certificate is expired", "idp_certificate");
+
+    public static readonly ApiError WeakCertificateKey = new("sso.weak_certificate_key", "idp_certificate must contain an RSA public key of at least 2048 bits", "idp_certificate");
 
     public static readonly ApiError NotConfiguredForDomain = new("sso.not_configured_for_domain", "No SSO configuration was found for this email domain");
 
