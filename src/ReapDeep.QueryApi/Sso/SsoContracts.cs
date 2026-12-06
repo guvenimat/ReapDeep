@@ -3,7 +3,9 @@ namespace ReapDeep.QueryApi.Sso;
 public sealed record SsoOidcConfig(bool Enabled, string? Issuer, string? ClientId, bool HasClientSecret, string DefaultRole, string CallbackUrl);
 public sealed record SsoSamlConfig(bool Enabled, string? IdpEntityId, string? IdpSsoUrl, string? CertificateSubject, DateTimeOffset? CertificateNotAfter,
     string DefaultRole, string SpEntityId, string AcsUrl, string MetadataUrl);
-public sealed record SsoResponse(SsoOidcConfig? Oidc, SsoSamlConfig? Saml, List<string> Domains, bool Enforced, string ScimBaseUrl);
+public sealed record SsoSamlServiceProvider(string EntityId, string AcsUrl, string MetadataUrl);
+public sealed record SsoResponse(SsoOidcConfig? Oidc, SsoSamlConfig? Saml, SsoSamlServiceProvider SamlServiceProvider, List<string> Domains, bool Enforced,
+    string ScimBaseUrl);
 public sealed record SsoOidcBody(string? Issuer, string? ClientId, string? ClientSecret, string? DefaultRole, bool? Enabled);
 public sealed record SsoSamlBody(string? IdpEntityId, string? IdpSsoUrl, string? IdpCertificate, string? DefaultRole, bool? Enabled);
 public sealed record SsoDomainsBody(List<string>? Domains);

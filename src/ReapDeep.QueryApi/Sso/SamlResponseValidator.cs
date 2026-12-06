@@ -196,11 +196,14 @@ public static class SamlResponseValidator
         if (notBefore > now + expected.ClockSkew) return SamlValidationResult.Fail(SamlFailure.NotBeforeInFuture);
         if (notOnOrAfter <= now - expected.ClockSkew) return SamlValidationResult.Fail(SamlFailure.NotOnOrAfterExpired);
 
-        var audiences = Children(conditions, AssertionNamespace, "AudienceRestriction")
-            .SelectMany(restriction => Children(restriction, AssertionNamespace, "Audience"))
-            .Select(audience => audience.InnerText.Trim());
-        if (!audiences.Any(audience => string.Equals(audience, expected.SpEntityId, StringComparison.Ordinal)))
-            return SamlValidationResult.Fail(SamlFailure.AudienceMismatch);
+        var restrictions = Children(conditions, AssertionNamespace, "AudienceRestriction");
+        if (restrictions.Count == 0) return SamlValidationResult.Fail(SamlFailure.AudienceMismatch);
+        foreach (var restriction in restrictions)
+        {
+            var audiences = Children(restriction, AssertionNamespace, "Audience").Select(audience => audience.InnerText.Trim());
+            if (!audiences.Any(audience => string.Equals(audience, expected.SpEntityId, StringComparison.Ordinal)))
+                return SamlValidationResult.Fail(SamlFailure.AudienceMismatch);
+        }
 
         var subjects = Children(assertion, AssertionNamespace, "Subject");
         if (subjects.Count != 1) return SamlValidationResult.Fail(SamlFailure.SubjectConfirmationMissing);
@@ -238,13 +241,15 @@ public static class SamlResponseValidator
 
     static (SamlFailure Failure, string? Email) ResolveEmail(XmlElement assertion, string nameId)
     {
+        var sawCandidate = false;
         foreach (var name in EmailAttributes)
         {
             var attributes = Attributes(assertion, name);
             if (attributes.Count == 0) continue;
-            if (attributes.Count != 1) return (SamlFailure.EmailAttributeInvalid, null);
+            sawCandidate = true;
+            if (attributes.Count != 1) continue;
             var value = SingleAttributeValue(attributes[0]);
-            if (value is null) return (SamlFailure.EmailAttributeInvalid, null);
+            if (value is null) continue;
             var email = SessionService.NormalizeEmail(value);
             return IsEmail(email) ? (SamlFailure.None, email) : (SamlFailure.EmailInvalid, null);
         }
@@ -252,9 +257,13 @@ public static class SamlResponseValidator
         var nameIdElement = Children(assertion, AssertionNamespace, "Subject")
             .SelectMany(subject => Children(subject, AssertionNamespace, "NameID"))
             .Single();
-        if (nameIdElement.GetAttribute("Format") != EmailNameIdFormat) return (SamlFailure.EmailMissing, null);
-        var fallback = SessionService.NormalizeEmail(nameId);
-        return IsEmail(fallback) ? (SamlFailure.None, fallback) : (SamlFailure.EmailInvalid, null);
+        if (nameIdElement.GetAttribute("Format") == EmailNameIdFormat)
+        {
+            var fallback = SessionService.NormalizeEmail(nameId);
+            return IsEmail(fallback) ? (SamlFailure.None, fallback) : (SamlFailure.EmailInvalid, null);
+        }
+
+        return (sawCandidate ? SamlFailure.EmailAttributeInvalid : SamlFailure.EmailMissing, null);
     }
 
     static string? ResolveName(XmlElement assertion)

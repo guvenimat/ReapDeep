@@ -182,6 +182,15 @@ public class SsoTests
         Assert.False(SsoRules.PasswordSignInBlocked([]));
     }
 
+    [Fact]
+    public void Enabling_a_protocol_is_blocked_only_while_the_other_is_enabled()
+    {
+        Assert.True(SsoRules.BlocksProtocolSwitch(true, true));
+        Assert.False(SsoRules.BlocksProtocolSwitch(true, false));
+        Assert.False(SsoRules.BlocksProtocolSwitch(false, true));
+        Assert.False(SsoRules.BlocksProtocolSwitch(false, false));
+    }
+
     static IdTokenResult Validate(string token, OidcSigningKey key) =>
         IdTokenValidator.Validate(token, new Dictionary<string, OidcSigningKey> { [key.Kid] = key }, Issuer, ClientId, Nonce, DateTimeOffset.UtcNow,
             TimeSpan.FromSeconds(120));

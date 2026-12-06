@@ -160,7 +160,10 @@ public class SamlTests
                 options.IncludeEmailAttribute = false;
                 options.NameIdFormat = "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent";
                 break;
-            case "email-two-values": options.EmailValues = 2; break;
+            case "email-two-values":
+                options.EmailValues = 2;
+                options.NameIdFormat = "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent";
+                break;
         }
         Assert.Equal(expected, Validate(Sign(options)).Failure);
     }
@@ -169,6 +172,118 @@ public class SamlTests
     public void The_name_id_can_supply_the_email_when_its_format_is_email_address()
     {
         var options = new ResponseOptions { IncludeEmailAttribute = false };
+        var result = Validate(Sign(options));
+        Assert.Equal(SamlFailure.None, result.Failure);
+        Assert.Equal(Dave, result.Assertion!.Email);
+    }
+
+    [Fact]
+    public void An_unsigned_assertion_is_rejected()
+    {
+        Assert.Equal(SamlFailure.SignatureMissing, Validate(Response(new ResponseOptions())).Failure);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("#_other")]
+    public void A_reference_that_does_not_point_to_the_assertion_is_rejected(string uri)
+    {
+        var signed = Sign(new ResponseOptions()).Replace("URI=\"#_a1\"", $"URI=\"{uri}\"", StringComparison.Ordinal);
+        Assert.Equal(SamlFailure.SignatureReferenceInvalid, Validate(signed).Failure);
+    }
+
+    [Fact]
+    public void A_wrong_root_element_is_rejected()
+    {
+        var signed = Sign(new ResponseOptions())
+            .Replace("<samlp:Response ", "<samlp:ResponseX ", StringComparison.Ordinal)
+            .Replace("</samlp:Response>", "</samlp:ResponseX>", StringComparison.Ordinal);
+        Assert.Equal(SamlFailure.RootNotResponse, Validate(signed).Failure);
+    }
+
+    [Fact]
+    public void A_wrong_response_version_is_rejected()
+    {
+        var signed = Sign(new ResponseOptions()).Replace("ID=\"_r1\" Version=\"2.0\"", "ID=\"_r1\" Version=\"1.1\"", StringComparison.Ordinal);
+        Assert.Equal(SamlFailure.WrongVersion, Validate(signed).Failure);
+    }
+
+    [Fact]
+    public void A_missing_destination_is_rejected()
+    {
+        Assert.Equal(SamlFailure.DestinationMissing, Validate(Sign(new ResponseOptions { Destination = "" })).Failure);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void Missing_condition_bounds_are_rejected(bool notBefore, bool notOnOrAfter)
+    {
+        var options = new ResponseOptions { IncludeConditionsNotBefore = notBefore, IncludeConditionsNotOnOrAfter = notOnOrAfter };
+        Assert.Equal(SamlFailure.ConditionsInvalid, Validate(Sign(options)).Failure);
+    }
+
+    [Fact]
+    public void A_non_bearer_confirmation_is_rejected()
+    {
+        var options = new ResponseOptions { ConfirmationMethod = "urn:oasis:names:tc:SAML:2.0:cm:holder-of-key" };
+        Assert.Equal(SamlFailure.SubjectConfirmationMethodInvalid, Validate(Sign(options)).Failure);
+    }
+
+    [Fact]
+    public void Malformed_xml_is_rejected()
+    {
+        Assert.Equal(SamlFailure.MalformedXml, Validate("<samlp:Response").Failure);
+    }
+
+    [Fact]
+    public void An_invalid_email_value_is_rejected()
+    {
+        var options = new ResponseOptions { EmailValue = "not-an-email" };
+        Assert.Equal(SamlFailure.EmailInvalid, Validate(Sign(options)).Failure);
+    }
+
+    [Fact]
+    public void Every_audience_restriction_must_match()
+    {
+        var options = new ResponseOptions { SecondAudience = "https://evil.example.com" };
+        Assert.Equal(SamlFailure.AudienceMismatch, Validate(Sign(options)).Failure);
+    }
+
+    [Fact]
+    public void Missing_audience_restrictions_are_rejected()
+    {
+        var options = new ResponseOptions { IncludeAudienceRestriction = false };
+        Assert.Equal(SamlFailure.AudienceMismatch, Validate(Sign(options)).Failure);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Name_id_extra_node_types_are_rejected(bool cdata, bool processingInstruction)
+    {
+        var options = new ResponseOptions { NameIdCData = cdata, NameIdProcessingInstruction = processingInstruction };
+        Assert.Equal(SamlFailure.NameIdInvalid, Validate(Sign(options)).Failure);
+    }
+
+    [Fact]
+    public void An_assertion_nested_under_advice_is_rejected()
+    {
+        var document = Load(Sign(new ResponseOptions()));
+        var root = document.DocumentElement!;
+        var assertion = (XmlElement)document.GetElementsByTagName("Assertion", SamlResponseValidator.AssertionNamespace)[0]!;
+        var advice = document.CreateElement("saml", "Advice", SamlResponseValidator.AssertionNamespace);
+        root.RemoveChild(assertion);
+        root.AppendChild(advice);
+        advice.AppendChild(assertion);
+        Assert.Equal(SamlFailure.AssertionCountInvalid, Validate(document.OuterXml).Failure);
+    }
+
+    [Fact]
+    public void An_empty_email_attribute_is_skipped_for_a_valid_mail_attribute()
+    {
+        var options = new ResponseOptions { EmailValues = 0, MailValue = Dave };
         var result = Validate(Sign(options));
         Assert.Equal(SamlFailure.None, result.Failure);
         Assert.Equal(Dave, result.Assertion!.Email);
@@ -280,21 +395,32 @@ public class SamlTests
 
     static string Response(ResponseOptions options)
     {
-        var nameId = options.NameIdComments
-            ? Dave + "<!---->.example.com"
-            : Dave;
-        var emailValues = options.EmailValues == 1
-            ? $"<saml:AttributeValue>{Dave}</saml:AttributeValue>"
-            : $"<saml:AttributeValue>{Dave}</saml:AttributeValue><saml:AttributeValue>other@example.com</saml:AttributeValue>";
-        var emailAttribute = options.IncludeEmailAttribute
-            ? $"<saml:Attribute Name=\"email\">{emailValues}</saml:Attribute>"
-            : "";
+        var nameId = options.NameIdComments ? Dave + "<!---->.example.com" : Dave;
+        if (options.NameIdCData) nameId = Dave + "<![CDATA[evil]]>";
+        if (options.NameIdProcessingInstruction) nameId = Dave + "<?evil x?>";
+        var emailValue = options.EmailValue ?? Dave;
+        var emailValues = options.EmailValues switch
+        {
+            0 => "<saml:AttributeValue></saml:AttributeValue>",
+            1 => $"<saml:AttributeValue>{emailValue}</saml:AttributeValue>",
+            _ => $"<saml:AttributeValue>{emailValue}</saml:AttributeValue><saml:AttributeValue>other@example.com</saml:AttributeValue>",
+        };
+        var emailAttribute = options.IncludeEmailAttribute ? $"<saml:Attribute Name=\"email\">{emailValues}</saml:Attribute>" : "";
+        var mailAttribute = options.MailValue is null
+            ? ""
+            : $"<saml:Attribute Name=\"mail\"><saml:AttributeValue>{options.MailValue}</saml:AttributeValue></saml:Attribute>";
         var nameAttribute = options.DisplayName is null
             ? ""
             : $"<saml:Attribute Name=\"displayName\"><saml:AttributeValue>{options.DisplayName}</saml:AttributeValue></saml:Attribute>";
-        var responseIssuer = options.ResponseIssuer is null
+        var responseIssuer = options.ResponseIssuer is null ? "" : $"<saml:Issuer>{options.ResponseIssuer}</saml:Issuer>";
+        var notBefore = options.IncludeConditionsNotBefore ? $" NotBefore=\"{Stamp(options.ConditionsNotBefore)}\"" : "";
+        var notOnOrAfter = options.IncludeConditionsNotOnOrAfter ? $" NotOnOrAfter=\"{Stamp(options.ConditionsNotOnOrAfter)}\"" : "";
+        var restriction = options.IncludeAudienceRestriction
+            ? $"<saml:AudienceRestriction><saml:Audience>{options.Audience}</saml:Audience></saml:AudienceRestriction>"
+            : "";
+        var secondRestriction = options.SecondAudience is null
             ? ""
-            : $"<saml:Issuer>{options.ResponseIssuer}</saml:Issuer>";
+            : $"<saml:AudienceRestriction><saml:Audience>{options.SecondAudience}</saml:Audience></saml:AudienceRestriction>";
         return $"""
 <samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_r1" Version="2.0" IssueInstant="{Stamp(options.Now)}" Destination="{options.Destination}" InResponseTo="{options.ResponseInResponseTo}">
   {responseIssuer}
@@ -303,14 +429,14 @@ public class SamlTests
     <saml:Issuer>{options.AssertionIssuer}</saml:Issuer>
     <saml:Subject>
       <saml:NameID Format="{options.NameIdFormat}">{nameId}</saml:NameID>
-      <saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">
+      <saml:SubjectConfirmation Method="{options.ConfirmationMethod}">
         <saml:SubjectConfirmationData Recipient="{options.Recipient}" InResponseTo="{options.ConfirmationInResponseTo}" NotOnOrAfter="{Stamp(options.ConfirmationNotOnOrAfter)}"/>
       </saml:SubjectConfirmation>
     </saml:Subject>
-    <saml:Conditions NotBefore="{Stamp(options.ConditionsNotBefore)}" NotOnOrAfter="{Stamp(options.ConditionsNotOnOrAfter)}">
-      <saml:AudienceRestriction><saml:Audience>{options.Audience}</saml:Audience></saml:AudienceRestriction>
+    <saml:Conditions{notBefore}{notOnOrAfter}>
+      {restriction}{secondRestriction}
     </saml:Conditions>
-    <saml:AttributeStatement>{emailAttribute}{nameAttribute}</saml:AttributeStatement>
+    <saml:AttributeStatement>{emailAttribute}{mailAttribute}{nameAttribute}</saml:AttributeStatement>
   </saml:Assertion>
 </samlp:Response>
 """;
@@ -336,14 +462,23 @@ public class SamlTests
         public string AssertionIssuer { get; set; } = Idp;
         public string NameIdFormat { get; set; } = SamlResponseValidator.EmailNameIdFormat;
         public bool NameIdComments { get; set; }
+        public bool NameIdCData { get; set; }
+        public bool NameIdProcessingInstruction { get; set; }
         public string Recipient { get; set; } = Acs;
+        public string ConfirmationMethod { get; set; } = SamlResponseValidator.BearerConfirmation;
         public string ConfirmationInResponseTo { get; set; } = RequestId;
         public DateTimeOffset ConfirmationNotOnOrAfter { get; set; } = DateTimeOffset.UtcNow.AddMinutes(5);
+        public bool IncludeConditionsNotBefore { get; set; } = true;
+        public bool IncludeConditionsNotOnOrAfter { get; set; } = true;
         public DateTimeOffset ConditionsNotBefore { get; set; } = DateTimeOffset.UtcNow.AddMinutes(-5);
         public DateTimeOffset ConditionsNotOnOrAfter { get; set; } = DateTimeOffset.UtcNow.AddMinutes(5);
         public string Audience { get; set; } = Sp;
+        public string? SecondAudience { get; set; }
+        public bool IncludeAudienceRestriction { get; set; } = true;
         public bool IncludeEmailAttribute { get; set; } = true;
         public int EmailValues { get; set; } = 1;
+        public string? EmailValue { get; set; }
+        public string? MailValue { get; set; }
         public string? DisplayName { get; set; } = "Dave Saml";
 
         public static string EvilAssertion => """

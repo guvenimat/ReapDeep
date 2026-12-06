@@ -170,7 +170,7 @@ public partial class ContractTests
     {
         var types = Source("dashboard", "src", "api", "types.ts");
         foreach (var type in new[] { typeof(ReapDeep.QueryApi.Sso.SsoResponse), typeof(ReapDeep.QueryApi.Sso.SsoOidcConfig),
-                     typeof(ReapDeep.QueryApi.Sso.SsoSamlConfig) })
+                     typeof(ReapDeep.QueryApi.Sso.SsoSamlConfig), typeof(ReapDeep.QueryApi.Sso.SsoSamlServiceProvider) })
         {
             Match? match = null;
             foreach (Match candidate in InterfacePattern().Matches(types))

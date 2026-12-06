@@ -161,6 +161,25 @@ public sealed class SsoSignInService(SsoRepository repository, SsoService sso, O
 
     public async Task<IResult> AcsAsync(HttpContext ctx, CancellationToken ct)
     {
+        SamlTransaction? transaction = null;
+        try
+        {
+            return await AcsCoreAsync(ctx, ct, taken => transaction = taken);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            log.LogInformation("SAML ACS organization {OrganizationId}: {Outcome} ({ErrorType})", transaction?.OrganizationId ?? 0, "error",
+                ex.GetType().Name);
+            return Failure(transaction?.OrganizationId, 0, "other");
+        }
+    }
+
+    async Task<IResult> AcsCoreAsync(HttpContext ctx, CancellationToken ct, Action<SamlTransaction> onTransaction)
+    {
         IFormCollection form;
         try
         {
@@ -174,6 +193,7 @@ public sealed class SsoSignInService(SsoRepository repository, SsoService sso, O
         var relayState = form["RelayState"].ToString();
         var transaction = relayState.Length is > 0 and <= 512 ? await transactions.TakeSamlAsync(relayState) : null;
         if (transaction is null) return Failure(null, 0, "expired");
+        onTransaction(transaction);
 
         var encoded = form["SAMLResponse"].ToString();
         if (!TryDecode(encoded, out var response))
@@ -218,11 +238,31 @@ public sealed class SsoSignInService(SsoRepository repository, SsoService sso, O
 
     public async Task<IResult> CompleteAsync(HttpContext ctx, CancellationToken ct)
     {
+        SamlCompletion? completion = null;
+        try
+        {
+            return await CompleteCoreAsync(ctx, ct, taken => completion = taken);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            log.LogInformation("SAML completion organization {OrganizationId}: {Outcome} ({ErrorType})", completion?.OrganizationId ?? 0, "error",
+                ex.GetType().Name);
+            return Failure(completion?.OrganizationId, 0, "other");
+        }
+    }
+
+    async Task<IResult> CompleteCoreAsync(HttpContext ctx, CancellationToken ct, Action<SamlCompletion> onCompletion)
+    {
         var ticket = ctx.Request.Query["ticket"].ToString();
         var completion = ticket.Length is > 0 and <= 512 ? await transactions.TakeCompletionAsync(ticket) : null;
         var binding = ctx.Request.Cookies[BindingCookie];
         DeleteBindingCookie(ctx);
         if (completion is null) return Failure(null, 0, "expired");
+        onCompletion(completion);
         if (binding is null || !BindingMatches(binding, completion.BindingHash))
             return Failure(completion.OrganizationId, 0, "invalid_state");
         if (await sessions.SignInUserAsync(ctx, completion.UserId, "saml", options.SessionLifetime, completion.OrganizationId) is null)

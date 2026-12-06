@@ -27,7 +27,8 @@ public sealed class SsoService(SsoRepository repository, OidcClient oidc, SsoOpt
             : new SsoOidcConfig(oidcRow.Enabled, oidcRow.Issuer, oidcRow.ClientId, !string.IsNullOrWhiteSpace(oidcRow.ClientSecretEncrypted),
                 oidcRow.DefaultRole, CallbackUrl);
         var saml = samlRow is null ? null : SamlConfig(samlRow);
-        return new SsoResponse(oidc, saml, domains, enforced, auth.PublicBaseUrl + "/scim/v2");
+        return new SsoResponse(oidc, saml, new SsoSamlServiceProvider(SamlSpEntityId, SamlAcsUrl, SamlSpEntityId), domains, enforced,
+            auth.PublicBaseUrl + "/scim/v2");
     }
 
     public async Task<SsoResponse> SaveOidcAsync(long projectId, SsoOidcBody body, CancellationToken ct)
@@ -55,7 +56,8 @@ public sealed class SsoService(SsoRepository repository, OidcClient oidc, SsoOpt
 
         if (enabled)
         {
-            Ensure.That(!await repository.IsOtherProtocolEnabledAsync(projectId, "oidc", ct), SsoErrors.OtherProtocolEnabled);
+            if (SsoRules.BlocksProtocolSwitch(enabled, await repository.IsOtherProtocolEnabledAsync(projectId, "oidc", ct)))
+                throw new SsoConflictException(SsoErrors.OtherProtocolEnabled);
             try
             {
                 await oidc.GetDiscoveryAsync(issuer, refresh: true, ct);
@@ -81,6 +83,8 @@ public sealed class SsoService(SsoRepository repository, OidcClient oidc, SsoOpt
         Ensure.That(defaultRole is Roles.Editor or Roles.Viewer, SsoErrors.InvalidDefaultRole);
         Ensure.That(body.Enabled is not null, SsoErrors.EnabledRequired);
         var enabled = body.Enabled!.Value;
+        if (SsoRules.BlocksProtocolSwitch(enabled, await repository.IsOtherProtocolEnabledAsync(projectId, "saml", ct)))
+            throw new SsoConflictException(SsoErrors.OtherProtocolEnabled);
 
         if (await repository.UpsertSamlAsync(projectId, idpEntityId, idpSsoUrl, certificate, defaultRole!, enabled, ct))
             throw new SsoConflictException(SsoErrors.OtherProtocolEnabled);

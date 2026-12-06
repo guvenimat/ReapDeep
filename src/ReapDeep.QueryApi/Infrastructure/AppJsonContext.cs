@@ -201,6 +201,7 @@ namespace ReapDeep.QueryApi.Infrastructure;
 [JsonSerializable(typeof(DestinationExportAcceptedResponse))]
 [JsonSerializable(typeof(SsoOidcConfig))]
 [JsonSerializable(typeof(SsoSamlConfig))]
+[JsonSerializable(typeof(SsoSamlServiceProvider))]
 [JsonSerializable(typeof(SsoResponse))]
 [JsonSerializable(typeof(SsoOidcBody))]
 [JsonSerializable(typeof(SsoSamlBody))]

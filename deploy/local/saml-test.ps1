@@ -203,9 +203,19 @@ try {
         idp_entity_id = $entityId; idp_sso_url = $ssoUrl; idp_certificate = $certificate; default_role = "viewer"; enabled = $true
     })
     Check "owner saves the SAML configuration" ($saved.Status -eq 200 -and $saved.Json.saml.enabled -eq $true -and $saved.Json.saml.idp_entity_id -eq $entityId)
-    Check "GET /sso shows the SP identifiers" ($saved.Json.saml.sp_entity_id -eq "$origin/api/v1/auth/sso/saml/metadata" -and
-        $saved.Json.saml.acs_url -eq "$origin/api/v1/auth/sso/saml/acs" -and $saved.Json.saml.metadata_url -eq "$origin/api/v1/auth/sso/saml/metadata")
+    Check "GET /sso shows the SP identifiers" ($saved.Json.saml_service_provider.entity_id -eq "$origin/api/v1/auth/sso/saml/metadata" -and
+        $saved.Json.saml_service_provider.acs_url -eq "$origin/api/v1/auth/sso/saml/acs" -and
+        $saved.Json.saml_service_provider.metadata_url -eq "$origin/api/v1/auth/sso/saml/metadata")
     Check "GET /sso shows the certificate summary" ($saved.Json.saml.certificate_subject -and $saved.Json.saml.certificate_not_after)
+    $oidcBeforeConflict = (Send $owner GET "/sso").Json.oidc
+    $oidcConflict = Send $owner PUT "/sso/oidc" (Json @{
+        issuer = "http://localhost:5556/dex"; client_id = "reapdeep-local"; client_secret = $envValues.DEX_CLIENT_SECRET
+        default_role = "viewer"; enabled = $true
+    })
+    $oidcAfterConflict = (Send $owner GET "/sso").Json.oidc
+    Check "enabling OIDC while SAML is enabled -> 409 sso.other_protocol_enabled" ($oidcConflict.Status -eq 409 -and $oidcConflict.Json.code -eq "sso.other_protocol_enabled")
+    Check "the rejected OIDC PUT does not change the stored OIDC state" ((($null -eq $oidcBeforeConflict) -and ($null -eq $oidcAfterConflict)) -or
+        ((Json $oidcBeforeConflict) -eq (Json $oidcAfterConflict)))
 
     Write-Host "`n2) SP metadata"
     $spMetadata = Invoke-Get (New-Client) "$api/auth/sso/saml/metadata"
@@ -291,6 +301,9 @@ finally {
             $after = (Send $owner GET "/sso").Json
             Check "cleanup removes SAML and restores the domains" ($null -eq $after.saml -and (@($after.domains).Count -eq @($script:previousDomains).Count) -and
                 @($after.domains | Where-Object { $script:previousDomains -notcontains $_ }).Count -eq 0)
+            Check "SP identifiers are available without a SAML row" ($after.saml_service_provider.entity_id -eq "$origin/api/v1/auth/sso/saml/metadata" -and
+                $after.saml_service_provider.acs_url -eq "$origin/api/v1/auth/sso/saml/acs" -and
+                $after.saml_service_provider.metadata_url -eq "$origin/api/v1/auth/sso/saml/metadata")
             $afterMembers = @((Send $owner GET "/members").Json.members)
             Check "cleanup removes dave" (@($afterMembers | Where-Object { $_.email -eq $daveEmail }).Count -eq 0)
         }
