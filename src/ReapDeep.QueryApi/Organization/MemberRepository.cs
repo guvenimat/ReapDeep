@@ -100,6 +100,8 @@ public sealed class MemberRepository(NpgsqlDataSource db)
         {
             await conn.ExecuteAsync("DELETE FROM organization_members WHERE organization_id = @OrganizationId AND user_id = @UserId",
                 new { OrganizationId = organizationId, UserId = userId }, tx);
+            await conn.ExecuteAsync("DELETE FROM user_identities WHERE organization_id = @OrganizationId AND user_id = @UserId",
+                new { OrganizationId = organizationId, UserId = userId }, tx);
             var passwordHash = await conn.ExecuteScalarAsync<string?>(
                 "SELECT password_hash FROM users WHERE id = @UserId FOR UPDATE", new { UserId = userId }, tx);
             var userDeleted = false;

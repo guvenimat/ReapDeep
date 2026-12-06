@@ -13,10 +13,13 @@ $aliceEmail = "sso.alice@sso.example.com"
 $alicePassword = "sso-alice-test"
 $bobEmail = "sso.bob@other.example.org"
 $bobPassword = "sso-bob-test"
+$carolEmail = "sso.carol@sso.example.com"
+$carolPassword = "sso-carol-test"
 $script:failed = 0
 $script:passed = 0
 $script:aliceId = 0
 $script:editorId = 0
+$script:carolId = 0
 
 function Check($desc, $cond) {
     if ($cond) { Write-Host "  OK   $desc" -ForegroundColor Green; $script:passed++ } else { Write-Host "  FAIL $desc" -ForegroundColor Red; $script:failed++ }
@@ -48,6 +51,10 @@ function WaitFor([scriptblock]$cond, [int]$seconds) {
     $deadline = (Get-Date).AddSeconds($seconds)
     do { if (& $cond) { return $true }; Start-Sleep 2 } until ((Get-Date) -gt $deadline)
     return [bool](& $cond)
+}
+
+function Pg([string]$sql) {
+    (docker compose exec -T postgres psql -U reapdeep -d reapdeep -q -tAc $sql | Out-String).Trim()
 }
 
 function Resolve-Url([string]$base, [string]$location) {
@@ -139,6 +146,9 @@ try {
     $null = Send $owner DELETE "/sso/oidc"
     $null = Send $owner PUT "/sso/enforcement" '{"enforced":false}'
     $null = Send $owner PUT "/sso/domains" '{"domains":[]}'
+    foreach ($leftover in @((Send $owner GET "/members").Json.members | Where-Object { $_.email -eq $aliceEmail -or $_.email -eq $carolEmail })) {
+        $null = Send $owner DELETE "/members/$($leftover.user_id)"
+    }
 
     Write-Host "`n1) OIDC configuration"
     $secret = $envValues.DEX_CLIENT_SECRET
@@ -162,10 +172,21 @@ try {
     $me = (Send $alice GET "/auth/me").Json
     Check "alice is signed in as a viewer of the organization" ($me.user.email -eq $aliceEmail -and @($me.projects | Where-Object { $_.id -eq 1 -and $_.role -eq "viewer" }).Count -eq 1)
 
+    $fixtureOrgId = [long](Pg "INSERT INTO organizations (name) VALUES ('SSO scope org $tag') RETURNING id")
+    $fixtureProjectId = [long](Pg "INSERT INTO projects (organization_id, name, public_key, timezone) VALUES ($fixtureOrgId, 'SSO scope project $tag', 'pk_sso_$tag', 'Europe/Istanbul') RETURNING id")
+    $null = Pg "INSERT INTO organization_members (organization_id, user_id, role) VALUES ($fixtureOrgId, $($me.user.id), 'viewer')"
+
     $alice2 = New-Client
     $start2 = Start-Sso $alice2 $aliceEmail
     $second = Complete-IdpLogin $alice2 $start2.Json.redirect_url $aliceEmail $alicePassword
     Check "a second SSO login succeeds" ($second.Response.Status -eq 302 -and $second.Response.Location -match "/#/settings")
+    $scoped = (Send $alice2 GET "/auth/me").Json
+    Check "an SSO session only lists its own organization's projects" (@($scoped.projects | Where-Object { $_.organization_id -eq $fixtureOrgId }).Count -eq 0 -and @($scoped.projects | Where-Object { $_.id -eq 1 }).Count -eq 1)
+    Check "an SSO session cannot use another organization's project" ((Send $alice2 GET "/metadata" -headers @{ "X-Project-Id" = "$fixtureProjectId" }).Status -in 403, 404)
+    $passwordChange = Send $alice2 POST "/auth/password" '{"current_password":"x","new_password":"12345678"}'
+    Check "an SSO session cannot change the account password" ($passwordChange.Status -eq 403 -and $passwordChange.Json.code -eq "auth.sso_session_not_allowed")
+    $accountDelete = Send $alice2 POST "/auth/account/delete" (Json @{ password = "x"; confirm_email = $aliceEmail })
+    Check "an SSO session cannot delete the account" ($accountDelete.Status -eq 403 -and $accountDelete.Json.code -eq "auth.sso_session_not_allowed")
     $members = @((Send $owner GET "/members").Json.members)
     $aliceRow = @($members | Where-Object { $_.email -eq $aliceEmail })
     $script:aliceId = if ($aliceRow.Count -gt 0) { $aliceRow[0].user_id } else { 0 }
@@ -187,6 +208,20 @@ try {
     $startBob = Start-Sso $bob $aliceEmail
     $notAllowed = Complete-IdpLogin $bob $startBob.Json.redirect_url $bobEmail $bobPassword
     Check "an email outside the organization domains -> sso_error=email_not_allowed" ($notAllowed.Response.Status -eq 302 -and $notAllowed.Response.Location -match "sso_error=email_not_allowed")
+
+    Write-Host "`n3b) Existing users and removal"
+    $carol = Send $owner POST "/members" (Json @{ email = $carolEmail; name = "SSO Carol $tag"; password = $carolPassword; role = "viewer" })
+    $script:carolId = $carol.Json.user_id
+    Check "carol is added with a password" ($carol.Status -eq 201 -and $script:carolId -gt 0)
+    $carolClient = New-Client
+    $carolStart = Start-Sso $carolClient $carolEmail
+    $carolLogin = Complete-IdpLogin $carolClient $carolStart.Json.redirect_url $carolEmail $carolPassword
+    Check "an existing member links with SSO" ($carolLogin.Response.Status -eq 302 -and $carolLogin.Response.Location -match "/#/settings")
+    Check "owner removes carol -> 204" ((Send $owner DELETE "/members/$script:carolId").Status -eq 204)
+    $carolRemoved = New-Client
+    $carolStart2 = Start-Sso $carolRemoved $carolEmail
+    $carolDenied = Complete-IdpLogin $carolRemoved $carolStart2.Json.redirect_url $carolEmail $carolPassword
+    Check "SSO does not re-add an existing user after removal -> sso_error=not_a_member" ($carolDenied.Response.Status -eq 302 -and $carolDenied.Response.Location -match "sso_error=not_a_member")
 
     Write-Host "`n4) Enforcement"
     $editor = Send $owner POST "/members" (Json @{ email = $editorEmail; name = "SSO Editor $tag"; password = $editorPassword; role = "editor" })
@@ -212,7 +247,12 @@ finally {
     try {
         if ($script:editorId -gt 0) { $null = Send $owner DELETE "/members/$($script:editorId)" }
         if ($script:aliceId -gt 0) { $null = Send $owner DELETE "/members/$($script:aliceId)" }
+        if ($script:carolId -gt 0) { $null = Send $owner DELETE "/members/$($script:carolId)" }
         $null = Send $owner PUT "/sso/enforcement" '{"enforced":false}'
+        $carolClean = New-Client
+        if ((Login $carolClean $carolEmail $carolPassword) -eq 200) {
+            $null = Send $carolClean POST "/auth/account/delete" (Json @{ password = $carolPassword; confirm_email = $carolEmail })
+        }
         $null = Send $owner DELETE "/sso/oidc"
         $null = Send $owner PUT "/sso/domains" '{"domains":[]}'
         $after = (Send $owner GET "/sso").Json

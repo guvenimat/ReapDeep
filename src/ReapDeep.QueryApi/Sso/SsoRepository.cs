@@ -8,7 +8,6 @@ public enum SsoProvisionOutcome
 {
     Linked,
     InvitationAccepted,
-    Added,
     Created,
     NotAMember,
 }
@@ -228,12 +227,8 @@ public sealed class SsoRepository(NpgsqlDataSource db)
             var member = await conn.QuerySingleOrDefaultAsync<MembershipRecord>(
                 "SELECT role FROM organization_members WHERE organization_id = @OrganizationId AND user_id = @UserId FOR UPDATE",
                 new { OrganizationId = organizationId, UserId = userId }, tx);
-            if (member is null)
-            {
-                await AddMembershipAsync(conn, tx, organizationId, userId, ct);
-                outcome = SsoProvisionOutcome.Added;
-            }
-            else if (user.PasswordHash is null)
+            if (member is null) return new(SsoProvisionOutcome.NotAMember, userId);
+            if (user.PasswordHash is null)
             {
                 await conn.ExecuteAsync("UPDATE users SET sso_only = true WHERE id = @UserId", new { UserId = userId }, tx);
                 outcome = SsoProvisionOutcome.InvitationAccepted;

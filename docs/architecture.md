@@ -565,11 +565,19 @@ string `"true"`). The email domain must still be one of the organization's domai
 
 Provisioning runs in one PostgreSQL transaction under the same `pg_advisory_xact_lock(organization_id)`
 used by member changes. An existing identity `(organization, protocol, issuer, subject)` signs in as its
-user, but if that user is no longer a member the result is `not_a_member` (no re-add). Otherwise an
-existing user with the email is linked (a pending invitation keeps its invited role and becomes active),
-or gets a membership with the configured default role and all projects, or an SSO-only user is created.
-SSO itself never creates an owner or admin; `users.sso_only` keeps such a user out of the pending-invite
-state. Sessions record `auth_method` (`password`, `oidc` or later `saml`).
+user, but if that user is no longer a member the result is `not_a_member` (no re-add). An existing user
+with the email is only linked when they are already a member (a pending invitation keeps its invited role
+and becomes active); SSO never adds a membership to an existing account. Only an email with no `users`
+row is JIT-created, with the configured default role, all projects and `sso_only=true`. Removing a member
+deletes that user's identities for the organization in the same transaction, so a removed member stays
+removed until re-invited. SSO itself never creates an owner or admin; `users.sso_only` keeps such a user
+out of the pending-invite state.
+
+Sessions record `auth_method` (`password`, `oidc` or later `saml`) and the `organization_id` for SSO
+sessions (NULL for password sessions). The session's cached `MeResponse` contains only the projects of
+that organization, so `/auth/me` and `X-Project-Id` cannot reach another organization's projects; the
+API answers the usual `403` for them. Password change and account deletion are refused with
+`403 auth.sso_session_not_allowed` in an SSO session; logout still works.
 
 The two cookies have different SameSite needs. `rd_session` stays `SameSite=Strict`: the dashboard and
 API share an origin, so the SPA's fetches are same-site, and a session set by the callback response is

@@ -24,3 +24,7 @@ staticPasswords:
     hash: "$2b$10$.SJmLBVzKx5TWUBfsxrqqOdQqodnjcuoByfZ7xYTw0lbX3FDGG2hG"
     username: bob
     userID: "22222222-2222-2222-2222-222222222222"
+  - email: sso.carol@sso.example.com
+    hash: "$2b$10$OrBLsuj/qoTW1QnTWNfJiuZ8OjqHmnhVfj5DIza8IpyzRHVz5mvzm"
+    username: carol
+    userID: "33333333-3333-3333-3333-333333333333"
