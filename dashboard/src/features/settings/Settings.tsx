@@ -689,9 +689,9 @@ function SsoForm({ initial, onSaved }: { initial: SsoResponse; onSaved: () => vo
   const enforcementAction = useAction()
   const deleteAction = useAction()
   const callbackUrl = oidc?.callback_url ?? ''
-  const spEntityId = saml?.sp_entity_id ?? ''
-  const acsUrl = saml?.acs_url ?? ''
-  const metadataUrl = saml?.metadata_url ?? ''
+  const spEntityId = initial.saml_service_provider.entity_id
+  const acsUrl = initial.saml_service_provider.acs_url
+  const metadataUrl = initial.saml_service_provider.metadata_url
   const copy = (key: string, value: string) => void navigator.clipboard?.writeText(value).then(() => setCopied(key))
 
   const saveOidc = async () => {
@@ -822,34 +822,32 @@ function SsoForm({ initial, onSaved }: { initial: SsoResponse; onSaved: () => vo
             <span className="switch-track" aria-hidden />
             SAML sign-in is enabled
           </label>
+          <label className="field" htmlFor="sso-saml-sp-entity-id">
+            <span>SP entity ID</span>
+            <div className="row">
+              <input id="sso-saml-sp-entity-id" data-testid="sso-saml-sp-entity-id" readOnly value={spEntityId} onFocus={(e) => e.target.select()} />
+              <button type="button" onClick={() => copy('sp', spEntityId)}><Icon name="copy" />{copied === 'sp' ? 'Copied' : 'Copy'}</button>
+            </div>
+          </label>
+          <label className="field" htmlFor="sso-saml-acs-url">
+            <span>ACS URL</span>
+            <div className="row">
+              <input id="sso-saml-acs-url" data-testid="sso-saml-acs-url" readOnly value={acsUrl} onFocus={(e) => e.target.select()} />
+              <button type="button" onClick={() => copy('acs', acsUrl)}><Icon name="copy" />{copied === 'acs' ? 'Copied' : 'Copy'}</button>
+            </div>
+          </label>
+          <label className="field" htmlFor="sso-saml-metadata-url">
+            <span>Metadata URL</span>
+            <div className="row">
+              <input id="sso-saml-metadata-url" data-testid="sso-saml-metadata-url" readOnly value={metadataUrl} onFocus={(e) => e.target.select()} />
+              <button type="button" onClick={() => copy('metadata', metadataUrl)}><Icon name="copy" />{copied === 'metadata' ? 'Copied' : 'Copy'}</button>
+            </div>
+          </label>
           {saml && (
-            <>
-              <label className="field" htmlFor="sso-saml-sp-entity-id">
-                <span>SP entity ID</span>
-                <div className="row">
-                  <input id="sso-saml-sp-entity-id" data-testid="sso-saml-sp-entity-id" readOnly value={spEntityId} onFocus={(e) => e.target.select()} />
-                  <button type="button" onClick={() => copy('sp', spEntityId)}><Icon name="copy" />{copied === 'sp' ? 'Copied' : 'Copy'}</button>
-                </div>
-              </label>
-              <label className="field" htmlFor="sso-saml-acs-url">
-                <span>ACS URL</span>
-                <div className="row">
-                  <input id="sso-saml-acs-url" data-testid="sso-saml-acs-url" readOnly value={acsUrl} onFocus={(e) => e.target.select()} />
-                  <button type="button" onClick={() => copy('acs', acsUrl)}><Icon name="copy" />{copied === 'acs' ? 'Copied' : 'Copy'}</button>
-                </div>
-              </label>
-              <label className="field" htmlFor="sso-saml-metadata-url">
-                <span>Metadata URL</span>
-                <div className="row">
-                  <input id="sso-saml-metadata-url" data-testid="sso-saml-metadata-url" readOnly value={metadataUrl} onFocus={(e) => e.target.select()} />
-                  <button type="button" onClick={() => copy('metadata', metadataUrl)}><Icon name="copy" />{copied === 'metadata' ? 'Copied' : 'Copy'}</button>
-                </div>
-              </label>
-              <p className="editor-hint" data-testid="sso-saml-certificate">
-                {saml.certificate_subject ? `Certificate: ${saml.certificate_subject}` : 'Certificate: not parsed'}
-                {saml.certificate_not_after ? ` · expires ${dateTime(saml.certificate_not_after)}` : ''}
-              </p>
-            </>
+            <p className="editor-hint" data-testid="sso-saml-certificate">
+              {saml.certificate_subject ? `Certificate: ${saml.certificate_subject}` : 'Certificate: not parsed'}
+              {saml.certificate_not_after ? ` · expires ${dateTime(saml.certificate_not_after)}` : ''}
+            </p>
           )}
           <div className="row">
             <button type="button" className="primary" onClick={() => void saveSaml()} disabled={samlAction.busy}>Save SAML</button>

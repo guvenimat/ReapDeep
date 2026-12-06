@@ -24,6 +24,12 @@ afterEach(() => {
 const owner: Project = { id: 1, name: 'Store', organization_id: 1, organization_name: 'Org', role: 'owner', timezone: 'Europe/Istanbul', data_region: 'eu' }
 const viewer: Project = { ...owner, role: 'viewer' }
 
+const samlServiceProvider = {
+  entity_id: 'http://localhost:3000/api/v1/auth/sso/saml/metadata',
+  acs_url: 'http://localhost:3000/api/v1/auth/sso/saml/acs',
+  metadata_url: 'http://localhost:3000/api/v1/auth/sso/saml/metadata',
+}
+
 const settings: SsoResponse = {
   oidc: {
     enabled: true,
@@ -34,6 +40,7 @@ const settings: SsoResponse = {
     callback_url: 'http://localhost:3000/api/v1/auth/sso/oidc/callback',
   },
   saml: null,
+  saml_service_provider: samlServiceProvider,
   domains: ['example.com'],
   enforced: false,
   scim_base_url: 'http://localhost:3000/scim/v2',
@@ -128,6 +135,9 @@ describe('SSO settings', () => {
     expect(screen.queryByLabelText('IdP entity ID')).toBeNull()
     fireEvent.click(screen.getByTestId('sso-protocol-saml'))
     expect(screen.getByLabelText('IdP entity ID')).toBeTruthy()
+    expect((screen.getByTestId('sso-saml-sp-entity-id') as HTMLInputElement).value).toBe(samlServiceProvider.entity_id)
+    expect((screen.getByTestId('sso-saml-acs-url') as HTMLInputElement).value).toBe(samlServiceProvider.acs_url)
+    expect((screen.getByTestId('sso-saml-metadata-url') as HTMLInputElement).value).toBe(samlServiceProvider.metadata_url)
     expect(screen.queryByLabelText('Issuer')).toBeNull()
     fireEvent.click(screen.getByTestId('sso-protocol-oidc'))
     expect(screen.getByLabelText('Issuer')).toBeTruthy()
