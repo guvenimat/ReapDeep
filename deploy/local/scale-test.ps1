@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 Set-Location -Path $PSScriptRoot
 . (Join-Path $PSScriptRoot "env.ps1")
 Add-Type -AssemblyName System.Net.Http
@@ -44,7 +44,7 @@ $r = Send $owner $one POST "/members" "{`"email`":`"$memberEmail`",`"name`":`"Me
 $memberId = $r.Json.user_id
 $member = New-Client
 $null = Login $member $one $memberEmail $memberPassword
-Check "a session created on one instance works on the other" ((Role $member $one) -eq "member" -and (Role $member $two) -eq "member")
+Check "a session created on one instance works on the other" ((Role $member $one) -eq "editor" -and (Role $member $two) -eq "editor")
 
 Write-Host "`n2) Changes made on one instance apply on the other at once"
 $null = Send $owner $two PATCH "/members/$memberId" '{"role":"admin"}'

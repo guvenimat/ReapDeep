@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 Set-Location -Path $PSScriptRoot
 . (Join-Path $PSScriptRoot "env.ps1")
 Add-Type -AssemblyName System.Net.Http
@@ -153,13 +153,14 @@ Check "the same link cannot be used twice" ((Send (New-Client) POST "/auth/passw
 $rst = Send $owner POST "/members/$linkId/link"
 Check "for an active member the link is a one-hour password reset link" ($rst.Status -eq 200 -and $rst.Json.purpose -eq "reset" -and ([DateTime]$rst.Json.expires_at).ToUniversalTime() -lt [DateTime]::UtcNow.AddMinutes(61))
 Pace
-$reset = Send (New-Client) POST "/auth/password/reset" @{ token = (TokenFrom $rst.Json.link "reset"); new_password = "reset-pass-$tag" }
+$resetClient = New-Client
+$reset = Send $resetClient POST "/auth/password/reset" @{ token = (TokenFrom $rst.Json.link "reset"); new_password = "reset-pass-$tag" }
 Check "the reset link changes the password: the new one works, the old one does not" ($reset.Status -eq 200 -and (Login (New-Client) $linkUser "reset-pass-$tag") -eq 200 -and (Login (New-Client) $linkUser "link-pass-$tag") -eq 401)
 $ownerId = (Send $owner GET "/auth/me").Json.user.id
 Check "a manager cannot make a link for themselves -> 400" ((Send $owner POST "/members/$ownerId/link").Status -eq 400)
 Check "a read key cannot make links -> 403" ((Send (New-Client) POST "/members/$linkId/link" $null @{ Authorization = "Bearer $($envValues.READ_API_KEY)" }).Status -eq 403)
 $null = Send $owner DELETE "/members/$linkId"
-$null = Pg "DELETE FROM users WHERE email = '$linkUser'"
+$null = Send $resetClient POST "/auth/account/delete" @{ password = "reset-pass-$tag"; confirm_email = $linkUser }
 
 Write-Host "`n3) Rate limit"
 $script:noPacing = $true

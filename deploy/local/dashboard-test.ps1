@@ -275,6 +275,8 @@ Check "Groups tab renders a list or an empty state" ($html -match 'groups-table'
 Write-Host "`n7) Settings"
 $html = Dom "#/settings" "document.querySelector('[data-testid=members-table] tbody tr') && document.querySelector('[data-testid=api-keys-table] tbody tr')"
 Check "members table lists the owner" ((Section $html "members-table") -match [regex]::Escape($envValues.ADMIN_EMAIL) -and (Section $html "members-table") -match 'owner')
+Check "role selector offers editor and viewer" ((Section $html "members-table") -match '>editor<' -and (Section $html "members-table") -match '>viewer<')
+Check "delete account card is shown" ($html -match 'data-testid="delete-account"')
 Check "API keys table lists the local read key" ((Section $html "api-keys-table") -match 'Local read key')
 Check "change password form is shown" ($html -match 'data-testid="settings-account"')
 Check "project card shows the public key and the new project form" ((Section $html "project-info") -match 'pk_dev_local' -and $html -match 'data-testid="create-project"')
