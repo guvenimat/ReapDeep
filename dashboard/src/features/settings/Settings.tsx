@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { api, ApiError } from '../../api/client'
-import type { CurrencyRate, CurrencySettings, KeyScope, Me, Member, Project, Role, MemberLink } from '../../api/types'
+import type { CurrencyRate, CurrencySettings, KeyScope, Me, Member, Project, Role, MemberLink, SsoResponse } from '../../api/types'
 import { Icon } from '../../components/icons'
 import { Badge, Card, FormMessage, IconButton, Status } from '../../components/ui'
 import { creatorLabel, dateTime, initials, num } from '../../lib/format'
@@ -16,6 +16,7 @@ export function Settings({ me, project, onAccessChanged }: { me: Me; project: Pr
   return (
     <div className="settings">
       <ProjectInfo project={project} currentRegion={me.current_region} onAccessChanged={onAccessChanged} />
+      <SsoSettingsCard project={project} />
       <AutocaptureCard project={project} canManage={canManage} />
       <ReplayCard project={project} canManage={canManage} />
       <CurrencyCard canManage={canManage} />
@@ -564,5 +565,133 @@ function ApiKeys() {
         </div>
       </form>
     </Card>
+  )
+}
+
+export function SsoSettingsCard({ project }: { project: Project }) {
+  if (project.role !== 'owner') return null
+  return <OwnerSsoCard project={project} />
+}
+
+function OwnerSsoCard({ project }: { project: Project }) {
+  const [version, setVersion] = useState(0)
+  const settings = useQuery((signal) => api.ssoSettings(signal), [project.id, version])
+
+  return (
+    <Card testId="sso-settings" title={<><Icon name="lock" />SSO</>} meta="OIDC sign-in for this organization. Domains are declared by owners; ownership is not verified by DNS.">
+      <Status state={settings}>
+        {settings.data && <SsoForm key={version} initial={settings.data} onSaved={() => setVersion((v) => v + 1)} />}
+      </Status>
+    </Card>
+  )
+}
+
+function SsoForm({ initial, onSaved }: { initial: SsoResponse; onSaved: () => void }) {
+  const oidc = initial.oidc
+  const [issuer, setIssuer] = useState(oidc?.issuer ?? '')
+  const [clientId, setClientId] = useState(oidc?.client_id ?? '')
+  const [secret, setSecret] = useState('')
+  const [role, setRole] = useState<'editor' | 'viewer'>(oidc?.default_role ?? 'viewer')
+  const [enabled, setEnabled] = useState(oidc?.enabled ?? false)
+  const [domains, setDomains] = useState(initial.domains.join(', '))
+  const [enforced, setEnforced] = useState(initial.enforced)
+  const [copied, setCopied] = useState(false)
+  const oidcAction = useAction()
+  const domainsAction = useAction()
+  const enforcementAction = useAction()
+  const deleteAction = useAction()
+  const callbackUrl = oidc?.callback_url ?? ''
+
+  const saveOidc = async () => {
+    await oidcAction.run(async () => {
+      const saved = await api.saveSsoOidc({
+        issuer: issuer.trim(),
+        client_id: clientId.trim(),
+        ...(secret ? { client_secret: secret } : {}),
+        default_role: role,
+        enabled,
+      })
+      setSecret('')
+      setEnabled(saved.oidc?.enabled ?? false)
+      onSaved()
+    })
+  }
+  const saveDomains = async () => {
+    await domainsAction.run(async () => {
+      const saved = await api.saveSsoDomains(domains.split(',').map((d) => d.trim()).filter(Boolean))
+      setDomains(saved.domains.join(', '))
+      onSaved()
+    })
+  }
+  const toggleEnforcement = async (next: boolean) => {
+    if (next && !window.confirm('Members except owners must sign in with SSO; their password sessions end now. Continue?')) return
+    await enforcementAction.run(async () => {
+      const saved = await api.setSsoEnforcement(next)
+      setEnforced(saved.enforced)
+      onSaved()
+    })
+  }
+  const removeConfig = async () => {
+    if (!window.confirm('Remove the OIDC configuration? Linked identities stay but cannot be used until OIDC is back on.')) return
+    await deleteAction.run(async () => {
+      await api.deleteSsoOidc()
+      onSaved()
+    })
+  }
+
+  return (
+    <div className="settings-form">
+      <label className="field" htmlFor="sso-issuer">
+        <span>Issuer</span>
+        <input id="sso-issuer" placeholder="https://idp.example.com" value={issuer} onChange={(e) => setIssuer(e.target.value)} />
+      </label>
+      <label className="field" htmlFor="sso-client-id">
+        <span>Client ID</span>
+        <input id="sso-client-id" placeholder="reapdeep" value={clientId} onChange={(e) => setClientId(e.target.value)} />
+      </label>
+      <label className="field" htmlFor="sso-client-secret">
+        <span>Client secret</span>
+        <input id="sso-client-secret" type="password" autoComplete="new-password" value={secret} placeholder={oidc?.has_client_secret ? 'stored' : 'Client secret'} onChange={(e) => setSecret(e.target.value)} />
+      </label>
+      <label className="field" htmlFor="sso-default-role">
+        <span>Default role</span>
+        <select id="sso-default-role" value={role} onChange={(e) => setRole(e.target.value as 'editor' | 'viewer')}>
+          <option value="viewer">Viewer</option>
+          <option value="editor">Editor</option>
+        </select>
+      </label>
+      <label className="switch">
+        <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+        <span className="switch-track" aria-hidden />
+        OIDC sign-in is enabled
+      </label>
+      <label className="field" htmlFor="sso-callback-url">
+        <span>Callback URL</span>
+        <div className="row">
+          <input id="sso-callback-url" readOnly value={callbackUrl} onFocus={(e) => e.target.select()} />
+          <button type="button" onClick={() => void navigator.clipboard?.writeText(callbackUrl).then(() => setCopied(true))}><Icon name="copy" />{copied ? 'Copied' : 'Copy'}</button>
+        </div>
+      </label>
+      <div className="row">
+        <button type="button" className="primary" onClick={() => void saveOidc()} disabled={oidcAction.busy}>Save OIDC</button>
+        {oidc && <button type="button" onClick={() => void removeConfig()} disabled={deleteAction.busy}>Remove configuration</button>}
+      </div>
+      <FormMessage error={oidcAction.error ?? deleteAction.error} />
+      <label className="field" htmlFor="sso-domains">
+        <span>Email domains</span>
+        <input id="sso-domains" placeholder="example.com, example.org" value={domains} onChange={(e) => setDomains(e.target.value)} />
+      </label>
+      <div className="row">
+        <button type="button" onClick={() => void saveDomains()} disabled={domainsAction.busy}>Save domains</button>
+      </div>
+      <FormMessage error={domainsAction.error} />
+      <label className="switch">
+        <input type="checkbox" checked={enforced} disabled={enforcementAction.busy} onChange={(e) => void toggleEnforcement(e.target.checked)} />
+        <span className="switch-track" aria-hidden />
+        Enforce SSO
+      </label>
+      <p className="editor-hint">Members except owners must sign in with SSO; their password sessions end now. Owners keep password sign-in as a break-glass.</p>
+      <FormMessage error={enforcementAction.error} />
+    </div>
   )
 }
