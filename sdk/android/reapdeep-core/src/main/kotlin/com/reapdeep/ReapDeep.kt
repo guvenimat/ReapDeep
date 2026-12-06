@@ -300,6 +300,7 @@ class ReapDeep @JvmOverloads constructor(
     }
 
     fun recommend(options: RecommendOptions = RecommendOptions()): List<RecommendationItem> {
+        if (isOptedOut) throw ReapDeepError("opted out")
         val base = recommenderHost ?: throw ReapDeepError("recommenderHost is required")
         val query = mutableListOf(
             "api_key=${encode(apiKey)}",

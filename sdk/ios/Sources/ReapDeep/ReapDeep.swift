@@ -304,8 +304,10 @@ public final class ReapDeep {
                             completion(.failure(ReapDeepError("invalid flags response")))
                             return
                         }
-                        self.state.flags = decoded.flags
-                        self.saveStateLocked()
+                        if !self.state.optedOut {
+                            self.state.flags = decoded.flags
+                            self.saveStateLocked()
+                        }
                         completion(.success(decoded.flags))
                     }
                 }
@@ -371,6 +373,10 @@ public final class ReapDeep {
         _ options: RecommendOptions = RecommendOptions(),
         completion: @escaping (Result<[RecommendationItem], ReapDeepError>) -> Void
     ) {
+        if workQueue.sync(execute: { state.optedOut }) {
+            completion(.failure(ReapDeepError("opted out")))
+            return
+        }
         guard let recommenderHost = recommenderHost else {
             completion(.failure(ReapDeepError("recommenderHost is required")))
             return

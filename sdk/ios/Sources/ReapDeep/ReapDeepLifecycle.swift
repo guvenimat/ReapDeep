@@ -9,12 +9,19 @@ public enum ReapDeepLifecycle {
             object: nil,
             queue: .main
         ) { _ in
-            let task = UIApplication.shared.beginBackgroundTask(withName: "ReapDeepFlush") {
-                UIApplication.shared.endBackgroundTask(UIBackgroundTaskIdentifier.invalid)
-            }
-            client.flush { _ in
+            var task = UIBackgroundTaskIdentifier.invalid
+            task = UIApplication.shared.beginBackgroundTask(withName: "ReapDeepFlush") {
                 if task != .invalid {
                     UIApplication.shared.endBackgroundTask(task)
+                    task = .invalid
+                }
+            }
+            client.flush { _ in
+                DispatchQueue.main.async {
+                    if task != .invalid {
+                        UIApplication.shared.endBackgroundTask(task)
+                        task = .invalid
+                    }
                 }
             }
         }
