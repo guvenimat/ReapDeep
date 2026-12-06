@@ -136,9 +136,24 @@ public class DefinitionTypeTests
     }
 }
 
+public class RoleTests
+{
+    [Fact]
+    public void Member_is_stored_as_editor() => Assert.Equal(Roles.Editor, Roles.Normalize(Roles.LegacyMember));
+
+    [Fact]
+    public void Stored_roles_are_unchanged() => Assert.All(Roles.All, role => Assert.Equal(role, Roles.Normalize(role)));
+
+    [Fact]
+    public void Four_stored_roles_are_accepted() => Assert.Equal(["owner", "admin", "editor", "viewer"], Roles.All);
+
+    [Fact]
+    public void Input_all_accepts_the_legacy_alias() => Assert.Equal(["owner", "admin", "editor", "viewer", "member"], Roles.InputAll);
+}
+
 public class MembershipRulesTests
 {
-    static readonly Dictionary<long, string> Members = new() { [1] = Roles.Owner, [2] = Roles.Admin, [3] = Roles.Member };
+    static readonly Dictionary<long, string> Members = new() { [1] = Roles.Owner, [2] = Roles.Admin, [3] = Roles.Editor };
 
     [Theory]
     [InlineData(Roles.Owner, Roles.Owner, MembershipError.None)]
@@ -152,7 +167,7 @@ public class MembershipRulesTests
     [Theory]
     [InlineData(Roles.Admin, 3L, Roles.Admin, MembershipError.None)]
     [InlineData(Roles.Admin, 3L, null, MembershipError.None)]
-    [InlineData(Roles.Admin, 1L, Roles.Member, MembershipError.OwnerOnly)]
+    [InlineData(Roles.Admin, 1L, Roles.Editor, MembershipError.OwnerOnly)]
     [InlineData(Roles.Admin, 3L, Roles.Owner, MembershipError.OwnerOnly)]
     [InlineData(Roles.Owner, 1L, Roles.Admin, MembershipError.LastOwner)]
     [InlineData(Roles.Owner, 1L, null, MembershipError.LastOwner)]
@@ -166,7 +181,7 @@ public class MembershipRulesTests
     public void An_owner_can_step_down_when_another_owner_exists()
     {
         var roles = new Dictionary<long, string> { [1] = Roles.Owner, [2] = Roles.Owner };
-        Assert.Equal(MembershipError.None, MembershipRules.CanChange(Roles.Owner, roles, 1, Roles.Member));
+        Assert.Equal(MembershipError.None, MembershipRules.CanChange(Roles.Owner, roles, 1, Roles.Editor));
     }
 }
 

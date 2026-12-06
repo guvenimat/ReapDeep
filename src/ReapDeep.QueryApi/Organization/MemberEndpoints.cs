@@ -24,7 +24,7 @@ public static class MemberEndpoints
     {
         var email = SessionService.NormalizeEmail(req.Email ?? "");
         Ensure.That(email.Length is >= 3 and <= 254 && email.Contains('@'), OrganizationErrors.ValidEmailRequired);
-        var role = Ensure.OneOf(req.Role ?? Roles.Member, "role", Roles.All);
+        var role = Roles.Normalize(Ensure.OneOf(req.Role ?? Roles.Editor, "role", Roles.InputAll));
         var name = string.IsNullOrWhiteSpace(req.Name) ? email.Split('@')[0] : Ensure.NotBlank(req.Name, "name", 100);
         if (MembershipRules.CanAdd(project.Role!, role) != MembershipError.None) return ApiResults.Forbidden(OrganizationErrors.OnlyOwnersAddOwners);
         if (req.Password is not null) Ensure.That(PasswordHasher.IsValidLength(req.Password), AuthErrors.PasswordLength);
@@ -70,7 +70,7 @@ public static class MemberEndpoints
     static async Task<IResult> ChangeRole(long userId, RoleChangeRequest req, ProjectContext project, MemberRepository members, SessionService sessions,
         CancellationToken ct)
     {
-        var role = Ensure.OneOf(req.Role, "role", Roles.All);
+        var role = Roles.Normalize(Ensure.OneOf(req.Role, "role", Roles.InputAll));
         if (await Change(project, members, sessions, userId, role, ct) is { } error) return error;
         return ApiResults.Ok((await members.GetAsync(project.ProjectId, userId, ct))!, AppJsonContext.Default.MemberRow);
     }
