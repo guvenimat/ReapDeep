@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   savePropertyDescription: vi.fn(),
   schemaSuggestions: vi.fn(),
   createAction: vi.fn(),
+  sensitiveFindings: vi.fn(),
+  dismissSensitiveFinding: vi.fn(),
 }))
 
 vi.mock('../api/client', () => ({
@@ -21,6 +23,8 @@ vi.mock('../api/client', () => ({
     savePropertyDescription: mocks.savePropertyDescription,
     schemaSuggestions: mocks.schemaSuggestions,
     createAction: mocks.createAction,
+    sensitiveFindings: mocks.sensitiveFindings,
+    dismissSensitiveFinding: mocks.dismissSensitiveFinding,
   },
   errorMessage: (err: unknown) => (err instanceof Error ? err.message : String(err)),
 }))
@@ -60,6 +64,13 @@ beforeEach(() => {
   mocks.savePropertyDescription.mockReset().mockResolvedValue(undefined)
   mocks.schemaSuggestions.mockReset().mockResolvedValue(suggestions)
   mocks.createAction.mockReset().mockResolvedValue({})
+  mocks.sensitiveFindings.mockReset().mockResolvedValue({
+    findings: [{
+      id: 9, scope: 'person', property: 'qa_phone', kind: 'phone', example_event: 'sign_up',
+      hits: 2, first_seen_at: '2026-12-06T10:00:00Z', last_seen_at: '2026-12-06T11:00:00Z',
+    }],
+  })
+  mocks.dismissSensitiveFinding.mockReset().mockResolvedValue(undefined)
 })
 
 afterEach(cleanup)
@@ -101,6 +112,19 @@ describe('data quality section', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create action' }))
     await waitFor(() => expect(mocks.createAction).toHaveBeenCalledWith({ name: 'sign_up (merged)', events: ['sign_up', 'signup'] }))
     expect(reload).toHaveBeenCalled()
+  })
+
+  it('shows sensitive findings, dismisses one and lists AI names', async () => {
+    renderQuality()
+    await screen.findByText('Missing descriptions')
+    expect(document.querySelector('[data-dq-finding="person:qa_phone:phone"]')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    await waitFor(() => expect(mocks.dismissSensitiveFinding).toHaveBeenCalledWith(9))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest with AI' }))
+    await screen.findByText('AI: names that look personal')
+    expect(document.querySelector('[data-dq-sensitive-name="person:qa_email"]')).toBeTruthy()
   })
 
   it('hides the AI suggest button when insight explanations are off', async () => {

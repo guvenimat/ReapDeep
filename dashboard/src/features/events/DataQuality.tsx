@@ -5,6 +5,7 @@ import { ActionsContext } from '../../components/editors'
 import { Card, FormMessage } from '../../components/ui'
 import { useQuery } from '../../lib/hooks'
 import { CanEditContext } from '../../lib/access'
+import { dateTime } from '../../lib/format'
 import { useAiFeature } from '../ai/AiAccess'
 
 type EditKey = string
@@ -22,6 +23,7 @@ export function DataQuality({ onSensitiveNames }: { onSensitiveNames?: (names: S
   const [success, setSuccess] = useState<string>()
   const [suggestions, setSuggestions] = useState<SchemaSuggestionDescription[]>([])
   const [mergeNotes, setMergeNotes] = useState<{ a: string; b: string; note: string }[]>([])
+  const [sensitiveNames, setSensitiveNames] = useState<SchemaSuggestionSensitiveName[]>([])
   const report = useQuery((signal) => api.schemaReport(signal), [version])
 
   const missing = report.data?.missing_descriptions
@@ -55,6 +57,7 @@ export function DataQuality({ onSensitiveNames }: { onSensitiveNames?: (names: S
       const result = await api.schemaSuggestions()
       setSuggestions(result.descriptions)
       setMergeNotes(result.merge_notes)
+      setSensitiveNames(result.sensitive_names)
       onSensitiveNames?.(result.sensitive_names)
       setSuccess(result.cached ? 'Suggestions loaded from the cache' : 'Suggestions generated')
     } catch (err) {
@@ -183,7 +186,66 @@ export function DataQuality({ onSensitiveNames }: { onSensitiveNames?: (names: S
           </div>
         )}
       </Card>
+      <SensitiveDataCard canEdit={canEdit} sensitiveNames={sensitiveNames} />
     </div>
+  )
+}
+
+function SensitiveDataCard({ canEdit, sensitiveNames }: { canEdit: boolean; sensitiveNames: SchemaSuggestionSensitiveName[] }) {
+  const [version, setVersion] = useState(0)
+  const findings = useQuery((signal) => api.sensitiveFindings(signal), [version])
+  const [busy, setBusy] = useState<number>()
+  const [error, setError] = useState<string>()
+
+  const dismiss = async (id: number) => {
+    setBusy(id)
+    setError(undefined)
+    try {
+      await api.dismissSensitiveFinding(id)
+      setVersion((v) => v + 1)
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy(undefined)
+    }
+  }
+
+  return (
+    <Card title="Possible personal data" meta="Property values are not stored; only the property name, the kind and counts are shown">
+      <FormMessage error={error} />
+      {findings.error && <div className="notice error" role="alert">{findings.error}</div>}
+      {findings.data && findings.data.findings.length === 0 && sensitiveNames.length === 0 && (
+        <p className="muted small">No sensitive-looking values were found.</p>
+      )}
+      {findings.data && findings.data.findings.length > 0 && (
+        <ul className="dq-list" data-dq-card="sensitive">
+          {findings.data.findings.map((f) => (
+            <li key={f.id} data-dq-finding={`${f.scope}:${f.property}:${f.kind}`}>
+              <span>
+                <strong>{f.property}</strong> <span className="muted small">({f.scope})</span> · <span className="strong">{f.kind}</span>
+              </span>
+              <span className="muted small">
+                {f.hits} hit{f.hits === 1 ? '' : 's'} · example event {f.example_event} · {dateTime(f.first_seen_at)} to {dateTime(f.last_seen_at)}
+              </span>
+              {canEdit && <button type="button" className="link small" disabled={busy === f.id} onClick={() => void dismiss(f.id)}>Dismiss</button>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {sensitiveNames.length > 0 && (
+        <div data-dq-card="sensitive-names">
+          <h3>AI: names that look personal</h3>
+          <ul className="dq-list">
+            {sensitiveNames.map((s) => (
+              <li key={`${s.scope}:${s.name}`} data-dq-sensitive-name={`${s.scope}:${s.name}`}>
+                <span><strong>{s.name}</strong> <span className="muted small">({s.scope})</span></span>
+                <span className="muted small">{s.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Card>
   )
 }
 
