@@ -124,6 +124,17 @@ public sealed class AccountDeletionRepository(NpgsqlDataSource db)
             ), '{}'::text[])
             WHERE __COLUMN__ IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(__COLUMN__) AS e WHERE lower(e) = lower($1))
             """;
+        await using (var delete = new NpgsqlCommand("""
+            DELETE FROM alerts
+            WHERE channel = 'email' AND email_to IS NOT NULL
+              AND EXISTS (SELECT 1 FROM unnest(email_to) AS e WHERE lower(e) = lower($1))
+              AND NOT EXISTS (SELECT 1 FROM unnest(email_to) AS e WHERE lower(e) <> lower($1))
+            """, conn, tx))
+        {
+            delete.Parameters.Add(new NpgsqlParameter<string> { TypedValue = email });
+            await delete.ExecuteNonQueryAsync(ct);
+        }
+
         foreach (var (table, column) in new[] { ("alerts", "email_to"), ("ai_digest_schedules", "email_to"), ("ai_notes", "emailed_to") })
         {
             var sql = scrub.Replace("__TABLE__", table, StringComparison.Ordinal).Replace("__COLUMN__", column, StringComparison.Ordinal);
