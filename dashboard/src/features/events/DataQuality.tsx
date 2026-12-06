@@ -70,8 +70,9 @@ export function DataQuality({ onSensitiveNames }: { onSensitiveNames?: (names: S
   const apply = (s: SchemaSuggestionDescription) => {
     if (s.kind === 'event')
       return run(`suggest:${s.name}`, () => api.saveEventDescription(s.name, s.description), 'Suggestion applied')
-    if (s.scope !== 'event' && s.scope !== 'person') return
-    return run(`suggest:${s.scope}:${s.name}`, () => api.savePropertyDescription(s.scope, s.name, s.description), 'Suggestion applied')
+    const scope = s.scope
+    if (scope !== 'event' && scope !== 'person') return
+    return run(`suggest:${scope}:${s.name}`, () => api.savePropertyDescription(scope, s.name, s.description), 'Suggestion applied')
   }
 
   const createAction = (a: string, b: string) => {
