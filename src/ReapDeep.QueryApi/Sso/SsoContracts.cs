@@ -8,5 +8,5 @@ public sealed record SsoEnforcementBody(bool? Enforced);
 public sealed record SsoStartRequest(string? Email, string? ReturnTo);
 public sealed record SsoStartResponse(string RedirectUrl);
 
-internal sealed record SsoTransaction(long OrganizationId, string Issuer, string ClientId, string Nonce, string Verifier, string BindingHash, string ReturnTo,
+public sealed record SsoTransaction(long OrganizationId, string Issuer, string ClientId, string Nonce, string Verifier, string BindingHash, string ReturnTo,
     string EmailHint);

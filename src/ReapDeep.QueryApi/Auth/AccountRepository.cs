@@ -37,13 +37,13 @@ public sealed class AccountRepository(NpgsqlDataSource db)
         return new MeResponse(user, projects.AsList(), "");
     }
 
-    public async Task CreateSessionAsync(long userId, string tokenHash, DateTime expiresAt, CancellationToken ct)
+    public async Task CreateSessionAsync(long userId, string tokenHash, DateTime expiresAt, string authMethod, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         await conn.ExecuteAsync("""
             DELETE FROM sessions WHERE user_id = @UserId AND expires_at < now();
-            INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (@TokenHash, @UserId, @ExpiresAt);
-            """, new { UserId = userId, TokenHash = tokenHash, ExpiresAt = expiresAt });
+            INSERT INTO sessions (token_hash, user_id, expires_at, auth_method) VALUES (@TokenHash, @UserId, @ExpiresAt, @AuthMethod);
+            """, new { UserId = userId, TokenHash = tokenHash, ExpiresAt = expiresAt, AuthMethod = authMethod });
     }
 
     public async Task DeleteSessionAsync(string tokenHash, CancellationToken ct)

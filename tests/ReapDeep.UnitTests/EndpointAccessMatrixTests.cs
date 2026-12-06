@@ -151,6 +151,11 @@ POST /api/v1/projects Owner
 PUT /api/v1/project/retention Owner
 DELETE /api/v1/project Owner
 POST /api/v1/project/recommendation-secret Manager
+GET /api/v1/sso Owner
+PUT /api/v1/sso/oidc Owner
+DELETE /api/v1/sso/oidc Owner
+PUT /api/v1/sso/domains Owner
+PUT /api/v1/sso/enforcement Owner
 GET /api/v1/recordings Project
 GET /api/v1/recordings/{sessionId} Project
 GET /api/v1/recordings/{sessionId}/chunks/{seq:int} Project
@@ -165,6 +170,8 @@ POST /api/v1/auth/password/forgot Auth
 POST /api/v1/auth/token Auth
 POST /api/v1/auth/password/reset Auth
 POST /api/v1/auth/account/delete Auth
+POST /api/v1/auth/sso/start Auth
+GET /api/v1/auth/sso/oidc/callback Auth
 GET /api/v1/platform/organizations Platform
 PUT /api/v1/platform/organizations/{id:long}/ai Platform
 GET /api/v1/platform/audit Platform

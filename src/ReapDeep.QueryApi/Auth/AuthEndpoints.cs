@@ -18,6 +18,7 @@ public static class AuthEndpoints
         group.MapPost("/token", TokenInfo).RequireRateLimiting(AccountRateLimit);
         group.MapPost("/password/reset", ResetPassword).RequireRateLimiting(AccountRateLimit);
         group.MapPost("/account/delete", DeleteAccount).RequireRateLimiting(LoginRateLimit);
+        ReapDeep.QueryApi.Sso.SsoEndpoints.MapSsoAuth(group);
     }
 
     static IResult ForgotPassword(ForgotPasswordRequest req, AccountMailer mailer)

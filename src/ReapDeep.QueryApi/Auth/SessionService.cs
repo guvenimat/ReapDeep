@@ -37,13 +37,15 @@ public sealed class SessionService(AccountRepository accounts, AuthCache cache, 
         return await SignInUserAsync(ctx, credentials.Id);
     }
 
-    public async Task<MeResponse?> SignInUserAsync(HttpContext ctx, long userId)
+    public async Task<MeResponse?> SignInUserAsync(HttpContext ctx, long userId) => await SignInUserAsync(ctx, userId, "password", _lifetime);
+
+    public async Task<MeResponse?> SignInUserAsync(HttpContext ctx, long userId, string authMethod, TimeSpan lifetime)
     {
         var ct = ctx.RequestAborted;
         var token = AuthTokens.NewToken();
         var hash = AuthTokens.Hash(token);
-        var expires = DateTime.UtcNow + _lifetime;
-        await accounts.CreateSessionAsync(userId, hash, expires, ct);
+        var expires = DateTime.UtcNow + lifetime;
+        await accounts.CreateSessionAsync(userId, hash, expires, authMethod, ct);
         ctx.Response.Cookies.Append(CookieName, token, CookieOptions(expires));
         return await accounts.FindSessionAsync(hash, ct) is { } me ? me with { CurrentRegion = regions.Current } : null;
     }

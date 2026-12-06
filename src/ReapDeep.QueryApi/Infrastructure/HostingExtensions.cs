@@ -143,6 +143,13 @@ public static class HostingExtensions
         services.AddSingleton(sp => sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<DestinationsOptions>>().Value);
         services.AddSingleton<DestinationTester>();
         services.AddSingleton<DestinationService>();
+        services.AddSingleton(sp => sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<SsoOptions>>().Value);
+        services.AddSingleton<SsoRepository>();
+        services.AddSingleton<SsoHttp>();
+        services.AddSingleton<OidcClient>();
+        services.AddSingleton<SsoService>();
+        services.AddSingleton<SsoTransactionStore>();
+        services.AddSingleton<SsoSignInService>();
         services.AddSingleton<AlertRepository>();
         services.AddSingleton<RootCauseRepository>();
         services.AddSingleton<RootCauseService>();
