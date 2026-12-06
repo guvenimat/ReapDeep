@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -18,8 +19,8 @@ public sealed class OidcClient(SsoHttp http, SsoOptions options)
     sealed record DiscoveryEntry(OidcDiscovery Document, DateTimeOffset Expires);
     sealed record JwksEntry(Dictionary<string, OidcSigningKey> Keys, DateTimeOffset Expires);
 
-    readonly Dictionary<string, DiscoveryEntry> _discovery = new(StringComparer.Ordinal);
-    readonly Dictionary<string, JwksEntry> _jwks = new(StringComparer.Ordinal);
+    readonly ConcurrentDictionary<string, DiscoveryEntry> _discovery = new(StringComparer.Ordinal);
+    readonly ConcurrentDictionary<string, JwksEntry> _jwks = new(StringComparer.Ordinal);
     readonly SemaphoreSlim _gate = new(1, 1);
 
     public async Task<OidcDiscovery> GetDiscoveryAsync(string issuer, bool refresh, CancellationToken ct)
@@ -114,7 +115,7 @@ public sealed class OidcClient(SsoHttp http, SsoOptions options)
         }
     }
 
-    static bool TryGet<T>(Dictionary<string, T> cache, string key, out T value) where T : class
+    static bool TryGet<T>(ConcurrentDictionary<string, T> cache, string key, out T value) where T : class
     {
         if (cache.TryGetValue(key, out var entry) && EntryExpiry(entry) > DateTimeOffset.UtcNow)
         {
