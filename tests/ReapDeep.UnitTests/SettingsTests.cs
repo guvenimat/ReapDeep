@@ -16,6 +16,7 @@ using ReapDeep.Destinations;
 using ReapDeep.QueryApi.Auth;
 using ReapDeep.QueryApi.Groups;
 using ReapDeep.QueryApi.Replay;
+using ReapDeep.QueryApi.Scim;
 using ReapDeep.QueryApi.Sso;
 using ReapDeep.Replay;
 using ReapDeep.QueryApi.Infrastructure;
@@ -108,6 +109,7 @@ public class SettingsTests
         Valid(QueryApi, AuthOptions.Section, new AuthOptionsValidator());
         Valid(QueryApi, AlertOptions.Section, new AlertOptionsValidator());
         Valid(QueryApi, SsoOptions.Section, new SsoOptionsValidator());
+        Valid(QueryApi, ScimOptions.Section, new ScimOptionsValidator());
         Valid(QueryApi, AiOptions.Section, new AiOptionsValidator());
         Valid(Recommender, RegionOptions.Section, new RegionOptionsValidator());
         Assert.True(new RegionOptionsCoverageValidator().Validate(null, AppSettings.Bind<RegionOptions>(AppSettings.Of(Recommender), RegionOptions.Section)).Succeeded);
@@ -135,6 +137,8 @@ public class SettingsTests
         Assert.NotEmpty(AppSettings.Failures(new RegionOptionsCoverageValidator(), missingHost));
         var ssoTimeout = AppSettings.Bind<SsoOptions>(AppSettings.Of(QueryApi, ("Sso:HttpTimeoutSeconds", "0")), SsoOptions.Section);
         Assert.Contains(AppSettings.Failures(new SsoOptionsValidator(), ssoTimeout), f => f.Contains("HttpTimeoutSeconds"));
+        var scimLimit = AppSettings.Bind<ScimOptions>(AppSettings.Of(QueryApi, ("Scim:RequestsPerMinute", "0")), ScimOptions.Section);
+        Assert.Contains(AppSettings.Failures(new ScimOptionsValidator(), scimLimit), f => f.Contains("RequestsPerMinute"));
     }
 
     [Fact]

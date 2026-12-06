@@ -156,6 +156,9 @@ PUT /api/v1/sso/oidc Owner
 DELETE /api/v1/sso/oidc Owner
 PUT /api/v1/sso/domains Owner
 PUT /api/v1/sso/enforcement Owner
+GET /api/v1/sso/scim-tokens Owner
+POST /api/v1/sso/scim-tokens Owner
+DELETE /api/v1/sso/scim-tokens/{id:long} Owner
 GET /api/v1/recordings Project
 GET /api/v1/recordings/{sessionId} Project
 GET /api/v1/recordings/{sessionId}/chunks/{seq:int} Project

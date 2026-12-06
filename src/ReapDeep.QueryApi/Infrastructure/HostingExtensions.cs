@@ -24,6 +24,7 @@ using ReapDeep.QueryApi.Metadata;
 using ReapDeep.QueryApi.Organization;
 using ReapDeep.QueryApi.Persons;
 using ReapDeep.QueryApi.Replay;
+using ReapDeep.QueryApi.Scim;
 using ReapDeep.QueryApi.Sso;
 using ReapDeep.Replay;
 using ReapDeep.ServiceDefaults;
@@ -57,12 +58,14 @@ public static class HostingExtensions
         services.AddOptions<AiOptions>().BindConfiguration(AiOptions.Section).Validated<AiOptions, AiOptionsValidator>();
         services.AddOptions<ReplayOptions>().BindConfiguration(ReplayOptions.Section).Validated<ReplayOptions, ReplayOptionsValidator>();
         services.AddOptions<SsoOptions>().BindConfiguration(SsoOptions.Section).Validated<SsoOptions, SsoOptionsValidator>();
+        services.AddOptions<ScimOptions>().BindConfiguration(ScimOptions.Section).Validated<ScimOptions, ScimOptionsValidator>();
         services.AddOptions<PlatformOptions>().BindConfiguration(PlatformOptions.Section);
         services.AddSingleton(sp => sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<PlatformOptions>>().Value);
         var settings = cfg.GetSection(QueryApiOptions.Section).Get<QueryApiOptions>() ?? new();
         var auth = cfg.GetSection(AuthOptions.Section).Get<AuthOptions>() ?? new();
         var alerts = cfg.GetSection(AlertOptions.Section).Get<AlertOptions>() ?? new();
         var ai = cfg.GetSection(AiOptions.Section).Get<AiOptions>() ?? new();
+        var scim = cfg.GetSection(ScimOptions.Section).Get<ScimOptions>() ?? new();
 
         if (settings.Origins.Length > 0)
             services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(settings.Origins).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
@@ -86,6 +89,19 @@ public static class HostingExtensions
             o.AddPolicy(AuthEndpoints.AccountRateLimit, ctx => RateLimitPartition.GetFixedWindowLimiter(
                 ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = auth.LoginAttemptsPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+            o.AddPolicy(ScimEndpoints.RateLimit, ctx => RateLimitPartition.GetFixedWindowLimiter(
+                ScimRules.TokenHashOf(ctx.Request) ?? "anonymous",
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = scim.RequestsPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+            o.OnRejected = async (context, ct) =>
+            {
+                var ctx = context.HttpContext;
+                if (!ctx.Request.Path.StartsWithSegments("/scim")) return;
+                ctx.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+                var retryAfter = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var value) ? (int)Math.Ceiling(value.TotalSeconds) : 1;
+                ctx.Response.Headers.RetryAfter = retryAfter.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                await ctx.Response.WriteAsJsonAsync(ScimErrorBody.Create(StatusCodes.Status429TooManyRequests, ScimErrors.TooManyRequests),
+                    ScimJsonContext.Default.ScimErrorBody, contentType: ScimEndpoints.ContentType, cancellationToken: ct);
+            };
         });
 
         var pg = new NpgsqlSlimDataSourceBuilder(cfg.GetConnectionString("Postgres"));
@@ -150,6 +166,9 @@ public static class HostingExtensions
         services.AddSingleton<SsoService>();
         services.AddSingleton<SsoTransactionStore>();
         services.AddSingleton<SsoSignInService>();
+        services.AddSingleton(sp => sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<ScimOptions>>().Value);
+        services.AddSingleton<ScimRepository>();
+        services.AddSingleton<ScimService>();
         services.AddSingleton<AlertRepository>();
         services.AddSingleton<RootCauseRepository>();
         services.AddSingleton<RootCauseService>();
