@@ -50,6 +50,10 @@ public static class OrganizationErrors
 
     public static readonly ApiError ConfirmMustProjectName = new("organization.confirm_must_project_name", "confirm must be the project's name");
 
+    public static readonly ApiError InvalidRetentionDays = new("project.invalid_retention_days", $"retention_days must be one of {string.Join(", ", DataRetention.AllowedDays)}");
+
+    public static readonly ApiError RetentionConfirmationRequired = new("project.retention_confirmation_required", "confirm must be the project's name to shorten data retention");
+
     public static ApiError UnknownTimezone(object? timezone) =>
         new("organization.unknown_timezone", $"Unknown timezone: {timezone}");
 

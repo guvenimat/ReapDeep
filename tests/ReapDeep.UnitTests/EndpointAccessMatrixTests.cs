@@ -148,6 +148,7 @@ PUT /api/v1/project/autocapture Manager
 GET /api/v1/project/replay Project
 PUT /api/v1/project/replay Manager
 POST /api/v1/projects Owner
+PUT /api/v1/project/retention Owner
 DELETE /api/v1/project Owner
 POST /api/v1/project/recommendation-secret Manager
 GET /api/v1/recordings Project

@@ -140,6 +140,7 @@ namespace ReapDeep.QueryApi.Infrastructure;
 [JsonSerializable(typeof(AiQueryRequest))]
 [JsonSerializable(typeof(AiQueryAnswer))]
 [JsonSerializable(typeof(DeleteProjectRequest))]
+[JsonSerializable(typeof(DataRetentionRequest))]
 [JsonSerializable(typeof(ActionBody))]
 [JsonSerializable(typeof(ActionRow))]
 [JsonSerializable(typeof(ActionsResponse))]
