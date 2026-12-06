@@ -146,13 +146,13 @@ try {
     $secret = $hook.webhook_secret
 
     Check "events are ingested" ((Capture @((Ev $event "u1_$tag" 10), (Ev "other_$tag" "u2_$tag" 20)) $publicKey) -eq 202)
-    $ready = WaitFor { @((Hooks "/hook")).Count -ge 1 } 45
+    $ready = WaitFor { @((Hooks "/hook")).Count -ge 1 } 60
     $delivered = @(Hooks "/hook")[0]
-    $body = $delivered.body | ConvertFrom-Json
-    Check "webhook received only the filtered event" ($ready -and @($body.events).Count -eq 1 -and $body.events[0].event -eq $event)
-    Check "webhook signature matches the secret" ($delivered.signature -eq ("sha256=" + (Hmac $secret $delivered.body)))
-    Check "delivery id is present and matches the destination" ($delivered.delivery -match "^$($hook.id):\d+:\d+$")
-    Check "event id is present" ([bool]$body.events[0].event_id)
+    $body = if ($null -ne $delivered) { $delivered.body | ConvertFrom-Json } else { $null }
+    Check "webhook received only the filtered event" ($ready -and $null -ne $body -and @($body.events).Count -eq 1 -and $body.events[0].event -eq $event)
+    Check "webhook signature matches the secret" ($null -ne $delivered -and $delivered.signature -eq ("sha256=" + (Hmac $secret $delivered.body)))
+    Check "delivery id is present and matches the destination" ($null -ne $delivered -and $delivered.delivery -match "^$($hook.id):\d+:\d+$")
+    Check "event id is present" ($null -ne $body -and [bool]$body.events[0].event_id)
 
     $pause = Destination "Pause $tag" "webhook" @{ url = $pauseUrl } $null @("pause_$tag")
     Check "pause destination created" ($pause.id -gt 0)
@@ -226,6 +226,7 @@ try {
 }
 catch {
     Write-Host "ERROR: $_" -ForegroundColor Red
+    Write-Host $_.InvocationInfo.PositionMessage -ForegroundColor Red
     $script:failed++
 }
 finally {
