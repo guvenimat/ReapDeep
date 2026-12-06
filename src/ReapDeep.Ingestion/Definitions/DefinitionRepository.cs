@@ -28,23 +28,41 @@ public sealed class DefinitionRepository(NpgsqlDataSource db, GroupsOptions opti
             }, tx);
 
         if (properties.Count > 0)
+        {
+            var grouped = properties.GroupBy(p => (p.Key.ProjectId, p.Key.Scope, p.Key.Name))
+                .Select(g => new
+                {
+                    ProjectId = g.Key.ProjectId,
+                    Scope = g.Key.Scope == DefinitionScope.PersonProperty ? "person" : "event",
+                    Name = g.Key.Name,
+                    Types = string.Join(',', g.Select(p => p.Type).Where(t => t is not null).Distinct(StringComparer.Ordinal)),
+                    Column = g.Select(p => p.Column).FirstOrDefault(c => c is not null),
+                }).ToList();
             await conn.ExecuteAsync("""
-                INSERT INTO property_definitions (project_id, scope, name, property_type, column_name, last_seen_at)
-                SELECT p, s, n, ty, c, @Now FROM unnest(@ProjectIds, @Scopes, @Names, @Types, @Columns) AS u(p, s, n, ty, c)
+                INSERT INTO property_definitions (project_id, scope, name, property_type, column_name, observed_types, last_seen_at)
+                SELECT p, s, n, NULLIF(split_part(ty, ',', 1), ''), c,
+                       CASE WHEN ty = '' THEN '{}'::text[] ELSE string_to_array(ty, ',') END, @Now
+                FROM unnest(@ProjectIds, @Scopes, @Names, @Types, @Columns) AS u(p, s, n, ty, c)
                 WHERE EXISTS (SELECT 1 FROM projects WHERE id = u.p)
                 ON CONFLICT (project_id, scope, name) DO UPDATE SET
                     last_seen_at = GREATEST(property_definitions.last_seen_at, EXCLUDED.last_seen_at),
                     property_type = COALESCE(property_definitions.property_type, EXCLUDED.property_type),
-                    column_name = COALESCE(property_definitions.column_name, EXCLUDED.column_name)
+                    column_name = COALESCE(property_definitions.column_name, EXCLUDED.column_name),
+                    observed_types = CASE
+                        WHEN cardinality(EXCLUDED.observed_types) = 0 THEN property_definitions.observed_types
+                        ELSE (SELECT COALESCE(array_agg(DISTINCT t), '{}'::text[])
+                              FROM unnest(property_definitions.observed_types || EXCLUDED.observed_types) AS u(t))
+                    END
                 """, new
             {
                 Now = now,
-                ProjectIds = properties.Select(p => p.Key.ProjectId).ToArray(),
-                Scopes = properties.Select(p => p.Key.Scope == DefinitionScope.PersonProperty ? "person" : "event").ToArray(),
-                Names = properties.Select(p => p.Key.Name).ToArray(),
-                Types = properties.Select(p => p.Type).ToArray(),
-                Columns = properties.Select(p => p.Column).ToArray(),
+                ProjectIds = grouped.Select(p => p.ProjectId).ToArray(),
+                Scopes = grouped.Select(p => p.Scope).ToArray(),
+                Names = grouped.Select(p => p.Name).ToArray(),
+                Types = grouped.Select(p => p.Types).ToArray(),
+                Columns = grouped.Select(p => p.Column).ToArray(),
             }, tx);
+        }
 
         var groupProjects = groupTypes.Select(d => d.Key.ProjectId)
             .Concat(groups.Select(g => g.ProjectId)).Distinct().Order().ToList();
