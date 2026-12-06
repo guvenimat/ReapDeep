@@ -226,7 +226,7 @@ function SensitiveDataCard({ canEdit, sensitiveNames }: { canEdit: boolean; sens
                 <strong>{f.property}</strong> <span className="muted small">({f.scope})</span> · <span className="strong">{f.kind}</span>
               </span>
               <span className="muted small">
-                {f.hits} hit{f.hits === 1 ? '' : 's'} · example event {f.example_event} · {dateTime(f.first_seen_at)} to {dateTime(f.last_seen_at)}
+                Hourly sightings: {f.hits} · example event {f.example_event} · {dateTime(f.first_seen_at)} to {dateTime(f.last_seen_at)}
               </span>
               {canEdit && <button type="button" className="link small" disabled={busy === f.id} onClick={() => void dismiss(f.id)}>Dismiss</button>}
             </li>
