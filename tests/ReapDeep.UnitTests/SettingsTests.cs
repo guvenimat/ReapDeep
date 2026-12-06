@@ -16,6 +16,7 @@ using ReapDeep.Destinations;
 using ReapDeep.QueryApi.Auth;
 using ReapDeep.QueryApi.Groups;
 using ReapDeep.QueryApi.Replay;
+using ReapDeep.QueryApi.Sso;
 using ReapDeep.Replay;
 using ReapDeep.QueryApi.Infrastructure;
 using ReapDeep.Recommender.Infrastructure;
@@ -106,6 +107,7 @@ public class SettingsTests
         Valid(QueryApi, DestinationsOptions.Section, new DestinationsOptionsValidator());
         Valid(QueryApi, AuthOptions.Section, new AuthOptionsValidator());
         Valid(QueryApi, AlertOptions.Section, new AlertOptionsValidator());
+        Valid(QueryApi, SsoOptions.Section, new SsoOptionsValidator());
         Valid(QueryApi, AiOptions.Section, new AiOptionsValidator());
         Valid(Recommender, RegionOptions.Section, new RegionOptionsValidator());
         Assert.True(new RegionOptionsCoverageValidator().Validate(null, AppSettings.Bind<RegionOptions>(AppSettings.Of(Recommender), RegionOptions.Section)).Succeeded);
@@ -131,6 +133,8 @@ public class SettingsTests
         Assert.Contains(AppSettings.Failures(new RegionOptionsCoverageValidator(), unknownRegion), f => f.Contains("Current"));
         var missingHost = AppSettings.Bind<RegionOptions>(AppSettings.Of(QueryApi, ("Region:Hosts:us:IngestUrl", "")), RegionOptions.Section);
         Assert.NotEmpty(AppSettings.Failures(new RegionOptionsCoverageValidator(), missingHost));
+        var ssoTimeout = AppSettings.Bind<SsoOptions>(AppSettings.Of(QueryApi, ("Sso:HttpTimeoutSeconds", "0")), SsoOptions.Section);
+        Assert.Contains(AppSettings.Failures(new SsoOptionsValidator(), ssoTimeout), f => f.Contains("HttpTimeoutSeconds"));
     }
 
     [Fact]

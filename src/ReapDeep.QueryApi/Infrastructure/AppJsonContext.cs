@@ -22,6 +22,7 @@ using ReapDeep.QueryApi.Metadata;
 using ReapDeep.QueryApi.Organization;
 using ReapDeep.QueryApi.Persons;
 using ReapDeep.QueryApi.Replay;
+using ReapDeep.QueryApi.Sso;
 
 namespace ReapDeep.QueryApi.Infrastructure;
 
@@ -197,4 +198,12 @@ namespace ReapDeep.QueryApi.Infrastructure;
 [JsonSerializable(typeof(DestinationExportRow))]
 [JsonSerializable(typeof(DestinationExportsResponse))]
 [JsonSerializable(typeof(DestinationExportAcceptedResponse))]
+[JsonSerializable(typeof(SsoOidcConfig))]
+[JsonSerializable(typeof(SsoResponse))]
+[JsonSerializable(typeof(SsoOidcBody))]
+[JsonSerializable(typeof(SsoDomainsBody))]
+[JsonSerializable(typeof(SsoEnforcementBody))]
+[JsonSerializable(typeof(SsoStartRequest))]
+[JsonSerializable(typeof(SsoStartResponse))]
+[JsonSerializable(typeof(SsoTransaction))]
 internal partial class AppJsonContext : JsonSerializerContext;

@@ -24,6 +24,7 @@ using ReapDeep.QueryApi.Metadata;
 using ReapDeep.QueryApi.Organization;
 using ReapDeep.QueryApi.Persons;
 using ReapDeep.QueryApi.Replay;
+using ReapDeep.QueryApi.Sso;
 using ReapDeep.Replay;
 using ReapDeep.ServiceDefaults;
 
@@ -55,6 +56,7 @@ public static class HostingExtensions
         services.AddOptions<DestinationsOptions>().BindConfiguration(DestinationsOptions.Section).Validated<DestinationsOptions, DestinationsOptionsValidator>();
         services.AddOptions<AiOptions>().BindConfiguration(AiOptions.Section).Validated<AiOptions, AiOptionsValidator>();
         services.AddOptions<ReplayOptions>().BindConfiguration(ReplayOptions.Section).Validated<ReplayOptions, ReplayOptionsValidator>();
+        services.AddOptions<SsoOptions>().BindConfiguration(SsoOptions.Section).Validated<SsoOptions, SsoOptionsValidator>();
         services.AddOptions<PlatformOptions>().BindConfiguration(PlatformOptions.Section);
         services.AddSingleton(sp => sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<PlatformOptions>>().Value);
         var settings = cfg.GetSection(QueryApiOptions.Section).Get<QueryApiOptions>() ?? new();

@@ -62,7 +62,7 @@ public sealed class AuthTokenRepository(NpgsqlDataSource db)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         return await conn.QuerySingleOrDefaultAsync<InviteContextRecord>("""
-            SELECT CASE WHEN i.name <> '' THEN i.name ELSE i.email END AS inviter, o.name AS organization, u.password_hash IS NULL AS pending
+            SELECT CASE WHEN i.name <> '' THEN i.name ELSE i.email END AS inviter, o.name AS organization, u.password_hash IS NULL AND NOT u.sso_only AS pending
             FROM projects p JOIN organizations o ON o.id = p.organization_id
             JOIN organization_members m ON m.organization_id = o.id AND m.user_id = @UserId
             JOIN users u ON u.id = m.user_id

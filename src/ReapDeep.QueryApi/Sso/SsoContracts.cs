@@ -1,0 +1,12 @@
+namespace ReapDeep.QueryApi.Sso;
+
+public sealed record SsoOidcConfig(bool Enabled, string? Issuer, string? ClientId, bool HasClientSecret, string DefaultRole, string CallbackUrl);
+public sealed record SsoResponse(SsoOidcConfig? Oidc, List<string> Domains, bool Enforced);
+public sealed record SsoOidcBody(string? Issuer, string? ClientId, string? ClientSecret, string? DefaultRole, bool? Enabled);
+public sealed record SsoDomainsBody(List<string>? Domains);
+public sealed record SsoEnforcementBody(bool? Enforced);
+public sealed record SsoStartRequest(string? Email, string? ReturnTo);
+public sealed record SsoStartResponse(string RedirectUrl);
+
+internal sealed record SsoTransaction(long OrganizationId, string Issuer, string ClientId, string Nonce, string Verifier, string BindingHash, string ReturnTo,
+    string EmailHint);

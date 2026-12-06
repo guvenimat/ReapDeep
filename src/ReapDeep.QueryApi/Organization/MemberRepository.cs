@@ -18,7 +18,7 @@ public sealed class MemberRepository(NpgsqlDataSource db)
     public readonly record struct MembershipChangeResult(MembershipError Error, bool UserDeleted);
 
     const string Select = """
-        SELECT u.id AS user_id, u.email, u.name, m.role, m.created_at, u.password_hash IS NULL AS pending, m.all_projects
+        SELECT u.id AS user_id, u.email, u.name, m.role, m.created_at, u.password_hash IS NULL AND NOT u.sso_only AS pending, m.all_projects
         FROM organization_members m JOIN users u ON u.id = m.user_id
         WHERE m.organization_id = (SELECT organization_id FROM projects WHERE id = @ProjectId)
         """;
