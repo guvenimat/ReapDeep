@@ -258,10 +258,13 @@ public class SensitiveDataTrackerTests
     static Dictionary<string, JsonElement> Props(string json) =>
         JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!;
 
+    static Dictionary<string, JsonElement> One(string name, string value) =>
+        new() { [name] = JsonSerializer.SerializeToElement(value) };
+
     [Fact]
     public void Event_and_person_values_are_found_once()
     {
-        var tracker = new SensitiveDataTracker();
+        var tracker = new SensitiveDataTracker(NullLogger<SensitiveDataTracker>.Instance);
         tracker.Observe(1, "signup", Props("""{"qa_contact":"qa.user@example.com","$set":{"qa_phone":"+90 100 000 00 01"}}"""));
         tracker.Observe(1, "signup", Props("""{"qa_contact":"qa.user@example.com","$set":{"qa_phone":"+90 100 000 00 01"}}"""));
 
@@ -275,7 +278,7 @@ public class SensitiveDataTrackerTests
     [Fact]
     public void Skipped_names_and_non_strings_are_ignored()
     {
-        var tracker = new SensitiveDataTracker();
+        var tracker = new SensitiveDataTracker(NullLogger<SensitiveDataTracker>.Instance);
         tracker.Observe(1, "signup", Props("""
             {"$ip":"qa.user@example.com","$groups":{"x":"qa.user@example.org"},
              "$feature_flag":"qa.user@example.com","$lib":"qa.user@example.com",
@@ -289,10 +292,28 @@ public class SensitiveDataTrackerTests
     [Fact]
     public void Data_is_checked_per_project()
     {
-        var tracker = new SensitiveDataTracker();
+        var tracker = new SensitiveDataTracker(NullLogger<SensitiveDataTracker>.Instance);
         tracker.Observe(1, "signup", Props("""{"qa_contact":"qa.user@example.com"}"""));
         tracker.Observe(2, "signup", Props("""{"qa_contact":"qa.user@example.com"}"""));
 
         Assert.Equal(2, tracker.Drain(10).Select(f => f.ProjectId).Distinct().Count());
+    }
+
+    [Fact]
+    public void The_property_cap_drops_new_names_but_keeps_refreshing_known_ones()
+    {
+        var now = 1_000_000L;
+        var tracker = new SensitiveDataTracker(NullLogger<SensitiveDataTracker>.Instance) { Clock = () => now };
+        for (var i = 0; i < DefinitionTracker.MaxPerProjectScope; i++)
+            tracker.Observe(1, "signup", One($"qa_{i}", "qa.user@example.com"));
+
+        Assert.Equal(DefinitionTracker.MaxPerProjectScope, tracker.Drain(20_000).Count);
+        tracker.Observe(1, "signup", One("qa_over_cap", "qa.user@example.com"));
+        Assert.Empty(tracker.Drain(10));
+
+        now += 3_600_001;
+        tracker.Observe(1, "signup", One("qa_0", "qa.user@example.com"));
+        var refreshed = Assert.Single(tracker.Drain(10));
+        Assert.Equal("qa_0", refreshed.Property);
     }
 }
