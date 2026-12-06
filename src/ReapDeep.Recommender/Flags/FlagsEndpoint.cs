@@ -5,6 +5,7 @@ using ReapDeep.Analytics.Flags;
 using ReapDeep.Recommender.Infrastructure;
 using ReapDeep.Recommender.Projects;
 using ReapDeep.Recommender.Recommendations;
+using ReapDeep.ServiceDefaults;
 
 namespace ReapDeep.Recommender.Flags;
 
@@ -26,30 +27,34 @@ public static class FlagsEndpoint
         app.MapGet("/flags/definitions", Definitions);
     }
 
-    static IResult Definitions(HttpContext ctx, ProjectCache projects, FlagCache flags)
+    static IResult Definitions(HttpContext ctx, ProjectCache projects, FlagCache flags, RegionOptions regions)
     {
         if (!projects.IsLoaded || !flags.IsLoaded) return Error(StatusCodes.Status503ServiceUnavailable, RecommenderErrors.StartingUpTryAgainShortly);
         if (ctx.Request.Headers.Origin.Count > 0)
             return Error(StatusCodes.Status403Forbidden, RecommenderErrors.ServerKeysMustStayServerRequest);
         var header = ctx.Request.Headers.Authorization.ToString();
-        if (!header.StartsWith(BearerPrefix, StringComparison.OrdinalIgnoreCase) || !projects.TryGetProjectIdBySecret(header[BearerPrefix.Length..].Trim(), out var projectId))
+        if (!header.StartsWith(BearerPrefix, StringComparison.OrdinalIgnoreCase) || !projects.TryGetProjectBySecret(header[BearerPrefix.Length..].Trim(), out var project))
             return Error(StatusCodes.Status401Unauthorized, RecommenderErrors.ServerKeyRequiredAuthorizationBearerSk);
+        if (RegionGuard.IsMisdirected(project.DataRegion, regions.Current))
+            return RegionResponses.Misdirected(project.DataRegion, regions.Host(project.DataRegion));
         ctx.Response.Headers.CacheControl = "private, no-store";
-        return Results.Json(new FlagDefinitionsResponse([.. flags.Definitions(projectId)]), AppJsonContext.Default.FlagDefinitionsResponse);
+        return Results.Json(new FlagDefinitionsResponse([.. flags.Definitions(project.Id)]), AppJsonContext.Default.FlagDefinitionsResponse);
     }
 
     static IResult Flags(HttpContext ctx, ProjectCache projects, FlagCache flags, [FromQuery(Name = "api_key")] string? apiKey, string? identity,
-        string? properties)
+        string? properties, RegionOptions regions)
     {
         if (!projects.IsLoaded || !flags.IsLoaded) return Error(StatusCodes.Status503ServiceUnavailable, RecommenderErrors.StartingUpTryAgainShortly);
-        if (string.IsNullOrEmpty(apiKey) || !projects.TryGetProjectId(apiKey, out var projectId)) return Error(StatusCodes.Status401Unauthorized, RecommenderErrors.InvalidApiKey);
+        if (string.IsNullOrEmpty(apiKey) || !projects.TryGetProject(apiKey, out var project)) return Error(StatusCodes.Status401Unauthorized, RecommenderErrors.InvalidApiKey);
+        if (RegionGuard.IsMisdirected(project.DataRegion, regions.Current))
+            return RegionResponses.Misdirected(project.DataRegion, regions.Host(project.DataRegion));
         if (string.IsNullOrWhiteSpace(identity) || identity.Length > MaxIdentityLength)
             return Error(StatusCodes.Status400BadRequest, RecommenderErrors.IdentityRequired(MaxIdentityLength));
         if (ParseProperties(properties) is not { } props)
             return Error(StatusCodes.Status400BadRequest, RecommenderErrors.InvalidProperties(MaxPropertiesLength, MaxProperties));
 
         ctx.Response.Headers.CacheControl = "private, no-store";
-        return Results.Json(new FlagsResponse(Evaluate(flags.Get(projectId), identity, props, flags.Cohorts)), AppJsonContext.Default.FlagsResponse);
+        return Results.Json(new FlagsResponse(Evaluate(flags.Get(project.Id), identity, props, flags.Cohorts)), AppJsonContext.Default.FlagsResponse);
     }
 
     public static Dictionary<string, JsonElement> Evaluate(IReadOnlyList<CompiledFlag> flags, string identity, IReadOnlyDictionary<string, string> properties,

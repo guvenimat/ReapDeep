@@ -4,6 +4,7 @@ using ReapDeep.Analytics.Sql;
 using ReapDeep.Recommender.Flags;
 using ReapDeep.Recommender.Infrastructure;
 using ReapDeep.Recommender.Projects;
+using ReapDeep.ServiceDefaults;
 
 namespace ReapDeep.Recommender.Recommendations;
 
@@ -32,10 +33,13 @@ public static class RecommendEndpoint
     static async Task<IResult> Recommend(HttpContext ctx, ProjectCache projects, RecommendationCache cache, PersonHistoryStore histories,
         [FromQuery(Name = "api_key")] string? apiKey, string? model, [FromQuery(Name = "item_id")] string? itemId, string? category, int? limit,
         [FromQuery(Name = "distinct_id")] string? distinctId, long? expires, string? signature,
-        [FromQuery(Name = "max_per_category")] int? maxPerCategory, string? fallback, CancellationToken ct)
+        [FromQuery(Name = "max_per_category")] int? maxPerCategory, string? fallback, RegionOptions regions, CancellationToken ct)
     {
         if (!projects.IsLoaded || !cache.IsLoaded) return Error(StatusCodes.Status503ServiceUnavailable, RecommenderErrors.StartingUpTryAgainShortly);
-        if (string.IsNullOrEmpty(apiKey) || !projects.TryGetProjectId(apiKey, out var projectId)) return Error(StatusCodes.Status401Unauthorized, RecommenderErrors.InvalidApiKey);
+        if (string.IsNullOrEmpty(apiKey) || !projects.TryGetProject(apiKey, out var project)) return Error(StatusCodes.Status401Unauthorized, RecommenderErrors.InvalidApiKey);
+        if (RegionGuard.IsMisdirected(project.DataRegion, regions.Current))
+            return RegionResponses.Misdirected(project.DataRegion, regions.Host(project.DataRegion));
+        var projectId = project.Id;
 
         var m = model ?? RecommendationSql.Popular;
         if (m != RecommendationSql.ForYou && !RecommendationSql.Models.Contains(m))

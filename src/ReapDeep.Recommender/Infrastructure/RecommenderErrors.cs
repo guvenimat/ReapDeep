@@ -42,4 +42,7 @@ public static class RecommenderErrors
 
     public static ApiError ExpiresTooFar(object? totalMinutes) =>
         new("recommender.expires_too_far", $"expires can be at most {totalMinutes:0} minutes ahead");
+
+    public static readonly ApiError WrongRegion = new("recommender.wrong_region",
+        "This project's data is in another region; use the recommender_url in this response");
 }
