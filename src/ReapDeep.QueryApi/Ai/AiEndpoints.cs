@@ -18,6 +18,7 @@ public static class AiEndpoints
 {
     const int MaxBucketsInPrompt = 92;
     const int MaxQuestionLength = 500;
+    public static readonly string FilterOperatorList = string.Join(" | ", SqlBuilder.FilterOps.Select(op => $"\"{op}\""));
 
     internal const string AnswerSchema = """
         JSON schema of your reply: {"summary": string (2-4 sentences), "findings": [string, at most 5], "recommendation": string,
@@ -128,10 +129,37 @@ public static class AiEndpoints
         return ApiResults.Ok(AiParse.Answer(reply), AppJsonContext.Default.AiAnswer);
     }
 
-    static async Task<IResult> Query(AiQueryRequest req, ProjectContext project, MetadataRepository metadata, ActionRepository actions, AiGateway ai,
-        CancellationToken ct)
+    static async Task<IResult> Query(AiQueryRequest req, ProjectContext project, MetadataRepository metadata, ActionRepository actions,
+        TrendService trends, FunnelService funnels, AiGateway ai, CancellationToken ct)
     {
         var question = Ensure.NotBlank(req.Question, "question", MaxQuestionLength);
+        string? contextKind = null;
+        JsonElement? contextQuery = null;
+        var history = new List<string>();
+        if (req.Context is { } context)
+        {
+            contextKind = AiQueryContextRules.Kind(context.Kind);
+            contextQuery = AiQueryContextRules.Query(context.Query);
+            history = AiQueryContextRules.History(context.History);
+            try
+            {
+                if (contextKind == "trends")
+                    await trends.ValidateAsync(project, JsonSerializer.Deserialize(contextQuery.Value.GetRawText(), AppJsonContext.Default.TrendRequest)
+                        ?? throw new JsonException("empty"), ct);
+                else
+                    await funnels.ValidateAsync(project, JsonSerializer.Deserialize(contextQuery.Value.GetRawText(), AppJsonContext.Default.FunnelRequest)
+                        ?? throw new JsonException("empty"), ct);
+            }
+            catch (JsonException)
+            {
+                return ApiResults.Error(StatusCodes.Status400BadRequest, AiErrors.InvalidContext("query is not a valid request"));
+            }
+            catch (ValidationException e)
+            {
+                return ApiResults.Error(StatusCodes.Status400BadRequest, AiErrors.InvalidContext(e.Error.Message));
+            }
+        }
+
         var meta = await metadata.GetAsync(project.ProjectId, ct);
         var actionNames = (await actions.ListAsync(project.ProjectId, ct)).Select(a => a.Name).ToList();
         var events = meta.Events.OrderByDescending(e => e.LastSeenAt).Select(e => e.Name).Take(150).ToList();
@@ -147,7 +175,25 @@ public static class AiEndpoints
             ["known_values"] = new JsonObject { ["$device_type"] = new JsonArray("Desktop", "Mobile", "Tablet") },
             ["person_properties"] = new JsonArray(meta.PersonProperties.Select(p => (JsonNode?)p.Name).Take(60).ToArray()),
         };
-        var reply = await ai.AskAsync(project, AiFeatures.Query, AiTasks.Query, """
+        if (contextKind is not null && contextQuery is { } previous)
+            data["context"] = new JsonObject
+            {
+                ["kind"] = contextKind,
+                ["query"] = JsonNode.Parse(previous.GetRawText()),
+                ["history"] = new JsonArray(history.Select(h => (JsonNode?)h).ToArray()),
+            };
+        var contextInstructions = contextKind is null ? "" : """
+
+            The user asks a follow-up about the previous query in data.context.query (kind data.context.kind); data.context.history
+            holds earlier questions, oldest first. Return the FULL new definition, not a diff: change only what the follow-up asks and
+            keep events, dates and filters otherwise. "compare with last month" or "previous period" means compare: true for trends
+            (a previous equal-length window; say so in explanation). "weekly", "daily" or "monthly" means interval. "break down by X" or
+            "mobile vs desktop" means breakdown with a known property from data.event_columns or data.event_properties; never invent one.
+            "only X" means add a filter. If the follow-up is impossible for the kind (for example weekly on a funnel), you may switch to
+            trends with the same events if that is meaningful; otherwise return the previous query unchanged and explain in explanation
+            what is not possible.
+            """;
+        var reply = await ai.AskAsync(project, AiFeatures.Query, AiTasks.Query, $$$"""
             Task: turn the question into one ReapDeep analysis request. Use only event names from data.events (or action names from
             data.actions as {"action": name} instead of {"event": name}). Event filters and breakdowns use names from data.event_columns
             (device, browser, OS, page, referrer and UTM columns, for example "$device_type") or data.event_properties; person filters use
@@ -156,24 +202,40 @@ public static class AiEndpoints
             trends query: {"series": [{"event": name, "metric": "total" | "unique_users" | "sum" | "avg" | "median" | "p90" | "min" | "max",
               "property": numeric event property, only for sum, avg, median, p90, min, max}], "interval": "hour" | "day" | "week" | "month",
               "date_from": "YYYY-MM-DD", "date_to": "YYYY-MM-DD", "filters": [{"scope": "event" | "person", "property": name,
-              "op": "eq" | "neq" | "contains" | "not_contains" | "in" | "not_in" | "gt" | "gte" | "lt" | "lte" | "is_set" | "is_not_set", "value": value}],
-              "breakdown": {"scope": "event" | "person", "property": name}}
+              "op": {{{FilterOperatorList}}}, "value": value}], "breakdown": {"scope": "event" | "person", "property": name}}
             funnels query: {"steps": [{"event": name}, ...2 to 8 steps], "window_seconds": seconds, "date_from": "YYYY-MM-DD", "date_to": "YYYY-MM-DD",
               "filters": [...as above], "breakdown": {...as above}}
             Leave out optional fields you do not need. Without a time in the question use the last 30 days ending today (data.today).
             Use a funnel for conversion between steps, a trend for counts over time.
+            {{{contextInstructions}}}
             """, data, question, ct);
 
         var kind = AiParse.Text(reply.Json, "kind", 20);
         if (kind is not ("trends" or "funnels") || !reply.Json.TryGetProperty("query", out var query) || query.ValueKind != JsonValueKind.Object)
             return ApiResults.Error(StatusCodes.Status422UnprocessableEntity, AiErrors.ModelCouldTurnQuestionIntoTrend);
         var known = events.Concat(meta.Events.Select(e => e.Name)).ToHashSet(StringComparer.Ordinal);
-        var unknown = kind == "trends" ? UnknownSeries(query, known, actionNames) : UnknownSteps(query, known, actionNames);
         var eventProps = meta.EventProperties.Select(p => p.Name).Concat(meta.EventColumns).ToHashSet(StringComparer.Ordinal);
         var personProps = meta.PersonProperties.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
-        unknown.AddRange(UnknownProperties(query, eventProps, personProps));
+        var unknown = AiQueryRules.UnknownNames(kind, query, known, actionNames, eventProps, personProps);
         if (unknown.Count > 0)
             return ApiResults.Error(StatusCodes.Status422UnprocessableEntity, AiErrors.UnknownNamesInAnswer(string.Join(", ", unknown.Take(5))));
+        try
+        {
+            if (kind == "trends")
+                await trends.ValidateAsync(project, JsonSerializer.Deserialize(query.GetRawText(), AppJsonContext.Default.TrendRequest)
+                    ?? throw new JsonException("empty"), ct);
+            else
+                await funnels.ValidateAsync(project, JsonSerializer.Deserialize(query.GetRawText(), AppJsonContext.Default.FunnelRequest)
+                    ?? throw new JsonException("empty"), ct);
+        }
+        catch (JsonException)
+        {
+            return ApiResults.Error(StatusCodes.Status422UnprocessableEntity, AiErrors.InvalidQuery("query is not a valid request"));
+        }
+        catch (ValidationException e)
+        {
+            return ApiResults.Error(StatusCodes.Status422UnprocessableEntity, AiErrors.InvalidQuery(e.Error.Message));
+        }
         return ApiResults.Ok(new AiQueryAnswer(kind, query, AiParse.Text(reply.Json, "explanation", 300) ?? "", reply.Model, reply.Cached),
             AppJsonContext.Default.AiQueryAnswer);
     }
@@ -244,38 +306,6 @@ public static class AiEndpoints
         }).ToArray()),
     };
 
-    static IEnumerable<string> UnknownProperties(JsonElement query, HashSet<string> eventProps, HashSet<string> personProps)
-    {
-        var refs = new List<JsonElement>();
-        if (query.TryGetProperty("filters", out var f) && f.ValueKind == JsonValueKind.Array) refs.AddRange(f.EnumerateArray());
-        if (query.TryGetProperty("breakdown", out var b) && b.ValueKind == JsonValueKind.Object) refs.Add(b);
-        foreach (var r in refs)
-        {
-            if (r.ValueKind != JsonValueKind.Object || !r.TryGetProperty("property", out var p) || p.ValueKind != JsonValueKind.String) continue;
-            var name = p.GetString()!;
-            var person = r.TryGetProperty("scope", out var s) && s.ValueKind == JsonValueKind.String && s.GetString() == "person";
-            if (!(person ? personProps : eventProps).Contains(name)) yield return name;
-        }
-    }
-
     static string DefaultFrom(ProjectContext project, int days) =>
         TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, project.TimeZone).Date.AddDays(1 - days).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-
-    static List<string> UnknownSeries(JsonElement query, HashSet<string> events, List<string> actions) =>
-        query.TryGetProperty("series", out var s) && s.ValueKind == JsonValueKind.Array
-            ? s.EnumerateArray().SelectMany(i => Unknown(i, events, actions)).ToList()
-            : ["(no series)"];
-
-    static List<string> UnknownSteps(JsonElement query, HashSet<string> events, List<string> actions) =>
-        query.TryGetProperty("steps", out var s) && s.ValueKind == JsonValueKind.Array
-            ? s.EnumerateArray().SelectMany(i => Unknown(i, events, actions)).ToList()
-            : ["(no steps)"];
-
-    static IEnumerable<string> Unknown(JsonElement item, HashSet<string> events, List<string> actions)
-    {
-        if (item.ValueKind != JsonValueKind.Object) return ["(invalid item)"];
-        if (item.TryGetProperty("action", out var a) && a.ValueKind == JsonValueKind.String)
-            return actions.Contains(a.GetString()!) ? [] : [a.GetString()!];
-        return item.TryGetProperty("event", out var e) && e.ValueKind == JsonValueKind.String && events.Contains(e.GetString()!) ? [] : [e.ValueKind == JsonValueKind.String ? e.GetString()! : "(missing event)"];
-    }
 }

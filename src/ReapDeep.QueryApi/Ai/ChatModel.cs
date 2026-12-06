@@ -95,9 +95,13 @@ public sealed class FakeChatModel : IChatModel
         using var doc = JsonDocument.Parse(user);
         var task = doc.RootElement.GetProperty("task").GetString() ?? "";
         var data = doc.RootElement.GetProperty("data");
+        var question = doc.RootElement.GetProperty("question").GetString() ?? "";
+        if (task == AiTasks.Query && data.ValueKind == JsonValueKind.Object
+            && data.TryGetProperty("context", out var context) && context.ValueKind == JsonValueKind.Object)
+            return Task.FromResult(FakeFollowUp(question, data, context));
         return Task.FromResult(task switch
         {
-            AiTasks.Query => FakeQuery(doc.RootElement.GetProperty("question").GetString() ?? "", data),
+            AiTasks.Query => FakeQuery(question, data),
             AiTasks.Digest => """
                 {"summary":"[fake] Weekly summary","findings":["[fake] finding"],"recommendation":"[fake] Test a change on the busiest page",
                  "caveats":["[fake] caveat"],"next_steps":["[fake] next step"],
@@ -115,12 +119,13 @@ public sealed class FakeChatModel : IChatModel
         var events = data.GetProperty("events").EnumerateArray().Select(e => e.GetString()!).ToList();
         var mentioned = events.Where(e => question.Contains(e, StringComparison.OrdinalIgnoreCase))
             .OrderBy(e => question.IndexOf(e, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (mentioned.Count >= 2 && question.Contains("funnel", StringComparison.OrdinalIgnoreCase))
+        var funnelEvents = mentioned.Count >= 2 ? mentioned : DollarEvents(question).ToList();
+        if (funnelEvents.Count >= 2 && question.Contains("funnel", StringComparison.OrdinalIgnoreCase))
             return new JsonObject
             {
                 ["kind"] = "funnels",
                 ["explanation"] = "[fake] funnel",
-                ["query"] = new JsonObject { ["steps"] = new JsonArray(mentioned.Select(e => (JsonNode?)new JsonObject { ["event"] = e }).ToArray()) },
+                ["query"] = new JsonObject { ["steps"] = new JsonArray(funnelEvents.Select(e => (JsonNode?)new JsonObject { ["event"] = e }).ToArray()) },
             }.ToJsonString();
         return new JsonObject
         {
@@ -128,5 +133,78 @@ public sealed class FakeChatModel : IChatModel
             ["explanation"] = "[fake] trend",
             ["query"] = new JsonObject { ["series"] = new JsonArray(new JsonObject { ["event"] = mentioned.FirstOrDefault() ?? "$pageview", ["metric"] = "total" }) },
         }.ToJsonString();
+    }
+
+    static IEnumerable<string> DollarEvents(string question) =>
+        question.Split([' ', ',', '.', ';', ':', '?', '!'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(t => t.Trim('"', '\'', '(', ')'))
+            .Where(t => t.StartsWith('$'))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+
+    static string FakeFollowUp(string question, JsonElement data, JsonElement context)
+    {
+        if (!context.TryGetProperty("query", out var raw) || raw.ValueKind != JsonValueKind.Object)
+            return new JsonObject { ["kind"] = "trends", ["explanation"] = "No change", ["query"] = new JsonObject() }.ToJsonString();
+        var kind = context.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString()! : "trends";
+        var query = JsonNode.Parse(raw.GetRawText())!.AsObject();
+        var lower = question.ToLowerInvariant();
+        var interval = lower.Contains("weekly") ? "week" : lower.Contains("daily") ? "day" : null;
+        var compare = lower.Contains("compare") || lower.Contains("last month");
+        if (kind == "funnels" && (interval is not null || compare))
+        {
+            var series = new JsonArray();
+            if (query["steps"] is JsonArray steps)
+                foreach (var step in steps.OfType<JsonObject>())
+                {
+                    if (step["action"] is JsonValue action && action.TryGetValue<string>(out var actionName))
+                        series.Add((JsonNode)new JsonObject { ["action"] = actionName });
+                    else if (step["event"] is JsonValue ev && ev.TryGetValue<string>(out var eventName))
+                        series.Add((JsonNode)new JsonObject { ["event"] = eventName });
+                }
+            if (series.Count == 0) return Answer("funnels", query, "No change");
+            var next = new JsonObject { ["series"] = series };
+            foreach (var field in new[] { "date_from", "date_to", "filters", "breakdown", "deduplicate" })
+                if (query[field] is { } value) next[field] = value.DeepClone();
+            query = next;
+            kind = "trends";
+        }
+        var changed = false;
+        if (kind == "trends" && interval is not null)
+        {
+            query["interval"] = interval;
+            changed = true;
+        }
+        if (kind == "trends" && compare)
+        {
+            query["compare"] = true;
+            changed = true;
+        }
+        if (FindBreakdown(lower, data) is { } breakdown)
+        {
+            query["breakdown"] = breakdown;
+            changed = true;
+        }
+        return Answer(kind, query, changed ? "Changed the previous query." : "No change");
+    }
+
+    static string Answer(string kind, JsonObject query, string explanation) =>
+        new JsonObject { ["kind"] = kind, ["explanation"] = explanation, ["query"] = query.DeepClone() }.ToJsonString();
+
+    static JsonObject? FindBreakdown(string question, JsonElement data)
+    {
+        foreach (var (list, scope) in new[] { ("event_columns", "event"), ("event_properties", "event"), ("person_properties", "person") })
+        {
+            if (!data.TryGetProperty(list, out var values) || values.ValueKind != JsonValueKind.Array) continue;
+            foreach (var item in values.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.String) continue;
+                var name = item.GetString()!;
+                var alias = name.TrimStart('$').ToLowerInvariant();
+                if (question.Contains("by " + name.ToLowerInvariant(), StringComparison.Ordinal)
+                    || question.Contains("by " + alias, StringComparison.Ordinal))
+                    return new JsonObject { ["scope"] = scope, ["property"] = name };
+            }
+        }
+        return null;
     }
 }

@@ -25,6 +25,9 @@ public sealed class FunnelService(StarRocksClient starRocks, CohortService cohor
         return await starRocks.ExplainAsync([.. plan.Queries.Select(q => q.Query), plan.Times], ct);
     }
 
+    public async Task ValidateAsync(ProjectContext project, FunnelRequest req, CancellationToken ct) =>
+        _ = await BuildPlanAsync(project, req, ct);
+
     public async Task<FunnelResponse> RunAsync(ProjectContext project, FunnelRequest req, CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
@@ -144,6 +147,7 @@ public sealed class FunnelService(StarRocksClient starRocks, CohortService cohor
         var groupType = string.IsNullOrWhiteSpace(req.AggregationGroupType) ? null : req.AggregationGroupType;
         if (groupType is not null) GroupRules.ValidateType(groupType);
         await EnsureGroupTypesAsync(project, req.Filters, req.Breakdown, groupType, ct);
+        QueryValidation.ValidateFunnel(req with { Steps = steps, WindowSeconds = window, Sampling = sampling, AggregationGroupType = groupType }, project.TimeZone);
 
         var range = TimeRange.Parse(req.DateFrom, req.DateTo, project.TimeZone, TimeSpan.FromDays(30));
         var refs = await cohorts.ResolveAsync(project, req.Filters, req.Breakdown, ct);

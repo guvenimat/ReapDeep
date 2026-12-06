@@ -26,6 +26,12 @@ public static class AiErrors
     public static ApiError InvalidQuery(object? message) =>
         new("ai.invalid_query", $"query is not a valid request: {message}");
 
+    public static ApiError InvalidContext(object? message) =>
+        new("ai.invalid_context", $"context is not a valid previous query: {message}");
+
+    public static readonly ApiError ContextTooLarge =
+        new("ai.context_too_large", "context.query is too large (at most 8192 bytes)");
+
     public static readonly ApiError ExperimentNotFound = new("experiment.not_found", "Experiment not found");
 
     public static readonly ApiError StartExperimentBeforeAskingInterpretationDraft = new("ai.start_experiment_before_asking_interpretation_draft", "Start the experiment before asking for an interpretation; a draft has no results yet");

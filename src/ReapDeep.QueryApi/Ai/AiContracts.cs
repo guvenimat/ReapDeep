@@ -11,7 +11,8 @@ public sealed record AiAnswer(
     string Model, bool Cached, DateTime GeneratedAt, AiVerdict? Verdict = null, List<AiExperimentIdea>? Experiments = null);
 
 public sealed record AiExplainRequest(string? Kind, JsonElement? Query);
-public sealed record AiQueryRequest(string? Question);
+public sealed record AiQueryContext(string? Kind, JsonElement? Query, List<string>? History);
+public sealed record AiQueryRequest(string? Question, AiQueryContext? Context = null);
 public sealed record AiQueryAnswer(string Kind, JsonElement Query, string Explanation, string Model, bool Cached);
 
 public static class AiParse
