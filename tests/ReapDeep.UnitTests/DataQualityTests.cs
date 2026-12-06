@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using ReapDeep.Analytics.DataQuality;
+using ReapDeep.Analytics.Privacy;
 using ReapDeep.Ingestion.Definitions;
 using ReapDeep.QueryApi.DataQuality;
 
@@ -184,5 +185,69 @@ public class SchemaSuggestionRulesTests
         Assert.Contains(result.Descriptions, d => d.Kind == "property" && d.Name == "qa_amount" && d.Description == "Tracks qa amount");
         Assert.Single(result.MergeNotes);
         Assert.Equal(["qa_email", "qa_phone"], result.SensitiveNames.Select(s => s.Name).OrderBy(s => s).ToArray());
+    }
+}
+
+public class SensitiveDataRulesTests
+{
+    static string Tckn(string firstNine)
+    {
+        var odd = 0;
+        var even = 0;
+        for (var i = 0; i < 9; i += 2) odd += firstNine[i] - '0';
+        for (var i = 1; i < 8; i += 2) even += firstNine[i] - '0';
+        var tenth = ((odd * 7 - even) % 10 + 10) % 10;
+        var sum = firstNine.Sum(c => c - '0') + tenth;
+        return firstNine + tenth + (sum % 10);
+    }
+
+    [Theory]
+    [InlineData("qa.user@example.com")]
+    [InlineData("Contact: qa.user@example.org.")]
+    [InlineData("mailto:someone@example.com")]
+    public void Emails_are_detected(string value) =>
+        Assert.Equal(SensitiveKind.Email, SensitiveDataRules.Classify(value));
+
+    [Theory]
+    [InlineData("+90 100 000 00 01")]
+    [InlineData("0100 000 00 01")]
+    [InlineData("tel:+90-100-000-00-01")]
+    public void Phones_are_detected(string value) =>
+        Assert.Equal(SensitiveKind.Phone, SensitiveDataRules.Classify(value));
+
+    [Fact]
+    public void A_checksum_valid_national_id_is_detected()
+    {
+        var value = Tckn("100000001");
+        Assert.Equal("10000000146", value);
+        Assert.Equal(SensitiveKind.NationalId, SensitiveDataRules.Classify(value));
+        Assert.Equal(SensitiveKind.NationalId, SensitiveDataRules.Classify($"customer {value} created"));
+    }
+
+    [Theory]
+    [InlineData("4111 1111 1111 1111")]
+    [InlineData("4111-1111-1111-1111")]
+    [InlineData("card 4111111111111111")]
+    public void Card_numbers_are_detected(string value) =>
+        Assert.Equal(SensitiveKind.Card, SensitiveDataRules.Classify(value));
+
+    [Theory]
+    [InlineData("2026-10-29")]
+    [InlineData("1234567890")]
+    [InlineData("0123456789")]
+    [InlineData("a@b")]
+    [InlineData("19.99")]
+    [InlineData("hello world")]
+    [InlineData("10000000147")]
+    [InlineData("4111 1111 1111 1112")]
+    [InlineData("+90 100 000")]
+    public void Ordinary_values_are_not_flagged(string value) =>
+        Assert.Null(SensitiveDataRules.Classify(value));
+
+    [Fact]
+    public void Length_limits_are_applied()
+    {
+        Assert.Null(SensitiveDataRules.Classify("a@b.c"));
+        Assert.Null(SensitiveDataRules.Classify(new string('a', 257)));
     }
 }
