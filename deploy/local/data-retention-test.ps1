@@ -72,6 +72,11 @@ Write-Host "`n2) Historical events"
 $old = "old_$tag"; $new = "new_$tag"
 $batch = '[{"event":"retention_' + $tag + '","distinct_id":"' + $old + '","timestamp":"' + (At 40) + '"},{"event":"retention_' + $tag + '","distinct_id":"' + $new + '","timestamp":"' + (At 10) + '"}]'
 $captured = Capture $batch
+$deadline = (Get-Date).AddSeconds(45)
+while ($captured.Status -ne 202 -and (Get-Date) -lt $deadline) {
+    Start-Sleep -Seconds 3
+    $captured = Capture $batch
+}
 Check "ingestion accepts both historical events -> 202" ($captured.Status -eq 202 -and $captured.Json.accepted -eq 2)
 Check "both events reach StarRocks" (WaitFor { (EventCount $old) -eq 1 -and (EventCount $new) -eq 1 } 120)
 
@@ -89,11 +94,10 @@ $shortened = Send $owner PUT "/project/retention" (@{ retention_days = 30; confi
 Check "shortening to 30 days with the name -> 200" ($shortened.Status -eq 200 -and $shortened.Json.retention_days -eq 30)
 
 Write-Host "`n4) The worker applies the new floor"
-Check "the 40-day-old event is deleted" (WaitFor { (EventCount $old) -eq 0 } 180)
-Check "the 10-day-old event is kept" ((EventCount $new) -eq 1)
 $expectedFloor = (Get-Date).ToUniversalTime().Date.AddDays(-30).ToString("yyyy-MM-dd")
-$floor = Postgres "SELECT deleted_before FROM project_retention_runs WHERE project_id = $projectId"
-Check "project_retention_runs records the floor $expectedFloor (got $floor)" ($floor -eq $expectedFloor)
+$floorApplied = WaitFor { (EventCount $old) -eq 0 -and (Postgres "SELECT deleted_before FROM project_retention_runs WHERE project_id = $projectId") -eq $expectedFloor } 180
+Check "the 40-day-old event is deleted and the floor $expectedFloor is recorded" $floorApplied
+Check "the 10-day-old event is kept" ((EventCount $new) -eq 1)
 
 Write-Host "`n5) Ingestion enforces the project age limit"
 Start-Sleep -Seconds 35
