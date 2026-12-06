@@ -64,11 +64,6 @@ public sealed class ScimService(ScimRepository repository, ScimOptions options, 
             ? new(Map(row), null)
             : new(null, NotFound());
 
-    public async Task<ScimUserResult> FindAsync(long organizationId, ScimFilter filter, CancellationToken ct) =>
-        await repository.FindByFilterAsync(organizationId, filter, ct) is { } row
-            ? new(Map(row), null)
-            : new(null, null);
-
     public async Task<ScimUserResult> CreateAsync(long organizationId, long tokenId, JsonElement body, CancellationToken ct)
     {
         if (!ScimRules.TryParseCreate(body, out var input, out var active, out var problem)) return new(null, problem);

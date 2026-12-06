@@ -52,8 +52,6 @@ public sealed class ScimRepository(NpgsqlDataSource db)
     const string CountExternalId = "SELECT count(*) " + VisibleFrom + " WHERE " + VisibleCondition + " AND s.external_id = @Value";
     const string PageExternalId = VisibleSelect + " WHERE " + VisibleCondition + " AND s.external_id = @Value ORDER BY u.id LIMIT @Limit OFFSET @Offset";
     const string GetUser = VisibleSelect + " WHERE " + VisibleCondition + " AND u.id = @UserId";
-    const string FindUserName = VisibleSelect + " WHERE " + VisibleCondition + " AND u.email = @Value ORDER BY u.id LIMIT 1";
-    const string FindExternalId = VisibleSelect + " WHERE " + VisibleCondition + " AND s.external_id = @Value ORDER BY u.id LIMIT 1";
 
     public async Task<ScimTokenRecord?> FindTokenAsync(string tokenHash, CancellationToken ct)
     {
@@ -138,17 +136,6 @@ public sealed class ScimRepository(NpgsqlDataSource db)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         return await conn.QuerySingleOrDefaultAsync<ScimUserRow>(GetUser, new { OrganizationId = organizationId, UserId = userId });
-    }
-
-    public async Task<ScimUserRow?> FindByFilterAsync(long organizationId, ScimFilter filter, CancellationToken ct)
-    {
-        await using var conn = await db.OpenConnectionAsync(ct);
-        var (sql, value) = filter.Attribute switch
-        {
-            ScimFilterAttribute.UserName => (FindUserName, (string?)filter.Value.ToLowerInvariant()),
-            _ => (FindExternalId, (string?)filter.Value),
-        };
-        return await conn.QuerySingleOrDefaultAsync<ScimUserRow>(sql, new { OrganizationId = organizationId, Value = value });
     }
 
     public async Task<(ScimCreateOutcome Outcome, long UserId)> CreateUserAsync(long organizationId, string email, string name, string? externalId, bool active,
