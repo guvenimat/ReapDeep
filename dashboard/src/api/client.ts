@@ -30,7 +30,7 @@ export function setUnauthorizedHandler(handler: () => void) {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string, public code?: string, public field?: string) {
+  constructor(public status: number, message: string, public code?: string, public field?: string, public region?: string, public dashboardUrl?: string) {
     super(message)
   }
 }
@@ -50,12 +50,14 @@ async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', p
   })
   if (res.status === 401 && !path.startsWith('/api/v1/auth/')) onUnauthorized()
   if (!res.ok) {
-    let body: { error?: string; code?: string; field?: string } = {}
+    let body: { error?: string | { code?: string; message?: string }; code?: string; field?: string; region?: string; dashboard_url?: string } = {}
     try {
       body = (await res.json()) as typeof body
     } catch {
     }
-    throw new ApiError(res.status, body.error ?? `HTTP ${res.status}`, body.code, body.field)
+    const nested = typeof body.error === 'object' && body.error !== null ? body.error : undefined
+    throw new ApiError(res.status, typeof body.error === 'string' ? body.error : nested?.message ?? `HTTP ${res.status}`,
+      nested?.code ?? body.code, body.field, body.region, body.dashboard_url)
   }
   if (res.status === 204) return undefined as T
   const text = await res.text()
@@ -160,7 +162,7 @@ export const api = {
   setAiSchedule: (body: { frequency: DigestFrequency; weekday?: number; month_day?: number; hour?: number; email_to?: string[] }) =>
     request<DigestSchedule>('PUT', '/api/v1/ai/schedule', body),
   rotateRecommendationSecret: () => request<{ recommendation_secret: string }>('POST', '/api/v1/project/recommendation-secret'),
-  createProject: (name: string, timezone: string) => request<ProjectDetail>('POST', '/api/v1/projects', { name, timezone }),
+  createProject: (name: string, timezone: string, data_region: string) => request<ProjectDetail>('POST', '/api/v1/projects', { name, timezone, data_region }),
   deleteProject: (confirm: string) => request<void>('DELETE', '/api/v1/project', { confirm }),
 
   insights: (signal?: AbortSignal) => request<{ insights: Insight[] }>('GET', '/api/v1/insights', undefined, signal),

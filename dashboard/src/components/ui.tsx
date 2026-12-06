@@ -63,10 +63,20 @@ export function EmptyState({ icon = 'search', title, children }: { icon?: IconNa
   )
 }
 
+export function RegionNotice({ region, url }: { region: string; url: string }) {
+  return (
+    <div className="notice error" role="alert">
+      <Icon name="close" /> This project's data is stored in the {region.toUpperCase()} region. Open it at <a href={url}>{url}</a>.
+    </div>
+  )
+}
+
 export function Status({ state, empty, emptyTitle, emptyText, children }: {
   state: QueryState<unknown>; empty?: boolean; emptyTitle?: string; emptyText?: string; children: ReactNode
 }) {
-  if (state.error) return <div className="notice error" role="alert"><Icon name="close" /> {state.error}</div>
+  if (state.error) return state.errorStatus === 421 && state.dashboardUrl
+    ? <RegionNotice region={state.region ?? ''} url={state.dashboardUrl} />
+    : <div className="notice error" role="alert"><Icon name="close" /> {state.error}</div>
   if (!state.data) return <Skeleton />
   return (
     <div className={`status-body${state.loading ? ' stale' : ''}`}>

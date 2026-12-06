@@ -15,7 +15,7 @@ export function Settings({ me, project, onAccessChanged }: { me: Me; project: Pr
   const canManage = project.role === 'owner' || project.role === 'admin'
   return (
     <div className="settings">
-      <ProjectInfo project={project} onAccessChanged={onAccessChanged} />
+      <ProjectInfo project={project} currentRegion={me.current_region} onAccessChanged={onAccessChanged} />
       <AutocaptureCard project={project} canManage={canManage} />
       <ReplayCard project={project} canManage={canManage} />
       <CurrencyCard canManage={canManage} />
@@ -28,12 +28,13 @@ export function Settings({ me, project, onAccessChanged }: { me: Me; project: Pr
   )
 }
 
-function ProjectInfo({ project, onAccessChanged }: { project: Project; onAccessChanged: () => void }) {
+export function ProjectInfo({ project, currentRegion, onAccessChanged }: { project: Project; currentRegion: string; onAccessChanged: () => void }) {
   const [version, setVersion] = useState(0)
   const detail = useQuery((signal) => api.project(signal), [project.id, version])
   const action = useAction()
   const [name, setName] = useState('')
   const [timezone, setTimezone] = useState('Europe/Istanbul')
+  const [dataRegion, setDataRegion] = useState(currentRegion)
   const [created, setCreated] = useState<string>()
   const [copied, setCopied] = useState(false)
   const [secretCopied, setSecretCopied] = useState(false)
@@ -46,7 +47,7 @@ function ProjectInfo({ project, onAccessChanged }: { project: Project; onAccessC
   const create = async (e: FormEvent) => {
     e.preventDefault()
     await action.run(async () => {
-      const res = await api.createProject(name, timezone)
+      const res = await api.createProject(name, timezone, dataRegion)
       setCreated(res.name)
       setName('')
       onAccessChanged()
@@ -101,6 +102,10 @@ function ProjectInfo({ project, onAccessChanged }: { project: Project; onAccessC
                   : <span>Visitor IP addresses: {detail.data.anonymize_ip ? 'anonymized before storing' : 'stored in full'}</span>}
               </dd>
             </div>
+            <div className="full" data-testid="data-region">
+              <dt>Data region</dt>
+              <dd>{detail.data.data_region.toUpperCase()} — fixed when the project was created</dd>
+            </div>
             <div className="full" data-testid="data-retention">
               <dt>Data retention</dt>
               <dd><DataRetentionSetting key={detail.data.retention_days} project={project} current={detail.data.retention_days} onSaved={() => setVersion((v) => v + 1)} /></dd>
@@ -127,6 +132,13 @@ function ProjectInfo({ project, onAccessChanged }: { project: Project; onAccessC
           <div className="row">
             <input required maxLength={100} placeholder="Project name, e.g. Mobile app" value={name} onChange={(e) => setName(e.target.value)} aria-label="Project name" />
             <input required maxLength={64} placeholder="Timezone" value={timezone} onChange={(e) => setTimezone(e.target.value)} aria-label="Timezone" />
+            <label className="field" htmlFor="project-data-region">
+              <span>Data region</span>
+              <select id="project-data-region" value={dataRegion} onChange={(e) => setDataRegion(e.target.value)}>
+                <option value="eu">EU</option>
+                <option value="us">US</option>
+              </select>
+            </label>
             <button type="submit" className="primary" disabled={action.busy}><Icon name="plus" />Create project</button>
           </div>
           <FormMessage error={action.error} success={created ? `Project "${created}" created. Switch to it from the project menu.` : undefined} />

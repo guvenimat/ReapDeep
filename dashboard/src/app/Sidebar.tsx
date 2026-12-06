@@ -4,6 +4,10 @@ import { initials } from '../lib/format'
 import { TABS, type Tab } from './route'
 import { useTheme } from './theme'
 
+export function projectLabel(project: Project, currentRegion: string) {
+  return project.data_region === currentRegion ? project.name : `${project.name} (${project.data_region.toUpperCase()})`
+}
+
 const GROUPS: { id: (typeof TABS)[number]['group']; label?: string }[] = [
   { id: 'analyze', label: 'Analyze' },
   { id: 'data', label: 'Data' },
@@ -28,13 +32,15 @@ export function Sidebar({ me, project, active, status, statusError, onNavigate, 
           <div className="select-wrap">
             <select value={project.id} onChange={(e) => onProjectChange(Number(e.target.value))} aria-label="Project" data-testid="project-select">
               {me.projects.map((p) => (
-                <option key={p.id} value={p.id}>{p.organization_id === project.organization_id ? p.name : `${p.organization_name} / ${p.name}`}</option>
+                <option key={p.id} value={p.id}>
+                  {p.organization_id === project.organization_id ? projectLabel(p, me.current_region) : `${p.organization_name} / ${projectLabel(p, me.current_region)}`}
+                </option>
               ))}
             </select>
             <Icon name="chevron-down" size={14} />
           </div>
         ) : (
-          <span className="project-name" data-testid="project-name">{project.name}</span>
+          <span className="project-name" data-testid="project-name">{projectLabel(project, me.current_region)}</span>
         )}
       </div>
 
