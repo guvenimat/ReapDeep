@@ -15,6 +15,9 @@ public sealed class RetentionService(StarRocksClient starRocks, CohortService co
     public async Task<ExplainResponse> ExplainAsync(ProjectContext project, RetentionRequest req, CancellationToken ct) =>
         await starRocks.ExplainAsync([(await BuildPlanAsync(project, req, ct)).Query], ct);
 
+    public async Task ValidateAsync(ProjectContext project, RetentionRequest req, CancellationToken ct) =>
+        _ = await BuildPlanAsync(project, req, ct);
+
     public async Task<RetentionResponse> RunAsync(ProjectContext project, RetentionRequest req, CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
