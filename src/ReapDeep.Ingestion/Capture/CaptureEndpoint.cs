@@ -8,6 +8,7 @@ using ReapDeep.Ingestion.Geo;
 using ReapDeep.Ingestion.Infrastructure;
 using ReapDeep.Ingestion.Kafka;
 using ReapDeep.Ingestion.Projects;
+using ReapDeep.ServiceDefaults;
 
 namespace ReapDeep.Ingestion.Capture;
 
@@ -30,7 +31,7 @@ public static class CaptureEndpoint
     }
 
     static async Task<IResult> Capture(HttpContext ctx, ProjectCache projects, IGeoLookup geo, DefinitionTracker definitions, EventProducer producer, EventDeduplicator dedup,
-        IngestionQuota quota, ILoggerFactory loggers)
+        IngestionQuota quota, RegionOptions regions, ILoggerFactory loggers)
     {
         if (await ReadAsync(ctx) is not { } req) return Error(StatusCodes.Status400BadRequest, IngestionErrors.InvalidJson);
         if (req.Batch is not { Count: > 0 } batch || string.IsNullOrEmpty(req.ApiKey)) return Error(StatusCodes.Status400BadRequest, IngestionErrors.ApiKeyAndBatchRequired);
@@ -38,6 +39,8 @@ public static class CaptureEndpoint
 
         if (!projects.IsLoaded) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         if (!projects.TryGetProject(req.ApiKey, out var project)) return Results.Unauthorized();
+        if (RegionGuard.IsMisdirected(project.DataRegion, regions.Current))
+            return RegionResponses.Misdirected(project.DataRegion, regions.Host(project.DataRegion));
 
         var now = DateTime.UtcNow;
         var timestamps = EventTimestamps.For(now, req.SentAt);
@@ -73,13 +76,15 @@ public static class CaptureEndpoint
     }
 
     static async Task<IResult> Batch(HttpContext ctx, ProjectCache projects, IGeoLookup geo, DefinitionTracker definitions, EventProducer producer, EventDeduplicator dedup,
-        IngestionQuota quota, IdempotencyRepository requests, IngestionOptions options, ILoggerFactory loggers)
+        IngestionQuota quota, IdempotencyRepository requests, IngestionOptions options, RegionOptions regions, ILoggerFactory loggers)
     {
         if (!projects.IsLoaded) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         if (ctx.Request.Headers.Origin.Count > 0)
             return Error(StatusCodes.Status403Forbidden, IngestionErrors.ServerKeyFromBrowser);
         if (ServerKey(ctx.Request) is not { } key || !projects.TryGetProjectBySecret(key, out var project))
             return Error(StatusCodes.Status401Unauthorized, IngestionErrors.ServerKeyRequired);
+        if (RegionGuard.IsMisdirected(project.DataRegion, regions.Current))
+            return RegionResponses.Misdirected(project.DataRegion, regions.Host(project.DataRegion));
         if (!IdempotencyKey.TryParse(ctx.Request.Headers[IdempotencyKey.Header].FirstOrDefault(), out var idempotencyKey))
             return Error(StatusCodes.Status400BadRequest, IngestionErrors.InvalidIdempotencyKey);
         if (ctx.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = MaxServerBodyBytes;

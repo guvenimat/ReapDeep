@@ -31,4 +31,16 @@ public class DataRegionTests
         Assert.Equal("https://us.app.reapdeep.test", body.DashboardUrl);
         Assert.Equal("https://us.ingest.reapdeep.test", body.IngestUrl);
     }
+
+    [Fact]
+    public void The_ingestion_421_body_names_the_region_and_its_ingest_host()
+    {
+        var host = new RegionHost { IngestUrl = "https://us.ingest.reapdeep.test" };
+
+        var body = ReapDeep.Ingestion.Infrastructure.RegionResponses.Body("us", host);
+
+        Assert.Equal("ingestion.wrong_region", body.Code);
+        Assert.Equal("us", body.Region);
+        Assert.Equal("https://us.ingest.reapdeep.test", body.IngestUrl);
+    }
 }
