@@ -11,6 +11,7 @@ const KIND_LABELS: Record<string, string> = {
   alert_error: 'Alert check errors',
   note: 'Scheduled strategy notes',
   experiment_result: 'Stopped experiment results',
+  sensitive_data: 'Possible personal data',
 }
 
 export function NotificationBell({ projectId }: { projectId: number }) {

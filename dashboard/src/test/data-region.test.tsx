@@ -17,7 +17,7 @@ const me: Me = { user: { id: 1, email: 'owner@example.com', name: 'Owner' }, pro
 
 const detail: ProjectDetail = {
   id: 1, name: 'Store', organization_id: 1, organization_name: 'Org', timezone: 'Europe/Istanbul', public_key: 'pk_test', created_at: '2026-01-01T00:00:00Z',
-  anonymize_ip: true, ingest_events_per_second: null, retention_days: 365, data_region: 'eu', ingest_url: 'http://localhost:8000',
+  anonymize_ip: true, sensitive_data_scan: true, ingest_events_per_second: null, retention_days: 365, data_region: 'eu', ingest_url: 'http://localhost:8000',
 }
 
 describe('data regions', () => {
@@ -36,6 +36,15 @@ describe('data regions', () => {
     const alert = screen.getByRole('alert')
     expect(alert.textContent).toContain('This project\'s data is stored in the US region.')
     expect(screen.getByRole('link', { name: 'https://us.app.reapdeep.test' }).getAttribute('href')).toBe('https://us.app.reapdeep.test')
+  })
+
+  it('toggles the sensitive data check from the project settings', async () => {
+    vi.spyOn(api, 'project').mockResolvedValue(detail)
+    const update = vi.spyOn(api, 'updateProject').mockResolvedValue({ ...detail, sensitive_data_scan: false })
+    render(<ProjectInfo project={euProject} currentRegion="eu" onAccessChanged={() => {}} />)
+
+    fireEvent.click(await screen.findByLabelText(/Warn when incoming event or person property values/))
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ sensitive_data_scan: false }))
   })
 
   it('shows the fixed region and sends the chosen region when creating a project', async () => {

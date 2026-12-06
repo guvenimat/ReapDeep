@@ -15,9 +15,9 @@ public sealed record CreateProjectRequest(string? Name, string? Timezone, string
 public sealed record DeleteProjectRequest(string? Confirm);
 public sealed record DataRetentionRequest(int? RetentionDays, string? Confirm);
 public sealed record ProjectDetail(long Id, string Name, long OrganizationId, string OrganizationName, string Timezone, string PublicKey, DateTime CreatedAt,
-    bool AnonymizeIp, int? IngestEventsPerSecond, int RetentionDays, string DataRegion, string? RecommendationSecret = null, List<string>? AiFeatures = null,
-    string? AiModel = null, string? IngestUrl = null);
-public sealed record ProjectSettingsRequest(bool? AnonymizeIp);
+    bool AnonymizeIp, bool SensitiveDataScan, int? IngestEventsPerSecond, int RetentionDays, string DataRegion, string? RecommendationSecret = null,
+    List<string>? AiFeatures = null, string? AiModel = null, string? IngestUrl = null);
+public sealed record ProjectSettingsRequest(bool? AnonymizeIp, bool? SensitiveDataScan);
 public sealed record AutocaptureSettings(bool Enabled);
 public sealed record AutocaptureSettingsRequest(bool? Enabled);
 public sealed record ReplaySettings(bool Enabled, int SampleRate, int RetentionDays);

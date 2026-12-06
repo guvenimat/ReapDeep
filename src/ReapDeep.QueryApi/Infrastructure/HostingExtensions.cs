@@ -152,6 +152,7 @@ public static class HostingExtensions
         services.AddSingleton<GroupRepository>();
         services.AddSingleton<GroupService>();
         services.AddSingleton<MetadataRepository>();
+        services.AddSingleton<ReapDeep.QueryApi.DataQuality.DataQualityRepository>();
         services.AddSingleton<InsightRepository>();
         services.AddSingleton<AnnotationRepository>();
         services.AddSingleton<ActionRepository>();

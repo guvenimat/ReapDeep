@@ -7,6 +7,7 @@ using ReapDeep.QueryApi.Auth;
 using ReapDeep.QueryApi.Catalog;
 using ReapDeep.QueryApi.Cohorts;
 using ReapDeep.QueryApi.Currency;
+using ReapDeep.QueryApi.DataQuality;
 using ReapDeep.QueryApi.Deletion;
 using ReapDeep.QueryApi.Destinations;
 using ReapDeep.QueryApi.Experiments;
@@ -35,6 +36,7 @@ public static class ApiRoutes
         api.MapPersons();
         api.MapGroups();
         api.MapMetadata();
+        api.MapDataQuality();
         api.MapInsights();
         api.MapAnnotations();
         api.MapActions();

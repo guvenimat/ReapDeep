@@ -18,6 +18,7 @@ public static class AiTasks
     public const string RootCause = "root_cause";
     public const string Cohort = "cohort";
     public const string ExperimentDesign = "experiment_design";
+    public const string SchemaSuggestions = "schema_suggestions";
 }
 
 public sealed class AiDisabledException(ApiError error) : ApiException(error);

@@ -835,6 +835,12 @@ compiler and its validation, the experiment statistics against scipy reference v
 parsing and bucketing, password hashing and user agent parsing. CI builds everything and runs the SDK and
 unit tests on every push.
 
+## Data quality
+
+Definition rows carry an optional description and, for properties, the set of observed types. Ingestion tracks one definition per `(project, scope, name, type)` so a property seen as a number and later as a string records both types without changing the first stored `property_type`; the schema report compares last-90-day definitions in PostgreSQL and never queries StarRocks. Descriptions are editable through the definitions endpoints and returned by `GET /api/v1/metadata`. Similar names come from a pure function (normalized equality, bounded Damerau-Levenshtein distance and a fixed synonym list); AI suggestions use the existing `insight_explain` feature and receive names only.
+
+Sensitive-data detection runs in ingestion after Kafka acknowledgement, checks top-level event strings and `$set` / `$set_once` values, and deduplicates by `(project, scope, property, kind)` for an hour. The `hits` count is therefore counted at most once per hour per ingestion instance. The findings table keeps names, kinds, an example event and counts only; it never stores a value. Each project/scope keeps at most 10,000 property keys; beyond the cap new names are not checked and a single warning is logged. A new finding inserts one `sensitive_data` notification in the same transaction. The check is controlled by `projects.sensitive_data_scan`, which the 30-second ingestion project cache reads; it does not modify or drop events.
+
 ## 12. Known limits and what production would need
 
 - Multi-node StarRocks and Kafka replication, then a repeat of the benchmark.

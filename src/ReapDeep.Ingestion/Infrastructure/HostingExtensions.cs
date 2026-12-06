@@ -5,6 +5,7 @@ using ReapDeep.Ingestion.Capture;
 using ReapDeep.Ingestion.Definitions;
 using ReapDeep.Ingestion.Geo;
 using ReapDeep.Ingestion.Kafka;
+using ReapDeep.Ingestion.Privacy;
 using ReapDeep.Ingestion.Projects;
 using ReapDeep.Ingestion.Replay;
 using ReapDeep.Replay;
@@ -62,6 +63,8 @@ public static class HostingExtensions
         services.AddHostedService(sp => sp.GetRequiredService<ProjectCache>());
         services.AddSingleton<DefinitionTracker>();
         services.AddSingleton<DefinitionRepository>();
+        services.AddSingleton<SensitiveDataTracker>();
+        services.AddSingleton<SensitiveDataRepository>();
         services.AddOptions<ObjectStoreOptions>().BindConfiguration(ObjectStoreOptions.Section).Validated<ObjectStoreOptions, ObjectStoreOptionsValidator>();
         var objectStore = cfg.GetSection(ObjectStoreOptions.Section).Get<ObjectStoreOptions>();
         if (objectStore is { IsConfigured: true }) services.AddSingleton<IObjectStore>(new S3ObjectStore(objectStore));

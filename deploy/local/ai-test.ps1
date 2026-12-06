@@ -131,6 +131,12 @@ try {
     Check "the design returns a sample size and either a duration or a warning" (($design.Json.sample_size_per_variant -ge 0) -and (($null -ne $design.Json.estimated_days) -or @($design.Json.warnings).Count -gt 0))
     Check "an empty hypothesis -> 400 and an out-of-range minimum effect -> 400" ((S POST "/ai/experiment-design" @{ hypothesis = " " }).Status -eq 400 -and (S POST "/ai/experiment-design" @{ hypothesis = "x"; minimum_effect = 2 }).Status -eq 400)
 
+    Write-Host "`n4c) Schema suggestions"
+    $sg = S POST "/ai/schema-suggestions" "{}"
+    Check "schema suggestions come back from the fake model" ($sg.Status -eq 200 -and $sg.Json.model -eq "fake model (tests)" -and @($sg.Json.merge_notes).Count -ge 0)
+    Check "descriptions use sent event or property names" (@($sg.Json.descriptions | Where-Object { $_.kind -notin "event", "property" -or -not $_.name }).Count -eq 0)
+    Check "sensitive names are property names only" (@($sg.Json.sensitive_names | Where-Object { $_.scope -notin "event", "person" -or -not $_.name }).Count -eq 0)
+
     Write-Host "`n5) Weekly strategy note"
     $d = S POST "/ai/digest"
     Check "the note has a summary, a recommendation and next steps" ($d.Status -eq 200 -and $d.Json.summary -like "[[]fake]*" -and $d.Json.recommendation -and @($d.Json.next_steps).Count -ge 1)

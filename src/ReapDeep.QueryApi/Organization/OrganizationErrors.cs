@@ -8,6 +8,8 @@ public static class OrganizationErrors
 
     public static readonly ApiError ValidEmailRequired = new("organization.valid_email_required", "A valid email is required");
 
+    public static readonly ApiError ProjectSettingsRequired = new("organization.project_settings_required", "anonymize_ip or sensitive_data_scan is required");
+
     public static readonly ApiError OnlyOwnersAddOwners = new("organization.only_owners_add_owners", "Only owners can add owners");
 
     public static readonly ApiError UserAlreadyMember = new("organization.user_already_member", "This user is already a member");

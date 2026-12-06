@@ -12,8 +12,9 @@ public static class NotificationKinds
     public const string AlertError = "alert_error";
     public const string Note = "note";
     public const string ExperimentResult = "experiment_result";
+    public const string SensitiveData = ReapDeep.Analytics.Privacy.SensitiveDataRules.NotificationKind;
 
-    public static readonly string[] All = [AlertFired, AlertResolved, AlertError, Note, ExperimentResult];
+    public static readonly string[] All = [AlertFired, AlertResolved, AlertError, Note, ExperimentResult, SensitiveData];
 }
 
 public sealed record Notification(long Id, string Kind, string Title, string Body, string Link, DateTime CreatedAt, bool Unread);

@@ -35,6 +35,7 @@ POST /api/v1/ai/query Editor
 POST /api/v1/ai/cohort Editor
 POST /api/v1/ai/experiment-design Editor
 POST /api/v1/ai/digest Editor
+POST /api/v1/ai/schema-suggestions Editor
 GET /api/v1/organization/ai Project
 PUT /api/v1/organization/ai Manager
 GET /api/v1/alerts AnyUser
@@ -130,6 +131,11 @@ GET /api/v1/insights Project
 POST /api/v1/insights Editor
 PUT /api/v1/insights/{id:long} Editor
 DELETE /api/v1/insights/{id:long} Editor
+GET /api/v1/data-quality/schema Project
+GET /api/v1/data-quality/sensitive Project
+DELETE /api/v1/data-quality/sensitive/{id:long} Editor
+PUT /api/v1/definitions/events/{name}/description Editor
+PUT /api/v1/definitions/properties/{scope}/{name}/description Editor
 GET /api/v1/members AnyUser
 POST /api/v1/members Manager
 PATCH /api/v1/members/{userId:long} Manager

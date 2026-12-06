@@ -7,6 +7,7 @@ using ReapDeep.Ingestion.Definitions;
 using ReapDeep.Ingestion.Geo;
 using ReapDeep.Ingestion.Infrastructure;
 using ReapDeep.Ingestion.Kafka;
+using ReapDeep.Ingestion.Privacy;
 using ReapDeep.Ingestion.Projects;
 using ReapDeep.ServiceDefaults;
 
@@ -30,8 +31,8 @@ public static class CaptureEndpoint
         app.MapPost("/batch", Batch);
     }
 
-    static async Task<IResult> Capture(HttpContext ctx, ProjectCache projects, IGeoLookup geo, DefinitionTracker definitions, EventProducer producer, EventDeduplicator dedup,
-        IngestionQuota quota, RegionOptions regions, ILoggerFactory loggers)
+    static async Task<IResult> Capture(HttpContext ctx, ProjectCache projects, IGeoLookup geo, DefinitionTracker definitions, SensitiveDataTracker sensitive,
+        EventProducer producer, EventDeduplicator dedup, IngestionQuota quota, RegionOptions regions, ILoggerFactory loggers)
     {
         if (await ReadAsync(ctx) is not { } req) return Error(StatusCodes.Status400BadRequest, IngestionErrors.InvalidJson);
         if (req.Batch is not { Count: > 0 } batch || string.IsNullOrEmpty(req.ApiKey)) return Error(StatusCodes.Status400BadRequest, IngestionErrors.ApiKeyAndBatchRequired);
@@ -72,11 +73,12 @@ public static class CaptureEndpoint
             }
             valid.Add(new Accepted(GroupProperties.Normalize(EnrichCountry(e, country)), ts, ClientEventId(e.EventId), ip));
         }
-        return (await IngestAsync(ctx, project, valid, batch.Count - dropped, now, ua, definitions, producer, dedup, quota, loggers)).Result;
+        return (await IngestAsync(ctx, project, valid, batch.Count - dropped, now, ua, definitions, sensitive, producer, dedup, quota, loggers)).Result;
     }
 
-    static async Task<IResult> Batch(HttpContext ctx, ProjectCache projects, IGeoLookup geo, DefinitionTracker definitions, EventProducer producer, EventDeduplicator dedup,
-        IngestionQuota quota, IdempotencyRepository requests, IngestionOptions options, RegionOptions regions, ILoggerFactory loggers)
+    static async Task<IResult> Batch(HttpContext ctx, ProjectCache projects, IGeoLookup geo, DefinitionTracker definitions, SensitiveDataTracker sensitive,
+        EventProducer producer, EventDeduplicator dedup, IngestionQuota quota, IdempotencyRepository requests, IngestionOptions options, RegionOptions regions,
+        ILoggerFactory loggers)
     {
         if (!projects.IsLoaded) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         if (ctx.Request.Headers.Origin.Count > 0)
@@ -108,7 +110,7 @@ public static class CaptureEndpoint
                           (address is null ? null : CountryCodes.Normalize(geo.Country(address)));
             valid.Add(new Accepted(GroupProperties.Normalize(EnrichCountry(e, country)), ts, ClientEventId(e.EventId), storedIp));
         }
-        if (idempotencyKey is null) return (await IngestAsync(ctx, project, valid, batch.Count - dropped, now, default, definitions, producer, dedup, quota, loggers)).Result;
+        if (idempotencyKey is null) return (await IngestAsync(ctx, project, valid, batch.Count - dropped, now, default, definitions, sensitive, producer, dedup, quota, loggers)).Result;
 
         var claim = await requests.ClaimAsync(project.Id, idempotencyKey, options.IdempotencyPendingTimeout, ctx.RequestAborted);
         if (claim.State == ClaimState.Done)
@@ -124,7 +126,7 @@ public static class CaptureEndpoint
         (IResult Result, CaptureResponse? Response) outcome;
         try
         {
-            outcome = await IngestAsync(ctx, project, valid, batch.Count - dropped, now, default, definitions, producer, dedup, quota, loggers);
+            outcome = await IngestAsync(ctx, project, valid, batch.Count - dropped, now, default, definitions, sensitive, producer, dedup, quota, loggers);
         }
         catch
         {
@@ -141,7 +143,8 @@ public static class CaptureEndpoint
     static IResult Error(int status, ApiError error) => Results.Json(ErrorResponse.From(error), AppJsonContext.Default.ErrorResponse, statusCode: status);
 
     static async Task<(IResult Result, CaptureResponse? Response)> IngestAsync(HttpContext ctx, ProjectSettings project, List<Accepted> valid, int received, DateTime now,
-        UserAgentParser.Result ua, DefinitionTracker definitions, EventProducer producer, EventDeduplicator dedup, IngestionQuota quota, ILoggerFactory loggers)
+        UserAgentParser.Result ua, DefinitionTracker definitions, SensitiveDataTracker sensitive, EventProducer producer, EventDeduplicator dedup, IngestionQuota quota,
+        ILoggerFactory loggers)
     {
         var projectId = project.Id;
         if (!await quota.TryReserveAsync(projectId, project.EventsPerSecond, valid.Count))
@@ -181,7 +184,11 @@ public static class CaptureEndpoint
             return (Results.StatusCode(StatusCodes.Status503ServiceUnavailable), null);
         }
 
-        foreach (var e in accepted) definitions.Observe(projectId, e.Event!, e.Properties);
+        foreach (var e in accepted)
+        {
+            definitions.Observe(projectId, e.Event!, e.Properties);
+            if (project.SensitiveDataScan) sensitive.Observe(projectId, e.Event!, e.Properties);
+        }
         var tag = new KeyValuePair<string, object?>("project_id", projectId);
         IngestionMetrics.Accepted.Add(accepted.Count, tag);
         if (duplicates > 0) IngestionMetrics.Duplicates.Add(duplicates, tag);

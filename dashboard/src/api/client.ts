@@ -2,7 +2,7 @@ import type { FunnelCorrelationResponse, FunnelPropertyResponse, SampleSize, Sti
   Alert, AlertEvent, AlertInput, AlertTestInput, AlertTestResult, RootCauseResponse, DestinationRow, DestinationBody, DestinationCreateResponse, DestinationSecretResponse, DestinationTestResponse, DestinationExportsResponse, DestinationExportAcceptedResponse, DestinationsResponse, AccountDeletionResponse, AuthTokenInfo, Experiment, ExperimentInput, ExperimentResults, FeatureFlag, FlagInput,
   ApiKey, CatalogItem, CatalogItemDetail, CatalogItemInput, Cohort, CohortDefinition, CohortKind, CohortPerson, Dashboard, DashboardSummary, DateRange, DeletionRequest, EventRow, FunnelPersonsResponse, FunnelRequest, FunnelResponse, Insight, InsightKind,
   HitRate, KeyScope, Me, Member, Metadata, ModelRun, LifecycleResponse, PathsResponse, WebAnalyticsResponse, HeatmapRequest, HeatmapResponse, AutocaptureSettings, ReplayChunksResponse, ReplaySessionDetail, ReplaySessionsResponse, ReplaySettings, Person, PersonCohortsResponse, RecommendationPerformanceResponse, RetentionResponse, RfmMigrationResponse, RfmPerson, RfmResponse, Role, TrendRequest, TrendResponse, ProjectDetail, CurrencySettings, GroupDetail, GroupTypesResponse, GroupsResponse,
-  SsoResponse, SsoStartResponse, ScimTokensResponse, CreatedScimToken,
+  SsoResponse, SsoStartResponse, ScimTokensResponse, CreatedScimToken, SchemaReport, SchemaSuggestions, SensitiveFindingsResponse,
 } from './types'
 
 const PROJECT_STORAGE = 'reapdeep.projectId'
@@ -84,6 +84,14 @@ export const api = {
     request<void>('POST', '/api/v1/auth/password', { current_password, new_password }),
 
   metadata: (signal?: AbortSignal) => request<Metadata>('GET', '/api/v1/metadata', undefined, signal),
+  schemaReport: (signal?: AbortSignal) => request<SchemaReport>('GET', '/api/v1/data-quality/schema', undefined, signal),
+  saveEventDescription: (name: string, description: string) =>
+    request<void>('PUT', `/api/v1/definitions/events/${encodeURIComponent(name)}/description`, { description }),
+  savePropertyDescription: (scope: 'event' | 'person', name: string, description: string) =>
+    request<void>('PUT', `/api/v1/definitions/properties/${scope}/${encodeURIComponent(name)}/description`, { description }),
+  schemaSuggestions: (signal?: AbortSignal) => request<SchemaSuggestions>('POST', '/api/v1/ai/schema-suggestions', {}, signal),
+  sensitiveFindings: (signal?: AbortSignal) => request<SensitiveFindingsResponse>('GET', '/api/v1/data-quality/sensitive', undefined, signal),
+  dismissSensitiveFinding: (id: number) => request<void>('DELETE', `/api/v1/data-quality/sensitive/${id}`),
 
   trends: (body: TrendRequest, signal?: AbortSignal) => request<TrendResponse>('POST', '/api/v1/query/trends', body, signal),
   funnels: (body: FunnelRequest, signal?: AbortSignal) => request<FunnelResponse>('POST', '/api/v1/query/funnels', body, signal),
@@ -135,7 +143,7 @@ export const api = {
   createApiKey: (name: string, scope: KeyScope) => request<{ api_key: ApiKey; key: string }>('POST', '/api/v1/api-keys', { name, scope }),
   revokeApiKey: (id: number) => request<void>('DELETE', `/api/v1/api-keys/${id}`),
   project: (signal?: AbortSignal) => request<ProjectDetail>('GET', '/api/v1/project', undefined, signal),
-  updateProject: (settings: { anonymize_ip: boolean }) => request<ProjectDetail>('PATCH', '/api/v1/project', settings),
+  updateProject: (settings: { anonymize_ip?: boolean; sensitive_data_scan?: boolean }) => request<ProjectDetail>('PATCH', '/api/v1/project', settings),
   setDataRetention: (retention_days: number, confirm?: string) => request<ProjectDetail>('PUT', '/api/v1/project/retention', { retention_days, confirm }),
   autocapture: (signal?: AbortSignal) => request<AutocaptureSettings>('GET', '/api/v1/project/autocapture', undefined, signal),
   setAutocapture: (enabled: boolean) => request<AutocaptureSettings>('PUT', '/api/v1/project/autocapture', { enabled }),

@@ -13,7 +13,7 @@ public enum DefinitionScope : byte
     GroupType,
 }
 
-public readonly record struct DefinitionKey(long ProjectId, DefinitionScope Scope, string Name);
+public readonly record struct DefinitionKey(long ProjectId, DefinitionScope Scope, string Name, string? Type);
 
 public sealed record Definition(DefinitionKey Key, string? Type, string? Column);
 
@@ -36,14 +36,14 @@ public sealed class DefinitionTracker(ILogger<DefinitionTracker> log)
     public void Observe(long projectId, string eventName, Dictionary<string, JsonElement>? properties)
     {
         var now = Environment.TickCount64;
-        Touch(new DefinitionKey(projectId, DefinitionScope.Event, eventName), default, now);
+        Touch(new DefinitionKey(projectId, DefinitionScope.Event, eventName, null), default, now);
         if (properties is null) return;
         foreach (var (name, value) in properties)
         {
-            Touch(new DefinitionKey(projectId, DefinitionScope.EventProperty, name), value, now);
+            Touch(new DefinitionKey(projectId, DefinitionScope.EventProperty, name, null), value, now);
             if (name is "$set" or "$set_once" && value.ValueKind == JsonValueKind.Object)
                 foreach (var p in value.EnumerateObject())
-                    Touch(new DefinitionKey(projectId, DefinitionScope.PersonProperty, p.Name), p.Value, now);
+                    Touch(new DefinitionKey(projectId, DefinitionScope.PersonProperty, p.Name, null), p.Value, now);
         }
 
         if (properties.TryGetValue(GroupRules.Property, out var groups) && groups.ValueKind == JsonValueKind.Object)
@@ -52,7 +52,7 @@ public sealed class DefinitionTracker(ILogger<DefinitionTracker> log)
                 if (!GroupRules.IsValidType(group.Name) || group.Value.ValueKind != JsonValueKind.String) continue;
                 var key = group.Value.GetString();
                 if (!GroupRules.IsValidKey(key)) continue;
-                Touch(new DefinitionKey(projectId, DefinitionScope.GroupType, group.Name), default, now);
+                Touch(new DefinitionKey(projectId, DefinitionScope.GroupType, group.Name, null), default, now);
                 _pendingGroups.Enqueue(new GroupSighting(projectId, group.Name, key!));
             }
 
@@ -66,7 +66,7 @@ public sealed class DefinitionTracker(ILogger<DefinitionTracker> log)
         if (eventName == GroupRules.IdentifyEvent &&
             properties.TryGetValue("$group_type", out var groupType) &&
             groupType.ValueKind == JsonValueKind.String && GroupRules.IsValidType(groupType.GetString()))
-            Touch(new DefinitionKey(projectId, DefinitionScope.GroupType, groupType.GetString()!), default, now);
+            Touch(new DefinitionKey(projectId, DefinitionScope.GroupType, groupType.GetString()!, null), default, now);
     }
 
     public List<Definition> Drain(int max)
@@ -92,15 +92,16 @@ public sealed class DefinitionTracker(ILogger<DefinitionTracker> log)
 
     void Touch(DefinitionKey key, JsonElement value, long now)
     {
-        if (_reported.TryGetValue(key, out var last))
+        var type = key.Scope == DefinitionScope.Event ? null : PropertyTypes.Infer(value);
+        var typed = key with { Type = type };
+        if (_reported.TryGetValue(typed, out var last))
         {
-            if (now - last < RefreshAfterMs || !_reported.TryUpdate(key, now, last)) return;
+            if (now - last < RefreshAfterMs || !_reported.TryUpdate(typed, now, last)) return;
         }
-        else if (!TryReserve(key, now)) return;
+        else if (!TryReserve(typed, now)) return;
 
-        _pending.Enqueue(new Definition(key,
-            key.Scope == DefinitionScope.Event ? null : PropertyTypes.Infer(value),
-            key.Scope == DefinitionScope.EventProperty ? EventMessage.ColumnFor(key.Name) : null));
+        _pending.Enqueue(new Definition(typed, type,
+            typed.Scope == DefinitionScope.EventProperty ? EventMessage.ColumnFor(typed.Name) : null));
     }
 
     bool TryReserve(DefinitionKey key, long now)

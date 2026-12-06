@@ -104,6 +104,7 @@ public sealed class FakeChatModel : IChatModel
             AiTasks.Query => FakeQuery(question, data),
             AiTasks.Cohort => FakeCohort(question, data),
             AiTasks.ExperimentDesign => FakeExperimentDesign(data),
+            AiTasks.SchemaSuggestions => FakeSchemaSuggestions(data),
             AiTasks.Digest => """
                 {"summary":"[fake] Weekly summary","findings":["[fake] finding"],"recommendation":"[fake] Test a change on the busiest page",
                  "caveats":["[fake] caveat"],"next_steps":["[fake] next step"],
@@ -115,6 +116,65 @@ public sealed class FakeChatModel : IChatModel
                 """,
         });
     }
+
+    static string FakeSchemaSuggestions(JsonElement data)
+    {
+        var descriptions = new JsonArray();
+        if (data.TryGetProperty("events", out var events) && events.ValueKind == JsonValueKind.Array)
+            foreach (var item in events.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String))
+            {
+                var name = item.GetString()!;
+                descriptions.Add((JsonNode)new JsonObject
+                {
+                    ["kind"] = "event", ["name"] = name, ["description"] = "Tracks " + name.Replace('_', ' '),
+                });
+            }
+        if (data.TryGetProperty("properties", out var properties) && properties.ValueKind == JsonValueKind.Array)
+            foreach (var item in properties.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String))
+            {
+                var value = item.GetString()!;
+                var split = value.Split(':', 2);
+                if (split.Length != 2) continue;
+                descriptions.Add((JsonNode)new JsonObject
+                {
+                    ["kind"] = "property", ["scope"] = split[0], ["name"] = split[1],
+                    ["description"] = "Tracks " + split[1].Replace('_', ' '),
+                });
+            }
+
+        var merges = new JsonArray();
+        if (data.TryGetProperty("similar_events", out var pairs) && pairs.ValueKind == JsonValueKind.Array)
+            foreach (var item in pairs.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.Object))
+                merges.Add((JsonNode)new JsonObject
+                {
+                    ["a"] = item.GetProperty("a").GetString(),
+                    ["b"] = item.GetProperty("b").GetString(),
+                    ["note"] = "Consider tracking one of these",
+                });
+
+        var sensitive = new JsonArray();
+        if (data.TryGetProperty("properties", out properties) && properties.ValueKind == JsonValueKind.Array)
+            foreach (var item in properties.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String))
+            {
+                var split = item.GetString()!.Split(':', 2);
+                if (split.Length != 2 || !LooksSensitive(split[1])) continue;
+                sensitive.Add((JsonNode)new JsonObject
+                {
+                    ["scope"] = split[0], ["name"] = split[1], ["reason"] = "Property name suggests personal data",
+                });
+            }
+
+        return new JsonObject
+        {
+            ["descriptions"] = descriptions,
+            ["merge_notes"] = merges,
+            ["sensitive_names"] = sensitive,
+        }.ToJsonString();
+    }
+
+    static bool LooksSensitive(string name) =>
+        new[] { "email", "mail", "phone", "tc", "tckn", "ssn", "card", "iban", "address" }
+            .Any(token => name.Contains(token, StringComparison.OrdinalIgnoreCase));
 
     static string FakeExperimentDesign(JsonElement data)
     {
