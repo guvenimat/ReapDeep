@@ -9,6 +9,8 @@ public sealed class IdentityOptions
 
     [Range(1, 3600)] public int MaxRetryDelaySeconds { get; set; }
     [Range(1, 3600)] public int LagSeconds { get; set; }
+    [Range(1, 5000)] public int BatchMaxMessages { get; set; }
+    [Range(0, 1000)] public int BatchMaxWaitMilliseconds { get; set; }
 
     public long LagIntervalMilliseconds => LagSeconds * 1000L;
 }

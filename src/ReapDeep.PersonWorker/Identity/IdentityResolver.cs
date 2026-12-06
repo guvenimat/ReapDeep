@@ -8,6 +8,20 @@ public sealed class IdentityResolver(NpgsqlDataSource db, ILogger<IdentityResolv
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
+        await ApplyAsync(conn, tx, e);
+        await tx.CommitAsync(ct);
+    }
+
+    public async Task ApplyBatchAsync(IReadOnlyList<IdentityEvent> events, CancellationToken ct)
+    {
+        await using var conn = await db.OpenConnectionAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        foreach (var e in events) await ApplyAsync(conn, tx, e);
+        await tx.CommitAsync(ct);
+    }
+
+    public async Task ApplyAsync(NpgsqlConnection conn, NpgsqlTransaction tx, IdentityEvent e)
+    {
         var persons = new PersonTransaction(conn, tx, e.ProjectId, e.TimestampMicros);
 
         await persons.LockAsync(e.DistinctId, e.AnonId);
@@ -15,7 +29,6 @@ public sealed class IdentityResolver(NpgsqlDataSource db, ILogger<IdentityResolv
         else if (!e.Changes.IsEmpty) await SetAsync(persons, e.DistinctId, e.Changes);
 
         await persons.WriteOutboxAsync();
-        await tx.CommitAsync(ct);
     }
 
     async Task IdentifyAsync(PersonTransaction t, string user, string? anon, PersonChanges set)
