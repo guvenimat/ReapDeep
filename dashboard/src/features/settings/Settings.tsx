@@ -101,6 +101,10 @@ function ProjectInfo({ project, onAccessChanged }: { project: Project; onAccessC
                   : <span>Visitor IP addresses: {detail.data.anonymize_ip ? 'anonymized before storing' : 'stored in full'}</span>}
               </dd>
             </div>
+            <div className="full" data-testid="data-retention">
+              <dt>Data retention</dt>
+              <dd><DataRetentionSetting key={detail.data.retention_days} project={project} current={detail.data.retention_days} onSaved={() => setVersion((v) => v + 1)} /></dd>
+            </div>
             {canManage && (
               <div className="full" data-testid="recommendation-secret">
                 <dt>Recommendation secret</dt>
@@ -139,6 +143,43 @@ function ProjectInfo({ project, onAccessChanged }: { project: Project; onAccessC
         </div>
       )}
     </Card>
+  )
+}
+
+const DATA_RETENTION_DAYS = [30, 90, 180, 365]
+
+export function DataRetentionSetting({ project, current, onSaved }: { project: Project; current: number; onSaved?: () => void }) {
+  const [days, setDays] = useState(current)
+  const action = useAction()
+  const canChange = project.role === 'owner'
+
+  const save = async () => {
+    if (!canChange) return
+    let confirm: string | undefined
+    if (days < current) {
+      const typed = window.prompt(`Shorten data retention to ${days} days for "${project.name}"? Events older than ${days} days are permanently deleted. Type the project name to confirm.`)
+      if (typed === null) return
+      if (typed.trim() !== project.name) {
+        action.setError('Type the project name to confirm shortening the data retention period.')
+        return
+      }
+      confirm = typed
+    }
+    if (await action.run(() => api.setDataRetention(days, confirm))) onSaved?.()
+  }
+
+  return (
+    <div className="settings-form">
+      <label className="field" htmlFor="data-retention-days">
+        <span>Data retention</span>
+        <select id="data-retention-days" value={days} disabled={!canChange} onChange={(e) => setDays(Number(e.target.value))}>
+          {DATA_RETENTION_DAYS.map((d) => <option key={d} value={d}>{d} days</option>)}
+        </select>
+      </label>
+      {canChange && <div><button type="button" className="primary" onClick={() => void save()} disabled={action.busy}>Save</button></div>}
+      <span className="editor-hint">Events older than this are deleted once a day. Shortening the period permanently deletes older data.</span>
+      <FormMessage error={action.error} />
+    </div>
   )
 }
 
