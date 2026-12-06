@@ -66,6 +66,9 @@ export function ProjectInfo({ project, currentRegion, onAccessChanged }: { proje
   const setAnonymizeIp = async (anonymize: boolean) => {
     if (await privacyAction.run(() => api.updateProject({ anonymize_ip: anonymize }))) setVersion((v) => v + 1)
   }
+  const setSensitiveDataScan = async (enabled: boolean) => {
+    if (await privacyAction.run(() => api.updateProject({ sensitive_data_scan: enabled }))) setVersion((v) => v + 1)
+  }
   const removeProject = async () => {
     const typed = window.prompt(`Delete "${project.name}" with all of its events, persons, insights, flags and keys? This cannot be undone. Type the project name to confirm.`)
     if (typed === null) return
@@ -101,6 +104,19 @@ export function ProjectInfo({ project, currentRegion, onAccessChanged }: { proje
                       Anonymize visitor IP addresses before storing (IPv4 keeps the first three parts, IPv6 the first 48 bits)
                     </label>
                   : <span>Visitor IP addresses: {detail.data.anonymize_ip ? 'anonymized before storing' : 'stored in full'}</span>}
+              </dd>
+            </div>
+            <div className="full" data-testid="sensitive-data-scan">
+              <dt>Sensitive data check</dt>
+              <dd className="ingestion-facts">
+                {canManage
+                  ? <label className="switch">
+                      <input type="checkbox" checked={detail.data.sensitive_data_scan} disabled={privacyAction.busy}
+                        onChange={(e) => void setSensitiveDataScan(e.target.checked)} />
+                      <span className="switch-track" aria-hidden />
+                      Warn when incoming event or person property values look like e-mail addresses, phone numbers, national ids or card numbers
+                    </label>
+                  : <span>Sensitive data check: {detail.data.sensitive_data_scan ? 'on' : 'off'}</span>}
               </dd>
             </div>
             <div className="full" data-testid="data-region">

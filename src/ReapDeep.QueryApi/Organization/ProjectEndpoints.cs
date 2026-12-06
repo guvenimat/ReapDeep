@@ -41,8 +41,9 @@ public static class ProjectEndpoints
     static async Task<IResult> UpdateSettings(ProjectSettingsRequest req, ProjectContext project, ProjectRepository projects, AiGateway ai,
         AiAccessRepository access, RegionOptions regions, CancellationToken ct)
     {
-        Ensure.That(req.AnonymizeIp is not null, OrganizationErrors.AnonymizeIpRequired);
-        await projects.SetAnonymizeIpAsync(project.ProjectId, req.AnonymizeIp!.Value, ct);
+        Ensure.That(req.AnonymizeIp is not null || req.SensitiveDataScan is not null, OrganizationErrors.ProjectSettingsRequired);
+        if (req.AnonymizeIp is { } anonymize) await projects.SetAnonymizeIpAsync(project.ProjectId, anonymize, ct);
+        if (req.SensitiveDataScan is { } scan) await projects.SetSensitiveDataScanAsync(project.ProjectId, scan, ct);
         return await Current(project, projects, ai, access, regions, ct);
     }
 
