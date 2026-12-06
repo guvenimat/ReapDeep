@@ -601,7 +601,8 @@ only its SHA-256 hash and the comparison is constant-time.
 
 SAML uses the same domain routing and provisioning. The SP identifiers derive from `Auth:PublicUrl`:
 the entity ID and metadata URL are `{PublicUrl}/api/v1/auth/sso/saml/metadata`, the ACS is
-`{PublicUrl}/api/v1/auth/sso/saml/acs`. The metadata endpoint is public, served as
+`{PublicUrl}/api/v1/auth/sso/saml/acs`; `GET /api/v1/sso` always returns them in
+`saml_service_provider`, even before a SAML row exists. The metadata endpoint is public, served as
 `application/samlmetadata+xml` and built with `XmlWriter`. Start creates an `AuthnRequest` with a random
 `_` + 32 hex request ID and a 32-byte base64url `RelayState`; the request is DEFLATE-compressed, base64
 encoded and URL encoded into the HTTP-Redirect URL. The Redis transaction under
@@ -612,7 +613,7 @@ binding value, sanitized `return_to` and the email hint, and the same Lax `rd_ss
 browser              Query API                  Redis               IdP
 POST /auth/sso/start -> domain -> enabled SAML row
                         AuthnRequest (deflate+base64)
-                        GET sso:saml:<sha256(RelayState)>
+                        SET sso:saml:<sha256(RelayState)> (TTL TransactionSeconds)
    <- redirect_url (SAMLRequest+RelayState)
 browser --------------------------------------------------------> SSO endpoint
                                                                  login
@@ -621,10 +622,10 @@ browser -> POST /auth/sso/saml/acs (form, cross-site; no cookies)
                         validate + verify assertion with the configured certificate
                         SET NX sso:saml:replay:<...> until NotOnOrAfter+skew
                         provisioning transaction
-                        GET sso:saml:done:<sha256(ticket)> (60 s)
+                        SET sso:saml:done:<sha256(ticket)> (60 s)
    <- 302 /api/v1/auth/sso/saml/complete?ticket=...
 browser -> GET /auth/sso/saml/complete (Lax rd_sso is sent)
-                        GETDEL ticket, constant-time binding check
+                        GETDEL sso:saml:done:<sha256(ticket)>, constant-time binding check
                         session row auth_method=saml, Set-Cookie rd_session (Strict)
    <- 302 return_to or /#/login?sso_error=<code>
 ```

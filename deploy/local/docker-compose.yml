@@ -274,6 +274,7 @@ services:
   saml-idp-cert:
     image: kenchan0130/simplesamlphp@sha256:3c6ed4b8c6bdc86bb131c802ddc35f6311cb91df7f8412f50b8f159c4c19fab0
     profiles: ["sso"]
+    mem_limit: 64m
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
