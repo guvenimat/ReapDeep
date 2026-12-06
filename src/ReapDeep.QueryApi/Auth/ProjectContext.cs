@@ -4,11 +4,19 @@ public static class Roles
 {
     public const string Owner = "owner";
     public const string Admin = "admin";
-    public const string Member = "member";
+    public const string Editor = "editor";
+    public const string Viewer = "viewer";
+    public const string LegacyMember = "member";
+    public const string Member = LegacyMember;
 
-    public static readonly string[] All = [Owner, Admin, Member];
+    public static readonly string[] All = [Owner, Admin, Editor, Viewer];
+    public static readonly string[] InputAll = [Owner, Admin, Editor, Viewer, LegacyMember];
+
+    public static string Normalize(string role) => role == LegacyMember ? Editor : role;
 
     public static bool CanManage(string? role) => role is Owner or Admin;
+
+    public static bool CanEdit(string? role) => role is Owner or Admin or Editor;
 }
 
 public static class KeyScopes
@@ -25,6 +33,8 @@ public sealed record ProjectContext(long ProjectId, string TimeZoneId, TimeZoneI
     const string ItemKey = nameof(ProjectContext);
 
     public bool CanManage => Roles.CanManage(Role);
+
+    public bool CanEdit => Roles.CanEdit(Role);
 
     public bool IsOwner => Role == Roles.Owner;
 

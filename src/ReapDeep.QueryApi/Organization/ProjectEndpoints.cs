@@ -109,7 +109,7 @@ public static class ProjectEndpoints
         var key = PublicKeyPrefix + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
         if (await projects.CreateAsync(project.ProjectId, name, timezone, key, ct) is not { } created)
             return ApiResults.Conflict(OrganizationErrors.ProjectNameTaken(name));
-        await sessions.InvalidateUserAsync(project.UserId!.Value);
+        foreach (var memberId in await projects.MemberIdsAsync(created.OrganizationId, ct)) await sessions.InvalidateUserAsync(memberId);
         return ApiResults.Created(created, AppJsonContext.Default.ProjectDetail);
     }
 }

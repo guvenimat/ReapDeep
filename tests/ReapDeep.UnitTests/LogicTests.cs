@@ -136,9 +136,24 @@ public class DefinitionTypeTests
     }
 }
 
+public class RoleTests
+{
+    [Fact]
+    public void Member_is_stored_as_editor() => Assert.Equal(Roles.Editor, Roles.Normalize(Roles.LegacyMember));
+
+    [Fact]
+    public void Stored_roles_are_unchanged() => Assert.All(Roles.All, role => Assert.Equal(role, Roles.Normalize(role)));
+
+    [Fact]
+    public void Four_stored_roles_are_accepted() => Assert.Equal(["owner", "admin", "editor", "viewer"], Roles.All);
+
+    [Fact]
+    public void Input_all_accepts_the_legacy_alias() => Assert.Equal(["owner", "admin", "editor", "viewer", "member"], Roles.InputAll);
+}
+
 public class MembershipRulesTests
 {
-    static readonly Dictionary<long, string> Members = new() { [1] = Roles.Owner, [2] = Roles.Admin, [3] = Roles.Member };
+    static readonly Dictionary<long, string> Members = new() { [1] = Roles.Owner, [2] = Roles.Admin, [3] = Roles.Editor };
 
     [Theory]
     [InlineData(Roles.Owner, Roles.Owner, MembershipError.None)]
@@ -152,7 +167,7 @@ public class MembershipRulesTests
     [Theory]
     [InlineData(Roles.Admin, 3L, Roles.Admin, MembershipError.None)]
     [InlineData(Roles.Admin, 3L, null, MembershipError.None)]
-    [InlineData(Roles.Admin, 1L, Roles.Member, MembershipError.OwnerOnly)]
+    [InlineData(Roles.Admin, 1L, Roles.Editor, MembershipError.OwnerOnly)]
     [InlineData(Roles.Admin, 3L, Roles.Owner, MembershipError.OwnerOnly)]
     [InlineData(Roles.Owner, 1L, Roles.Admin, MembershipError.LastOwner)]
     [InlineData(Roles.Owner, 1L, null, MembershipError.LastOwner)]
@@ -166,7 +181,35 @@ public class MembershipRulesTests
     public void An_owner_can_step_down_when_another_owner_exists()
     {
         var roles = new Dictionary<long, string> { [1] = Roles.Owner, [2] = Roles.Owner };
-        Assert.Equal(MembershipError.None, MembershipRules.CanChange(Roles.Owner, roles, 1, Roles.Member));
+        Assert.Equal(MembershipError.None, MembershipRules.CanChange(Roles.Owner, roles, 1, Roles.Editor));
+    }
+
+    [Fact]
+    public void Viewer_and_editor_cannot_manage() =>
+        Assert.False(Roles.CanManage(Roles.Viewer) || Roles.CanManage(Roles.Editor));
+
+    [Fact]
+    public void Owner_and_admin_always_have_all_projects()
+    {
+        Assert.Equal(MembershipError.None, MembershipRules.NormalizeAccess(Roles.Owner, false, null, out var ownerAll, out var ownerIds));
+        Assert.True(ownerAll);
+        Assert.Empty(ownerIds);
+        Assert.Equal(MembershipError.None, MembershipRules.NormalizeAccess(Roles.Admin, null, null, out var adminAll, out _));
+        Assert.True(adminAll);
+    }
+
+    [Fact]
+    public void Project_access_is_normalized()
+    {
+        Assert.Equal(MembershipError.None, MembershipRules.NormalizeAccess(Roles.Editor, false, [3, 2, 3], out var all, out var ids));
+        Assert.False(all);
+        Assert.Equal([2L, 3L], ids);
+        Assert.Equal(MembershipError.None, MembershipRules.NormalizeAccess(Roles.Viewer, true, null, out var viewerAll, out var viewerIds));
+        Assert.True(viewerAll);
+        Assert.Empty(viewerIds);
+        Assert.Equal(MembershipError.InvalidProjectAccess, MembershipRules.NormalizeAccess(Roles.Editor, null, [1], out _, out _));
+        Assert.Equal(MembershipError.InvalidProjectAccess, MembershipRules.NormalizeAccess(Roles.Editor, true, [1], out _, out _));
+        Assert.Equal(MembershipError.InvalidProjectAccess, MembershipRules.NormalizeAccess(Roles.Editor, false, null, out _, out _));
     }
 }
 

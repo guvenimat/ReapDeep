@@ -55,6 +55,8 @@ export function niceTicks(max: number, count = 4): number[] {
 
 export const shortId = (id: string) => (id.length > 18 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id)
 
+export const creatorLabel = (value: string | null | undefined) => value ?? 'Deleted user'
+
 export const initials = (text: string) => {
   const local = text.split('@')[0]
   const words = local.split(/[\s._-]+/).filter((w) => /^\p{L}/u.test(w))

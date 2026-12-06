@@ -4,7 +4,7 @@ import type { FeatureFlag, FlagCondition, FlagOp, FlagScalar, FlagVariant } from
 import { CohortsContext, SuggestInput } from '../../components/editors'
 import { Icon } from '../../components/icons'
 import { Badge, Card, FormMessage, IconButton, Segmented, Status } from '../../components/ui'
-import { ago } from '../../lib/format'
+import { ago, creatorLabel } from '../../lib/format'
 import { useQuery } from '../../lib/hooks'
 
 export const FLAG_OPS: { id: FlagOp; label: string }[] = [
@@ -112,7 +112,7 @@ export function Flags({ canManage }: { canManage: boolean }) {
                         ? <span className="muted">Everyone</span>
                         : f.conditions.map((c, i) => <span key={i} className="cell-sub">{describeCondition(c, cohortName)}</span>)}
                     </td>
-                    <td className="nowrap muted" title={f.updated_by ?? undefined}>{ago(f.updated_at)}</td>
+                    <td className="nowrap muted" title={creatorLabel(f.updated_by)}>{ago(f.updated_at)}</td>
                     {canManage && (
                       <td className="actions">
                         <IconButton icon="edit" label={`Edit ${f.key}`} onClick={() => setEditing(f)} />

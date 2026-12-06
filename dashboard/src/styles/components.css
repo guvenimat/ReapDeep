@@ -581,3 +581,6 @@ button.link.active { text-decoration: underline; }
 .page-picker-list button { width: 100%; display: flex; justify-content: space-between; gap: 10px; background: transparent; border: 0; text-align: left; padding: 7px 8px; border-radius: 6px; }
 .page-picker-list button:hover { background: var(--surface-2, #f1f1f1); }
 .code-block { margin: 12px 0 0; padding: 12px; overflow: auto; background: var(--surface-2, #f5f5f5); border: 1px solid var(--border); border-radius: 8px; font-size: 12px; line-height: 1.45; }
+
+.access-control { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.access-control select[multiple] { min-width: 170px; }

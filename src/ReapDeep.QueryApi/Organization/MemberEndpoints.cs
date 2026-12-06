@@ -10,7 +10,7 @@ public static class MemberEndpoints
     {
         api.MapGet("/members", List).RequireUser();
         api.MapPost("/members", Add).RequireManager();
-        api.MapPatch("/members/{userId:long}", ChangeRole).RequireManager();
+        api.MapPatch("/members/{userId:long}", Update).RequireManager();
         api.MapPost("/members/{userId:long}/invite", Resend).RequireManager();
         api.MapPost("/members/{userId:long}/link", Link).RequireManager();
         api.MapDelete("/members/{userId:long}", Remove).RequireUser();
@@ -24,7 +24,7 @@ public static class MemberEndpoints
     {
         var email = SessionService.NormalizeEmail(req.Email ?? "");
         Ensure.That(email.Length is >= 3 and <= 254 && email.Contains('@'), OrganizationErrors.ValidEmailRequired);
-        var role = Ensure.OneOf(req.Role ?? Roles.Member, "role", Roles.All);
+        var role = Roles.Normalize(Ensure.OneOf(req.Role ?? Roles.Editor, "role", Roles.InputAll));
         var name = string.IsNullOrWhiteSpace(req.Name) ? email.Split('@')[0] : Ensure.NotBlank(req.Name, "name", 100);
         if (MembershipRules.CanAdd(project.Role!, role) != MembershipError.None) return ApiResults.Forbidden(OrganizationErrors.OnlyOwnersAddOwners);
         if (req.Password is not null) Ensure.That(PasswordHasher.IsValidLength(req.Password), AuthErrors.PasswordLength);
@@ -67,30 +67,37 @@ public static class MemberEndpoints
             : ApiResults.Ok(new MemberLink(purpose, link.Link, link.ExpiresAt), AppJsonContext.Default.MemberLink);
     }
 
-    static async Task<IResult> ChangeRole(long userId, RoleChangeRequest req, ProjectContext project, MemberRepository members, SessionService sessions,
+    static async Task<IResult> Update(long userId, MemberUpdateRequest req, ProjectContext project, MemberRepository members, SessionService sessions,
         CancellationToken ct)
     {
-        var role = Ensure.OneOf(req.Role, "role", Roles.All);
-        if (await Change(project, members, sessions, userId, role, ct) is { } error) return error;
+        var role = req.Role is null ? null : Roles.Normalize(Ensure.OneOf(req.Role, "role", Roles.InputAll));
+        if (role is null && req.AllProjects is null && req.ProjectIds is null)
+        {
+            return await members.GetAsync(project.ProjectId, userId, ct) is { } current
+                ? ApiResults.Ok(current, AppJsonContext.Default.MemberRow)
+                : ApiResults.NotFound(OrganizationErrors.MemberNotFound);
+        }
+        if (await Change(project, members, sessions, userId, false, role, req.AllProjects, req.ProjectIds, ct) is { } error) return error;
         return ApiResults.Ok((await members.GetAsync(project.ProjectId, userId, ct))!, AppJsonContext.Default.MemberRow);
     }
 
     static async Task<IResult> Remove(long userId, ProjectContext project, MemberRepository members, SessionService sessions, CancellationToken ct)
     {
         if (userId != project.UserId && !project.CanManage) return ApiResults.Forbidden(OrganizationErrors.ActionRequiresOwnerAdminRole);
-        return await Change(project, members, sessions, userId, null, ct) ?? Results.NoContent();
+        return await Change(project, members, sessions, userId, true, null, null, null, ct) ?? Results.NoContent();
     }
 
-    static async Task<IResult?> Change(ProjectContext project, MemberRepository members, SessionService sessions, long userId, string? role,
-        CancellationToken ct)
+    static async Task<IResult?> Change(ProjectContext project, MemberRepository members, SessionService sessions, long userId, bool remove, string? role,
+        bool? allProjects, List<long>? projectIds, CancellationToken ct)
     {
-        var error = await members.ChangeAsync(project.ProjectId, project.Role!, userId, role, ct);
-        if (error == MembershipError.None) await sessions.InvalidateUserAsync(userId);
-        return error switch
+        var result = await members.ChangeAsync(project.ProjectId, project.Role!, userId, remove, role, allProjects, projectIds, ct);
+        if (result.Error == MembershipError.None) await sessions.InvalidateUserAsync(userId);
+        return result.Error switch
         {
             MembershipError.None => null,
             MembershipError.NotFound => ApiResults.NotFound(OrganizationErrors.MemberNotFound),
             MembershipError.OwnerOnly => ApiResults.Forbidden(OrganizationErrors.OnlyOwnersChangeOwners),
+            MembershipError.InvalidProjectAccess => ApiResults.BadRequest(OrganizationErrors.InvalidProjectAccess),
             _ => ApiResults.Conflict(OrganizationErrors.OrganizationNeedsLeastOwner),
         };
     }

@@ -30,6 +30,7 @@ import { rangeFromParams, TABS, useRoute } from './route'
 import { Sidebar } from './Sidebar'
 import { AiPage } from '../features/ai/Ai'
 import { AiFeaturesContext, PlatformPage } from '../features/ai/AiAccess'
+import { CanEditContext } from '../lib/access'
 import { Stickiness } from '../features/stickiness/Stickiness'
 
 function pickProject(me: Me): number | undefined {
@@ -58,6 +59,7 @@ export function Workspace({ me, onLogout, onAccessChanged }: { me: Me; onLogout:
 
   const project = me.projects.find((p) => p.id === projectId)
   const canManage = project?.role === 'owner' || project?.role === 'admin'
+  const canEdit = project?.role !== 'viewer'
   const tab = TABS.find((t) => t.id === route.tab)!
 
   useEffect(() => {
@@ -83,6 +85,7 @@ export function Workspace({ me, onLogout, onAccessChanged }: { me: Me; onLogout:
   const showRange = route.tab !== 'persons' && route.tab !== 'groups' && route.tab !== 'settings' && route.tab !== 'cohorts' && route.tab !== 'catalog' && route.tab !== 'rfm' && route.tab !== 'alerts' && route.tab !== 'destinations' && route.tab !== 'flags' && route.tab !== 'experiments' && route.tab !== 'ai' && route.tab !== 'platform'
 
   return (
+    <CanEditContext.Provider value={canEdit}>
     <MetaContext.Provider value={meta.data}>
       <CohortsContext.Provider value={cohorts.data?.cohorts ?? []}>
       <ActionsContext.Provider value={actionsContext}>
@@ -133,5 +136,6 @@ export function Workspace({ me, onLogout, onAccessChanged }: { me: Me; onLogout:
       </ActionsContext.Provider>
       </CohortsContext.Provider>
     </MetaContext.Provider>
+    </CanEditContext.Provider>
   )
 }

@@ -17,6 +17,7 @@ public static class AuthEndpoints
         group.MapPost("/password/forgot", ForgotPassword).RequireRateLimiting(AccountRateLimit);
         group.MapPost("/token", TokenInfo).RequireRateLimiting(AccountRateLimit);
         group.MapPost("/password/reset", ResetPassword).RequireRateLimiting(AccountRateLimit);
+        group.MapPost("/account/delete", DeleteAccount).RequireRateLimiting(LoginRateLimit);
     }
 
     static IResult ForgotPassword(ForgotPasswordRequest req, AccountMailer mailer)
@@ -46,6 +47,34 @@ public static class AuthEndpoints
         return await sessions.SignInUserAsync(ctx, userId) is { } me
             ? ApiResults.Ok(WithPlatformRole(me, ctx), AppJsonContext.Default.MeResponse)
             : ApiResults.Unauthorized(AuthErrors.NotSignedIn);
+    }
+
+    static async Task<IResult> DeleteAccount(AccountDeletionRequest req, HttpContext ctx, SessionService sessions,
+        AccountDeletionRepository deletions, ApiKeyAuthenticator apiKeys, CancellationToken ct)
+    {
+        if (await sessions.GetCurrentAsync(ctx) is not { } me) return ApiResults.Unauthorized(AuthErrors.NotSignedIn);
+        var email = SessionService.NormalizeEmail(req.ConfirmEmail ?? "");
+        Ensure.That(email.Length is >= 3 and <= 254 && email.Contains('@'), AuthErrors.ValidEmailRequired);
+        var result = await deletions.DeleteAsync(me.User.Id, email, stored => PasswordHasher.Verify(req.Password ?? "", stored),
+            req.DeleteOrganizations == true, ct);
+        switch (result.Outcome)
+        {
+            case AccountDeletionOutcome.NotSignedIn:
+                return ApiResults.Unauthorized(AuthErrors.NotSignedIn);
+            case AccountDeletionOutcome.EmailMismatch:
+                return ApiResults.BadRequest(AuthErrors.AccountEmailConfirmationMismatch);
+            case AccountDeletionOutcome.PasswordIncorrect:
+                return ApiResults.Forbidden(AuthErrors.AccountPasswordIncorrect);
+            case AccountDeletionOutcome.LastOwner:
+                return ApiResults.Conflict(AuthErrors.AccountLastOwner(string.Join(", ", result.Organizations)));
+            case AccountDeletionOutcome.SoleMemberOrganizations:
+                return ApiResults.Conflict(AuthErrors.AccountSoleMemberOrganizations(string.Join(", ", result.Organizations)));
+        }
+
+        await sessions.InvalidateUserAsync(me.User.Id);
+        foreach (var keyHash in result.KeyHashes) await apiKeys.InvalidateAsync(keyHash);
+        sessions.ClearCookie(ctx);
+        return ApiResults.Ok(new AccountDeletionResponse(result.ApiKeysCreated), AppJsonContext.Default.AccountDeletionResponse);
     }
 
     static async Task<IResult> Login(LoginRequest req, HttpContext ctx, SessionService sessions)

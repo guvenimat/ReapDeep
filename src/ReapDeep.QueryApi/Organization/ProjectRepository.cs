@@ -29,6 +29,13 @@ public sealed class ProjectRepository(NpgsqlDataSource db)
         return id is null ? null : await conn.QuerySingleAsync<ProjectDetail>(Select + " WHERE p.id = @Id", new { Id = id.Value });
     }
 
+    public async Task<List<long>> MemberIdsAsync(long organizationId, CancellationToken ct)
+    {
+        await using var conn = await db.OpenConnectionAsync(ct);
+        return (await conn.QueryAsync<long>("SELECT user_id FROM organization_members WHERE organization_id = @OrganizationId",
+            new { OrganizationId = organizationId })).AsList();
+    }
+
     public async Task SetAnonymizeIpAsync(long projectId, bool anonymize, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);

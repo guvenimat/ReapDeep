@@ -5,6 +5,7 @@ import { SuggestInput, propList } from '../../components/editors'
 import { Badge, Card, FormMessage, IconButton, Status } from '../../components/ui'
 import { ago, dateTime, num, pct, signedPct } from '../../lib/format'
 import { useAction, useQuery } from '../../lib/hooks'
+import { useCanEdit } from '../../lib/access'
 import { AiAnswerView } from '../ai/AiAnswer'
 import { useAiFeature } from '../ai/AiAccess'
 import { RFM_SEGMENT_KEYS, RFM_SEGMENT_NAMES } from '../rfm/segments'
@@ -155,6 +156,7 @@ function destination(a: Alert) {
 }
 
 function AlertHistory({ alert, canManage }: { alert: Alert; canManage: boolean }) {
+  const canEdit = useCanEdit()
   const [version, setVersion] = useState(0)
   const [selected, setSelected] = useState<number>()
   const [rootCause, setRootCause] = useState<RootCauseResponse>()
@@ -288,7 +290,7 @@ function AlertHistory({ alert, canManage }: { alert: Alert; canManage: boolean }
                     )}
                 </details>
               ))}
-              {aiAvailable && (
+              {aiAvailable && canEdit && (
                 <div>
                   <button type="button" onClick={() => void explain()} disabled={explainBusy}>{explainBusy ? 'Thinking…' : 'Explain'}</button>
                   {answer && <AiAnswerView answer={answer} />}

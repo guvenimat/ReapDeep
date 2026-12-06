@@ -1,8 +1,8 @@
 namespace ReapDeep.QueryApi.Organization;
 
 public sealed record AddMemberRequest(string? Email, string? Name, string? Password, string? Role);
-public sealed record RoleChangeRequest(string? Role);
-public sealed record MemberRow(long UserId, string Email, string Name, string Role, DateTime CreatedAt, bool Pending, string? InviteLink = null);
+public sealed record MemberUpdateRequest(string? Role, bool? AllProjects, List<long>? ProjectIds);
+public sealed record MemberRow(long UserId, string Email, string Name, string Role, DateTime CreatedAt, bool Pending, bool AllProjects, List<long> ProjectIds, string? InviteLink = null);
 public sealed record MemberLink(string Purpose, string Link, DateTime ExpiresAt);
 public sealed record MembersResponse(List<MemberRow> Members);
 

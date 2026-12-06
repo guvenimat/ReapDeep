@@ -7,7 +7,7 @@ import { FilterEditor, SuggestInput } from '../../components/editors'
 import { Icon } from '../../components/icons'
 import { Badge, Card, FormMessage, IconButton, Segmented, StatTile, Status } from '../../components/ui'
 import { downloadCsv, experimentCsv } from '../../lib/csv'
-import { ago, dateTime, duration, num } from '../../lib/format'
+import { ago, creatorLabel, dateTime, duration, num } from '../../lib/format'
 import { useQuery } from '../../lib/hooks'
 import { ExplainCard } from '../ai/AiAnswer'
 import { AnnotationNotes, useAnnotations } from '../insights/Annotations'
@@ -240,7 +240,7 @@ function ExperimentDetail({ id, canManage, navigate }: { id: number; canManage: 
               <p className="footnote">
                 {x.start_date ? <>From {dateTime(x.start_date)} to {x.end_date ? dateTime(x.end_date) : 'now'}. </> : 'Not started yet; results appear once it has a start date. '}
                 {x.status === 'running' && <><Icon name="lock" size={13} /> Variants of {x.flag_key} are locked while it runs. </>}
-                Updated {ago(x.updated_at)}{x.updated_by ? ` by ${x.updated_by}` : ''}.
+                Updated {ago(x.updated_at)} by {creatorLabel(x.updated_by)}.
               </p>
             </>
           )}

@@ -14,6 +14,8 @@ public static class OrganizationErrors
 
     public static readonly ApiError MemberNotFound = new("member.not_found", "Member not found");
 
+    public static readonly ApiError InvalidProjectAccess = new("organization.invalid_project_access", "Project access must list projects from this organization");
+
     public static readonly ApiError MemberAlreadySetPassword = new("organization.member_already_set_password", "This member has already set a password");
 
     public static readonly ApiError ChangeOwnPasswordAccountInstead = new("organization.change_own_password_account_instead", "Change your own password in Account instead");

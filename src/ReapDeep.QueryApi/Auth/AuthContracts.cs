@@ -10,3 +10,5 @@ public sealed record ForgotPasswordRequest(string? Email);
 public sealed record AuthTokenRequest(string? Token);
 public sealed record ResetPasswordRequest(string? Token, string? NewPassword);
 public sealed record AuthTokenInfo(string Email, string Purpose);
+public sealed record AccountDeletionRequest(string? Password, string? ConfirmEmail, bool? DeleteOrganizations);
+public sealed record AccountDeletionResponse(long ApiKeysCreated);

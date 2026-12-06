@@ -3,7 +3,8 @@ import { api, errorMessage } from '../../api/client'
 import type { Cohort, CohortPerson } from '../../api/types'
 import { Icon } from '../../components/icons'
 import { Badge, Card, FormMessage, IconButton, StatTile, Status } from '../../components/ui'
-import { ago, initials, num } from '../../lib/format'
+import { ago, creatorLabel, initials, num } from '../../lib/format'
+import { useCanEdit } from '../../lib/access'
 import { useQuery } from '../../lib/hooks'
 import { CohortEditor } from './CohortEditor'
 import { describeCondition } from './cohortRules'
@@ -13,11 +14,12 @@ const POLL_MS = 3000
 export function Cohorts({ id, navigate, openPerson, onChanged }: {
   id?: string; navigate: (id?: string) => void; openPerson: (id?: string) => void; onChanged: () => void
 }) {
+  const canEdit = useCanEdit()
   const saved = (c: Cohort) => {
     onChanged()
     navigate(String(c.id))
   }
-  if (id === 'new') return <CohortEditor onSaved={saved} onCancel={() => navigate(undefined)} />
+  if (id === 'new') return canEdit ? <CohortEditor onSaved={saved} onCancel={() => navigate(undefined)} /> : <CohortList navigate={navigate} />
   if (id) return <CohortDetail key={id} id={Number(id)} navigate={navigate} openPerson={openPerson} onChanged={onChanged} onSaved={saved} />
   return <CohortList navigate={navigate} />
 }
@@ -42,15 +44,16 @@ function StatusBadge({ cohort }: { cohort: Cohort }) {
 }
 
 function CohortList({ navigate }: { navigate: (id?: string) => void }) {
+  const canEdit = useCanEdit()
   const [tick, setTick] = useState(0)
   const list = useQuery((signal) => api.cohorts(signal), [tick])
   const pending = list.data?.cohorts.some((c) => !isSettled(c)) ?? false
   const poll = usePolling(pending)
   useEffect(() => { if (poll) setTick((t) => t + 1) }, [poll])
 
-  const create = (
-    <button type="button" className="primary" onClick={() => navigate('new')} data-testid="new-cohort"><Icon name="plus" />New cohort</button>
-  )
+  const create = canEdit
+    ? <button type="button" className="primary" onClick={() => navigate('new')} data-testid="new-cohort"><Icon name="plus" />New cohort</button>
+    : undefined
   return (
     <Card title="Cohorts" meta={list.data && `${num(list.data.cohorts.length)} total · use them as filters and breakdowns in every analysis`} actions={create}>
       <Status state={list} empty={list.data?.cohorts.length === 0} emptyTitle="No cohorts yet"
@@ -71,7 +74,7 @@ function CohortList({ navigate }: { navigate: (id?: string) => void }) {
                   <td className="num strong">{c.member_count === null ? '—' : num(c.member_count)}</td>
                   <td><StatusBadge cohort={c} /></td>
                   <td className="nowrap muted">{ago(c.calculated_at)}</td>
-                  <td className="muted">{c.created_by ?? '-'}</td>
+                  <td className="muted">{creatorLabel(c.created_by)}</td>
                 </tr>
               ))}
             </tbody>
@@ -85,6 +88,7 @@ function CohortList({ navigate }: { navigate: (id?: string) => void }) {
 function CohortDetail({ id, navigate, openPerson, onChanged, onSaved }: {
   id: number; navigate: (id?: string) => void; openPerson: (id?: string) => void; onChanged: () => void; onSaved: (c: Cohort) => void
 }) {
+  const canEdit = useCanEdit()
   const [tick, setTick] = useState(0)
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState<string>()
@@ -136,9 +140,9 @@ function CohortDetail({ id, navigate, openPerson, onChanged, onSaved }: {
           {c && <StatusBadge cohort={c} />}
         </div>
         <span className="spacer" />
-        <button type="button" onClick={recalculate} disabled={!c}><Icon name="refresh" />Recalculate</button>
-        <button type="button" onClick={() => setEditing(true)} disabled={!c}><Icon name="edit" />Edit</button>
-        <IconButton icon="trash" tone="danger" label="Delete cohort" onClick={remove} disabled={!c} />
+        {canEdit && <button type="button" onClick={recalculate} disabled={!c}><Icon name="refresh" />Recalculate</button>}
+        {canEdit && <button type="button" onClick={() => setEditing(true)} disabled={!c}><Icon name="edit" />Edit</button>}
+        {canEdit && <IconButton icon="trash" tone="danger" label="Delete cohort" onClick={remove} disabled={!c} />}
       </div>
       <FormMessage error={error} />
       <Status state={cohort}>

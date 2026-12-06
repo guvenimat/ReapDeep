@@ -17,9 +17,9 @@ public static class ActionEndpoints
     public static void MapActions(this RouteGroupBuilder api)
     {
         api.MapGet("/actions", List);
-        api.MapPost("/actions", Create).RequireUser();
-        api.MapPut("/actions/{id:long}", Update).RequireUser();
-        api.MapDelete("/actions/{id:long}", Delete).RequireUser();
+        api.MapPost("/actions", Create).RequireEditor();
+        api.MapPut("/actions/{id:long}", Update).RequireEditor();
+        api.MapDelete("/actions/{id:long}", Delete).RequireEditor();
     }
 
     static async Task<IResult> List(ProjectContext project, ActionRepository actions, CancellationToken ct) =>

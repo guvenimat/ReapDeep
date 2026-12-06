@@ -8,6 +8,8 @@ $readKey = $envValues.READ_API_KEY
 $api = "http://localhost:3000/api/v1"
 $tag = "st" + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 $memberEmail = "member_$tag@example.com"; $memberPassword = "temp-$tag"
+$editorEmail = "editor_$tag@example.com"; $viewerEmail = "viewer_$tag@example.com"; $restrictedEmail = "restricted_$tag@example.com"
+$auxPassword = "aux-$tag"
 $script:failed = 0
 
 function Check($desc, $cond) {
@@ -29,6 +31,9 @@ function Send($client, [string]$method, [string]$path, [string]$body = $null, [h
 function Login($client, [string]$email, [string]$password) {
     (Send $client POST "/auth/login" ('{"email":"' + $email + '","password":"' + $password + '"}')).Status
 }
+function DeleteAccount($client, [string]$email, [string]$password, [bool]$deleteOrganizations = $false) {
+    (Send $client POST "/auth/account/delete" (@{ password = $password; confirm_email = $email; delete_organizations = $deleteOrganizations } | ConvertTo-Json -Compress)).Status
+}
 
 $owner = New-Client
 if ((Login $owner $envValues.ADMIN_EMAIL $envValues.ADMIN_PASSWORD) -ne 200) { throw "owner login failed (rate limited? wait a minute)" }
@@ -37,6 +42,9 @@ $keyClient = New-Object System.Net.Http.HttpClient
 Write-Host "`n1) Access rules"
 Check "read API key cannot list members -> 403" ((Send $keyClient GET "/members" -headers @{ Authorization = "Bearer $readKey" }).Status -eq 403)
 Check "read API key cannot list API keys -> 403" ((Send $keyClient GET "/api-keys" -headers @{ Authorization = "Bearer $readKey" }).Status -eq 403)
+Check "read API key cannot read deletion requests -> 403" ((Send $keyClient GET "/deletion-requests" -headers @{ Authorization = "Bearer $readKey" }).Status -eq 403)
+Check "read API key cannot read AI notes -> 403" ((Send $keyClient GET "/ai/notes" -headers @{ Authorization = "Bearer $readKey" }).Status -eq 403)
+Check "read API key cannot read the AI schedule -> 403" ((Send $keyClient GET "/ai/schedule" -headers @{ Authorization = "Bearer $readKey" }).Status -eq 403)
 $members = (Send $owner GET "/members").Json.members
 $ownerId = ($members | Where-Object { $_.email -eq $envValues.ADMIN_EMAIL }).user_id
 Check "owner lists members (self = owner)" ($ownerId -and ($members | Where-Object { $_.user_id -eq $ownerId }).role -eq "owner")
@@ -44,14 +52,14 @@ Check "owner lists members (self = owner)" ($ownerId -and ($members | Where-Obje
 Write-Host "`n2) Adding a member"
 Check "new user with a too short password -> 400" ((Send $owner POST "/members" "{`"email`":`"$memberEmail`",`"password`":`"short`",`"role`":`"member`"}").Status -eq 400)
 $r = Send $owner POST "/members" "{`"email`":`"$memberEmail`",`"name`":`"Member $tag`",`"password`":`"$memberPassword`",`"role`":`"member`"}"
-Check "owner adds a member with a temporary password -> 201" ($r.Status -eq 201 -and $r.Json.role -eq "member")
+Check "owner adds a member with a temporary password -> 201 editor" ($r.Status -eq 201 -and $r.Json.role -eq "editor")
 $memberId = $r.Json.user_id
 Check "adding the same user again -> 409" ((Send $owner POST "/members" "{`"email`":`"$memberEmail`",`"password`":`"$memberPassword`",`"role`":`"member`"}").Status -eq 409)
 
 $member = New-Client
 Check "member signs in with the temporary password" ((Login $member $memberEmail $memberPassword) -eq 200)
 $me = (Send $member GET "/auth/me").Json
-Check "member sees the organization's project with role 'member'" (($me.projects | Where-Object { $_.id -eq 1 }).role -eq "member")
+Check "member sees the organization's project with role 'editor'" (($me.projects | Where-Object { $_.id -eq 1 }).role -eq "editor")
 Check "member can query data" ((Send $member POST "/query/trends" '{"series":[{"event":"$pageview"}]}').Status -eq 200)
 Check "member can list members" ((Send $member GET "/members").Status -eq 200)
 Check "member cannot add members -> 403" ((Send $member POST "/members" '{"email":"x@example.com","password":"12345678","role":"member"}').Status -eq 403)
@@ -95,6 +103,38 @@ Write-Host "`n6) Removing a member"
 Check "owner removes the member -> 204" ((Send $owner DELETE "/members/$memberId").Status -eq 204)
 Check "removed member loses access to the project immediately -> 403" ((Send $member GET "/metadata").Status -eq 403)
 Check "removed member has no projects" (@((Send $member GET "/auth/me").Json.projects).Count -eq 0)
+Check "removed member deletes their account -> 200" ((DeleteAccount $member $memberEmail "new-password-$tag") -eq 200)
+
+Write-Host "`n6b) Editor and viewer"
+$r = Send $owner POST "/members" (@{ email = $editorEmail; name = "Editor $tag"; password = $auxPassword; role = "editor" } | ConvertTo-Json -Compress)
+$editorId = $r.Json.user_id
+Check "editor added with editor role and all projects" ($r.Status -eq 201 -and $r.Json.role -eq "editor" -and $r.Json.all_projects -eq $true)
+$r = Send $owner POST "/members" (@{ email = $viewerEmail; name = "Viewer $tag"; password = $auxPassword; role = "viewer" } | ConvertTo-Json -Compress)
+$viewerId = $r.Json.user_id
+Check "viewer added with viewer role" ($r.Status -eq 201 -and $r.Json.role -eq "viewer")
+$editor = New-Client
+$viewer = New-Client
+Check "editor and viewer sign in" ((Login $editor $editorEmail $auxPassword) -eq 200 -and (Login $viewer $viewerEmail $auxPassword) -eq 200)
+Check "viewer can query and read project data" ((Send $viewer POST "/query/trends" '{"series":[{"event":"$pageview"}]}').Status -eq 200 -and (Send $viewer GET "/members").Status -eq 200)
+Check "viewer can read alerts and destinations" ((Send $viewer GET "/alerts").Status -eq 200 -and (Send $viewer GET "/destinations").Status -eq 200)
+Check "viewer cannot create insights -> 403" ((Send $viewer POST "/insights" '{"name":"x","kind":"trends","query":{}}').Status -eq 403)
+Check "viewer cannot create actions -> 403" ((Send $viewer POST "/actions" '{"name":"x","events":["$pageview"]}').Status -eq 403)
+Check "viewer cannot create cohorts -> 403" ((Send $viewer POST "/cohorts" '{"name":"x","kind":"dynamic","definition":{}}').Status -eq 403)
+Check "viewer cannot create dashboards -> 403" ((Send $viewer POST "/dashboards" '{"name":"x"}').Status -eq 403)
+Check "viewer cannot create annotations -> 403" ((Send $viewer POST "/annotations" (@{ day = (Get-Date).ToString("yyyy-MM-dd"); content = "x" } | ConvertTo-Json -Compress)).Status -eq 403)
+$ins = Send $editor POST "/insights" (@{ name = "Editor $tag"; kind = "trends"; query = @{ series = @(@{ event = '$pageview'; metric = 'total' }); filters = @(); deduplicate = $false; chart = 'line' } } | ConvertTo-Json -Depth 6 -Compress)
+Check "editor can create an insight -> 201" ($ins.Status -eq 201)
+$act = Send $editor POST "/actions" (@{ name = "Editor action $tag"; events = @('$pageview') } | ConvertTo-Json -Compress)
+Check "editor can create an action -> 201" ($act.Status -eq 201)
+$note = Send $editor POST "/annotations" (@{ day = (Get-Date).ToString("yyyy-MM-dd"); content = "editor note" } | ConvertTo-Json -Compress)
+Check "editor can create an annotation -> 201" ($note.Status -eq 201)
+$null = Send $editor DELETE "/insights/$($ins.Json.id)"
+$null = Send $editor DELETE "/actions/$($act.Json.id)"
+$null = Send $editor DELETE "/annotations/$($note.Json.id)"
+Check "viewer self-leave -> 204" ((Send $viewer DELETE "/members/$viewerId").Status -eq 204)
+$null = Send $owner DELETE "/members/$editorId"
+Check "editor account cleanup -> 200" ((DeleteAccount $editor $editorEmail $auxPassword) -eq 200)
+Check "viewer account cleanup -> 200" ((DeleteAccount $viewer $viewerEmail $auxPassword) -eq 200)
 
 Write-Host "`n7) Projects"
 $r = Send $owner GET "/project"
@@ -129,6 +169,23 @@ $bad = Send $owner PUT "/project/currency" '{"base_currency":"EUR","rates":[{"cu
 Check "an invalid currency code is rejected with its catalog code -> $($bad.Json.code)" ($bad.Status -eq 400 -and $bad.Json.code -eq "currency.invalid_currency")
 $restore = Send $owner PUT "/project/currency" '{"base_currency":null,"rates":[]}'
 Check "currency settings are restored" ($restore.Status -eq 200 -and $null -eq $restore.Json.base_currency -and @($restore.Json.rates).Count -eq 0)
+
+Write-Host "`n7c) Project access restriction"
+Start-Sleep -Seconds 61
+$r = Send $owner POST "/members" (@{ email = $restrictedEmail; name = "Restricted $tag"; password = $auxPassword; role = "editor" } | ConvertTo-Json -Compress)
+$restrictedId = $r.Json.user_id
+$restricted = New-Client
+Check "restricted editor signs in" ((Login $restricted $restrictedEmail $auxPassword) -eq 200)
+$r = Send $owner PATCH "/members/$restrictedId" '{"all_projects":false,"project_ids":[1]}'
+Check "owner restricts editor to project 1" ($r.Status -eq 200 -and $r.Json.all_projects -eq $false -and @($r.Json.project_ids) -contains 1)
+Check "restricted editor sees only project 1 in /auth/me" (@((Send $restricted GET "/auth/me").Json.projects | Where-Object { $_.id -eq $newProject.id }).Count -eq 0 -and @((Send $restricted GET "/auth/me").Json.projects | Where-Object { $_.id -eq 1 }).Count -eq 1)
+Check "restricted editor gets 403 for the other project" ((Send $restricted GET "/metadata" -headers @{ "X-Project-Id" = "$($newProject.id)" }).Status -eq 403)
+$memberRow = @((Send $owner GET "/members").Json.members | Where-Object { $_.user_id -eq $restrictedId })[0]
+Check "members list exposes access fields" ($memberRow.all_projects -eq $false -and @($memberRow.project_ids) -contains 1)
+$r = Send $owner PATCH "/members/$restrictedId" '{"all_projects":true}'
+Check "all projects takes effect immediately" ($r.Status -eq 200 -and @((Send $restricted GET "/auth/me").Json.projects | Where-Object { $_.id -eq $newProject.id }).Count -eq 1)
+$null = Send $owner DELETE "/members/$restrictedId"
+Check "restricted editor account cleanup -> 200" ((DeleteAccount $restricted $restrictedEmail $auxPassword) -eq 200)
 
 Write-Host "`n8) Visitor IP privacy"
 function Sr($sql) {
@@ -178,10 +235,6 @@ Check "ingestion refuses the deleted project's key within 45 s" $refused
 $deadline = (Get-Date).AddSeconds(150)
 while ((& $rows) -gt 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 5 }
 Check "the worker deletes its events, persons and groups from StarRocks after the delay" ((& $rows) -eq 0)
-
-$prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-& docker compose exec -T postgres psql -U reapdeep -d reapdeep -tAc "DELETE FROM api_keys WHERE name = 'key $tag'; DELETE FROM users WHERE email = '$memberEmail'; DELETE FROM projects WHERE name = 'Project $tag';" 2>&1 | Out-Null
-$ErrorActionPreference = $prev
 
 if ($script:failed -eq 0) { Write-Host "`nPASSED: all settings checks" -ForegroundColor Green }
 else { Write-Host "`nFAILED: $script:failed checks failed" -ForegroundColor Red; exit 1 }

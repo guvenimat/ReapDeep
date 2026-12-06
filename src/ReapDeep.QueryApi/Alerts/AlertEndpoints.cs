@@ -18,7 +18,7 @@ public static class AlertEndpoints
         api.MapPost("/alerts/{id:long}/check", Check).RequireManager();
         api.MapGet("/alerts/{id:long}/events", Events).RequireUser();
         api.MapGet("/alerts/{id:long}/events/{eventId:long}/root-cause", RootCause).RequireUser();
-        api.MapPost("/alerts/{id:long}/events/{eventId:long}/root-cause/explain", ExplainRootCause).RequireUser();
+        api.MapPost("/alerts/{id:long}/events/{eventId:long}/root-cause/explain", ExplainRootCause).RequireEditor();
         api.MapPost("/alerts/{id:long}/events/{eventId:long}/retry", Retry).RequireManager();
         api.MapPost("/alerts/test", Test).RequireManager();
     }

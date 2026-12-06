@@ -8,6 +8,7 @@ import { AiAnswerView } from './AiAnswer'
 import { useAiFeature } from './AiAccess'
 import { useQuery } from '../../lib/hooks'
 import { dateTime } from '../../lib/format'
+import { useCanEdit } from '../../lib/access'
 
 type Item = { event?: string; action?: string; metric?: string; property?: string }
 const ref = (i: Item) => (i.action ? ACTION_PREFIX + i.action : i.event ?? '')
@@ -181,7 +182,7 @@ function ScheduleEditor({ canManage }: { canManage: boolean }) {
   )
 }
 
-function Digest({ canManage }: { canManage: boolean }) {
+function Digest({ canManage, canEdit }: { canManage: boolean; canEdit: boolean }) {
   const [version, setVersion] = useState(0)
   const notes = useQuery((signal) => api.aiNotes(signal), [version])
   const [selected, setSelected] = useState<number>()
@@ -206,7 +207,7 @@ function Digest({ canManage }: { canManage: boolean }) {
   return (
     <Card className="ai-card" title={<><Icon name="sparkles" />Strategy note</>}
       meta="Traffic, customer segments, recommendations and experiments, with experiment ideas"
-      actions={<button type="button" className="primary" onClick={run} disabled={busy}>{busy ? 'Writing…' : 'Write a note now'}</button>}>
+      actions={canEdit ? <button type="button" className="primary" onClick={run} disabled={busy}>{busy ? 'Writing…' : 'Write a note now'}</button> : undefined}>
       <ScheduleEditor canManage={canManage} />
       {error && <p className="form-message error" role="alert">{error}</p>}
       {list.length > 1 && (
@@ -232,12 +233,13 @@ function Digest({ canManage }: { canManage: boolean }) {
 }
 
 export function AiPage({ canManage }: { canManage: boolean }) {
+  const canEdit = useCanEdit()
   const ask = useAiFeature('query')
   const digest = useAiFeature('digest')
   return (
     <div className="stack">
-      {ask && <Ask />}
-      {digest && <Digest canManage={canManage} />}
+      {ask && canEdit && <Ask />}
+      {digest && <Digest canManage={canManage} canEdit={canEdit} />}
       {!ask && !digest && (
         <Card title={<><Icon name="sparkles" />AI insights</>}>
           <p className="editor-hint" data-ai-off="">Questions in plain language and the weekly strategy note are not turned on for this organization.

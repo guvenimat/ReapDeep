@@ -1,15 +1,15 @@
 import { useState, type FormEvent } from 'react'
-import { api } from '../../api/client'
+import { api, ApiError } from '../../api/client'
 import type { CurrencyRate, CurrencySettings, KeyScope, Me, Member, Project, Role, MemberLink } from '../../api/types'
 import { Icon } from '../../components/icons'
 import { Badge, Card, FormMessage, IconButton, Status } from '../../components/ui'
-import { dateTime, initials, num } from '../../lib/format'
+import { creatorLabel, dateTime, initials, num } from '../../lib/format'
 import { useAction, useQuery } from '../../lib/hooks'
 import { AiSettingsCard } from '../ai/AiAccess'
 import { AutocaptureCard } from './Autocapture'
 import { ReplayCard } from './Replay'
 
-const ROLES: Role[] = ['owner', 'admin', 'member']
+const ROLES: Role[] = ['owner', 'admin', 'editor', 'viewer']
 
 export function Settings({ me, project, onAccessChanged }: { me: Me; project: Project; onAccessChanged: () => void }) {
   const canManage = project.role === 'owner' || project.role === 'admin'
@@ -23,6 +23,7 @@ export function Settings({ me, project, onAccessChanged }: { me: Me; project: Pr
       <Members me={me} project={project} canManage={canManage} onAccessChanged={onAccessChanged} />
       {canManage && <ApiKeys />}
       <Account />
+      <DeleteAccountCard onDeleted={onAccessChanged} />
     </div>
   )
 }
@@ -253,13 +254,62 @@ function Account() {
   )
 }
 
+function DeleteAccountCard({ onDeleted }: { onDeleted: () => void }) {
+  const [password, setPassword] = useState('')
+  const [email, setEmail] = useState('')
+  const [deleteOrganizations, setDeleteOrganizations] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const [errorCode, setErrorCode] = useState<string>()
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!window.confirm('Delete your account permanently? This cannot be undone.')) return
+    setBusy(true)
+    setError(undefined)
+    setErrorCode(undefined)
+    try {
+      const result = await api.deleteAccount({ password, confirm_email: email, delete_organizations: deleteOrganizations })
+      if (result.api_keys_created > 0)
+        window.alert(`${result.api_keys_created} API key${result.api_keys_created === 1 ? '' : 's'} you created remain active; revoke them separately.`)
+      onDeleted()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      setErrorCode(err instanceof ApiError ? err.code : undefined)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Card testId="delete-account" title={<><Icon name="trash" />Delete account</>} meta="Permanently deletes your account, sessions and memberships">
+      <form className="settings-form" onSubmit={submit}>
+        <p className="editor-hint">Content created in projects stays and shows “Deleted user”. API keys you created stay valid; revoke them separately.</p>
+        <label className="field" htmlFor="delete-account-email"><span>Email</span>
+          <input id="delete-account-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
+        </label>
+        <label className="field" htmlFor="delete-account-password"><span>Current password</span>
+          <input id="delete-account-password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+        </label>
+        {errorCode === 'account.sole_member_organizations' && (
+          <label className="inline">
+            <input type="checkbox" checked={deleteOrganizations} onChange={(e) => setDeleteOrganizations(e.target.checked)} />
+            Delete the organizations where you are the only member
+          </label>
+        )}
+        <FormMessage error={error} />
+        <div><button type="submit" className="danger" disabled={busy} data-testid="delete-account-submit"><Icon name="trash" />Delete account</button></div>
+      </form>
+    </Card>
+  )
+}
+
 function Members({ me, project, canManage, onAccessChanged }: { me: Me; project: Project; canManage: boolean; onAccessChanged: () => void }) {
   const [version, setVersion] = useState(0)
   const list = useQuery((signal) => api.members(signal), [version])
   const action = useAction()
-  const [form, setForm] = useState({ email: '', name: '', password: '', role: 'member' as Role })
+  const [form, setForm] = useState({ email: '', name: '', password: '', role: 'editor' as Role })
   const isOwner = project.role === 'owner'
   const assignable = ROLES.filter((r) => isOwner || r !== 'owner')
+  const orgProjects = me.projects.filter((p) => p.organization_id === project.organization_id)
   const refresh = (self: boolean) => {
     setVersion((v) => v + 1)
     if (self) onAccessChanged()
@@ -272,7 +322,7 @@ function Members({ me, project, canManage, onAccessChanged }: { me: Me; project:
     if (await action.run(async () => { added = await api.addMember({ ...form, name: form.name || undefined, password: form.password || undefined }) }) && added) {
       setNotice(added.invite_link ? `${added.email} was added; share the invite link below` : added.pending ? `Invitation sent to ${added.email}` : `${added.email} was added`)
       if (added.invite_link) setShared({ email: added.email, purpose: 'invite', link: added.invite_link })
-      setForm({ email: '', name: '', password: '', role: 'member' })
+      setForm({ email: '', name: '', password: '', role: 'editor' })
     }
     refresh(false)
   }
@@ -281,7 +331,9 @@ function Members({ me, project, canManage, onAccessChanged }: { me: Me; project:
   const [copied, setCopied] = useState(false)
   const makeLink = (m: Member) => action.run(() => api.memberLink(m.user_id).then((l) => { setCopied(false); setShared({ ...l, email: m.email }) }))
   const resend = (m: Member) => action.run(() => api.resendInvite(m.user_id).then(() => setNotice(`Invitation sent again to ${m.email}`)))
-  const changeRole = (userId: number, role: Role) => action.run(() => api.changeRole(userId, role).then(() => refresh(userId === me.user.id)))
+  const changeRole = (userId: number, role: Role) => action.run(() => api.updateMember(userId, { role }).then(() => refresh(userId === me.user.id)))
+  const changeAccess = (userId: number, allProjects: boolean, projectIds?: number[]) =>
+    action.run(() => api.updateMember(userId, { all_projects: allProjects, ...(allProjects ? {} : { project_ids: projectIds }) }).then(() => refresh(userId === me.user.id)))
   const remove = (userId: number, email: string) => {
     const self = userId === me.user.id
     if (!window.confirm(self ? `Leave ${project.organization_name}?` : `Remove ${email} from ${project.organization_name}?`)) return
@@ -289,7 +341,7 @@ function Members({ me, project, canManage, onAccessChanged }: { me: Me; project:
   }
 
   return (
-    <Card title={<><Icon name="users" />Members of {project.organization_name}</>} meta="Members see every project of the organization">
+    <Card title={<><Icon name="users" />Members of {project.organization_name}</>} meta="Owners and admins see every project; editors and viewers see the projects they are given">
       <Status state={list}>
         <div className="table-wrap">
           <table data-testid="members-table">
@@ -315,6 +367,21 @@ function Members({ me, project, canManage, onAccessChanged }: { me: Me; project:
                           {assignable.map((r) => <option key={r} value={r}>{r}</option>)}
                         </select>
                       ) : <Badge tone={m.role === 'owner' ? 'accent' : undefined}>{m.role}</Badge>}
+                      {m.role !== 'owner' && m.role !== 'admin' && (editable ? (
+                        <div className="access-control">
+                          <label className="inline">
+                            <input type="checkbox" checked={m.all_projects} disabled={action.busy}
+                              onChange={(e) => void changeAccess(m.user_id, e.target.checked, e.target.checked ? undefined : (m.project_ids.length ? m.project_ids : [project.id]))} />
+                            All projects
+                          </label>
+                          {!m.all_projects && (
+                            <select multiple size={Math.min(4, Math.max(1, orgProjects.length))} value={m.project_ids.map(String)} disabled={action.busy}
+                              onChange={(e) => void changeAccess(m.user_id, false, [...e.target.selectedOptions].map((o) => Number(o.value)))} aria-label={`Projects of ${m.email}`}>
+                              {orgProjects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                            </select>
+                          )}
+                        </div>
+                      ) : <div className="muted small">{m.all_projects ? 'All projects' : `${m.project_ids.length} project${m.project_ids.length === 1 ? '' : 's'}`}</div>)}
                     </td>
                     <td className="nowrap tabular muted">{dateTime(m.created_at)}</td>
                     <td className="num">
@@ -420,7 +487,7 @@ function ApiKeys() {
                   <td className="mono">{k.prefix}…</td>
                   <td>{k.scope === 'catalog_write' ? <Badge tone="accent">Catalog write</Badge> : k.scope === 'server' ? <Badge tone="accent">Server</Badge> : <Badge>Read</Badge>}</td>
                   <td className="nowrap tabular muted">{dateTime(k.created_at)}</td>
-                  <td className="muted">{k.created_by ?? '-'}</td>
+                  <td className="muted">{creatorLabel(k.created_by)}</td>
                   <td className="nowrap">{k.revoked_at ? <Badge tone="muted">Revoked {dateTime(k.revoked_at)}</Badge> : <Badge tone="good">Active</Badge>}</td>
                   <td className="num">
                     {!k.revoked_at && <button className="link danger-link" onClick={() => revoke(k.id, k.name)} disabled={action.busy}>Revoke</button>}

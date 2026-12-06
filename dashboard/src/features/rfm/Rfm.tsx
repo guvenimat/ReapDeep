@@ -7,6 +7,7 @@ import { Icon } from '../../components/icons'
 import { Card, FormMessage, Segmented, StatTile, Status } from '../../components/ui'
 import { compact, ms, num, pct } from '../../lib/format'
 import { useDebounced, useQuery } from '../../lib/hooks'
+import { useCanEdit } from '../../lib/access'
 import { SaveInsight } from '../insights/SaveInsight'
 import { rfmCsv } from '../../lib/csv'
 import { RFM_SEGMENT_NAMES, RFM_WINDOWS } from './segments'
@@ -68,6 +69,7 @@ export function RfmGrid({ data, active, onActive }: { data: RfmResponse; active?
 export function Rfm({ params, onChange, onInsight, onCohortCreated }: {
   params: URLSearchParams; onChange: (q: string) => void; onInsight: (id?: string) => void; onCohortCreated: () => void
 }) {
+  const canEdit = useCanEdit()
   const state = readState(params, RFM_DEFAULT)
   const set = (patch: Partial<RfmState>) => onChange(JSON.stringify({ ...state, ...patch }))
   const request = useDebounced(JSON.stringify(rfmBody(state)))
@@ -166,11 +168,11 @@ export function Rfm({ params, onChange, onInsight, onCohortCreated }: {
                             <td>
                               <div className="segment-cell">
                                 <div><span className="strong">{s.name}</span><span className="cell-sub">{s.description}</span></div>
-                                <button type="button" className="icon-button" disabled={filtered || s.persons === 0 || busy !== undefined}
+                                {canEdit && <button type="button" className="icon-button" disabled={filtered || s.persons === 0 || busy !== undefined}
                                   aria-label={`Create a cohort of ${s.name}`} title={`Create a cohort of ${s.name}`}
                                   onClick={() => createCohort(s.key)} data-testid={`cohort-${s.key}`}>
                                   <Icon name={busy === s.key ? 'refresh' : 'users'} />
-                                </button>
+                                </button>}
                               </div>
                             </td>
                             <td className="num"><span className="strong">{num(s.persons)}</span><span className="cell-sub">{pct(s.share)}</span></td>
