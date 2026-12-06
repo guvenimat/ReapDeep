@@ -576,11 +576,14 @@ export function SsoSettingsCard({ project }: { project: Project }) {
 function OwnerSsoCard({ project }: { project: Project }) {
   const [version, setVersion] = useState(0)
   const settings = useQuery((signal) => api.ssoSettings(signal), [project.id, version])
+  const formKey = settings.data
+    ? `${settings.data.oidc?.issuer}|${settings.data.oidc?.client_id}|${settings.data.oidc?.enabled}|${settings.data.oidc?.has_client_secret}|${settings.data.oidc?.default_role}|${settings.data.domains.join(',')}|${settings.data.enforced}`
+    : ''
 
   return (
     <Card testId="sso-settings" title={<><Icon name="lock" />SSO</>} meta="OIDC sign-in for this organization. Domains are declared by owners; ownership is not verified by DNS.">
       <Status state={settings}>
-        {settings.data && <SsoForm key={version} initial={settings.data} onSaved={() => setVersion((v) => v + 1)} />}
+        {settings.data && <SsoForm key={formKey} initial={settings.data} onSaved={() => setVersion((v) => v + 1)} />}
       </Status>
     </Card>
   )

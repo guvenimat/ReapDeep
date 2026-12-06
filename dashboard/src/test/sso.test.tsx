@@ -96,4 +96,21 @@ describe('SSO settings', () => {
     }))
     expect(save.mock.calls[0][0]).not.toHaveProperty('client_secret')
   })
+
+  it('shows the saved values when fresh settings arrive', async () => {
+    const updated: SsoResponse = {
+      ...settings,
+      oidc: { ...settings.oidc!, issuer: 'https://new.example.com' },
+      domains: ['new.example.com'],
+    }
+    vi.spyOn(api, 'ssoSettings').mockResolvedValueOnce(settings).mockResolvedValueOnce(updated)
+    vi.spyOn(api, 'saveSsoOidc').mockResolvedValue(updated)
+    render(<SsoSettingsCard project={owner} />)
+
+    expect(await screen.findByTestId('sso-settings')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save OIDC' }))
+
+    await waitFor(() => expect((screen.getByLabelText('Issuer') as HTMLInputElement).value).toBe('https://new.example.com'))
+    expect((screen.getByLabelText('Email domains') as HTMLInputElement).value).toBe('new.example.com')
+  })
 })
