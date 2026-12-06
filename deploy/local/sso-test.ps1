@@ -20,6 +20,8 @@ $script:passed = 0
 $script:aliceId = 0
 $script:editorId = 0
 $script:carolId = 0
+$script:fixtureOrgId = 0
+$script:fixtureProjectId = 0
 
 function Check($desc, $cond) {
     if ($cond) { Write-Host "  OK   $desc" -ForegroundColor Green; $script:passed++ } else { Write-Host "  FAIL $desc" -ForegroundColor Red; $script:failed++ }
@@ -146,6 +148,18 @@ try {
     $null = Send $owner DELETE "/sso/oidc"
     $null = Send $owner PUT "/sso/enforcement" '{"enforced":false}'
     $null = Send $owner PUT "/sso/domains" '{"domains":[]}'
+    $ownerId = [long](Pg "SELECT id FROM users WHERE email = '$($envValues.ADMIN_EMAIL)'")
+    foreach ($fixtureRow in @((Pg "SELECT o.id || '|' || COALESCE((SELECT p.id FROM projects p WHERE p.organization_id = o.id ORDER BY p.id LIMIT 1)::text, '') FROM organizations o WHERE o.name LIKE 'SSO scope org %'") -split "`r?`n")) {
+        if (-not $fixtureRow) { continue }
+        $parts = $fixtureRow.Split('|')
+        $leftoverOrgId = [long]$parts[0]
+        if ($parts.Count -lt 2 -or -not $parts[1]) { continue }
+        $leftoverProjectId = [long]$parts[1]
+        $null = Pg "INSERT INTO organization_members (organization_id, user_id, role, all_projects) VALUES ($leftoverOrgId, $ownerId, 'owner', true) ON CONFLICT DO NOTHING"
+        foreach ($leftover in @((Send $owner GET "/members" -headers @{ "X-Project-Id" = "$leftoverProjectId" }).Json.members | Where-Object { $_.user_id -ne $ownerId })) {
+            $null = Send $owner DELETE "/members/$($leftover.user_id)" -headers @{ "X-Project-Id" = "$leftoverProjectId" }
+        }
+    }
     foreach ($leftover in @((Send $owner GET "/members").Json.members | Where-Object { $_.email -eq $aliceEmail -or $_.email -eq $carolEmail })) {
         $null = Send $owner DELETE "/members/$($leftover.user_id)"
     }
@@ -172,17 +186,18 @@ try {
     $me = (Send $alice GET "/auth/me").Json
     Check "alice is signed in as a viewer of the organization" ($me.user.email -eq $aliceEmail -and @($me.projects | Where-Object { $_.id -eq 1 -and $_.role -eq "viewer" }).Count -eq 1)
 
-    $fixtureOrgId = [long](Pg "INSERT INTO organizations (name) VALUES ('SSO scope org $tag') RETURNING id")
-    $fixtureProjectId = [long](Pg "INSERT INTO projects (organization_id, name, public_key, timezone) VALUES ($fixtureOrgId, 'SSO scope project $tag', 'pk_sso_$tag', 'Europe/Istanbul') RETURNING id")
-    $null = Pg "INSERT INTO organization_members (organization_id, user_id, role) VALUES ($fixtureOrgId, $($me.user.id), 'viewer')"
+    $script:fixtureOrgId = [long](Pg "INSERT INTO organizations (name) VALUES ('SSO scope org $tag') RETURNING id")
+    $script:fixtureProjectId = [long](Pg "INSERT INTO projects (organization_id, name, public_key, timezone) VALUES ($script:fixtureOrgId, 'SSO scope project $tag', 'pk_sso_$tag', 'Europe/Istanbul') RETURNING id")
+    $null = Pg "INSERT INTO organization_members (organization_id, user_id, role, all_projects) VALUES ($script:fixtureOrgId, $($me.user.id), 'viewer', true)"
+    $null = Pg "INSERT INTO organization_members (organization_id, user_id, role, all_projects) VALUES ($script:fixtureOrgId, $ownerId, 'owner', true) ON CONFLICT DO NOTHING"
 
     $alice2 = New-Client
     $start2 = Start-Sso $alice2 $aliceEmail
     $second = Complete-IdpLogin $alice2 $start2.Json.redirect_url $aliceEmail $alicePassword
     Check "a second SSO login succeeds" ($second.Response.Status -eq 302 -and $second.Response.Location -match "/#/settings")
     $scoped = (Send $alice2 GET "/auth/me").Json
-    Check "an SSO session only lists its own organization's projects" (@($scoped.projects | Where-Object { $_.organization_id -eq $fixtureOrgId }).Count -eq 0 -and @($scoped.projects | Where-Object { $_.id -eq 1 }).Count -eq 1)
-    Check "an SSO session cannot use another organization's project" ((Send $alice2 GET "/metadata" -headers @{ "X-Project-Id" = "$fixtureProjectId" }).Status -in 403, 404)
+    Check "an SSO session only lists its own organization's projects" (@($scoped.projects | Where-Object { $_.organization_id -eq $script:fixtureOrgId }).Count -eq 0 -and @($scoped.projects | Where-Object { $_.id -eq 1 }).Count -eq 1)
+    Check "an SSO session cannot use another organization's project" ((Send $alice2 GET "/metadata" -headers @{ "X-Project-Id" = "$script:fixtureProjectId" }).Status -in 403, 404)
     $passwordChange = Send $alice2 POST "/auth/password" '{"current_password":"x","new_password":"12345678"}'
     Check "an SSO session cannot change the account password" ($passwordChange.Status -eq 403 -and $passwordChange.Json.code -eq "auth.sso_session_not_allowed")
     $accountDelete = Send $alice2 POST "/auth/account/delete" (Json @{ password = "x"; confirm_email = $aliceEmail })
@@ -246,6 +261,7 @@ catch {
 finally {
     try {
         if ($script:editorId -gt 0) { $null = Send $owner DELETE "/members/$($script:editorId)" }
+        if ($script:aliceId -gt 0 -and $script:fixtureProjectId -gt 0) { $null = Send $owner DELETE "/members/$($script:aliceId)" -headers @{ "X-Project-Id" = "$script:fixtureProjectId" } }
         if ($script:aliceId -gt 0) { $null = Send $owner DELETE "/members/$($script:aliceId)" }
         if ($script:carolId -gt 0) { $null = Send $owner DELETE "/members/$($script:carolId)" }
         $null = Send $owner PUT "/sso/enforcement" '{"enforced":false}'

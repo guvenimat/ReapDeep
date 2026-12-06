@@ -17,6 +17,8 @@ $script:tokenId = 0
 $script:tokenSecret = $null
 $script:revoked = $false
 $script:previousDomains = @()
+$script:domainsRead = $false
+$script:extraUserIds = @()
 
 function Check($desc, $cond) {
     if ($cond) { Write-Host "  OK   $desc" -ForegroundColor Green; $script:passed++ } else { Write-Host "  FAIL $desc" -ForegroundColor Red; $script:failed++ }
@@ -62,6 +64,7 @@ try {
     $settings = Send $owner GET "/sso"
     if ($settings.Status -ne 200) { throw "GET /sso failed with $($settings.Status)" }
     $script:previousDomains = @($settings.Json.domains)
+    $script:domainsRead = $true
     $expectedRole = if ($settings.Json.oidc) { $settings.Json.oidc.default_role } else { "viewer" }
 
     Write-Host "`n1) SSO settings and token"
@@ -186,7 +189,109 @@ try {
     Check "the deleted user is not in /members" (@($members | Where-Object { $_.email -eq $email }).Count -eq 0)
     $script:userId = 0
 
-    Write-Host "`n11) Revoke"
+    Write-Host "`n11) Tenant isolation"
+    $isoEmail = "scim.iso.$tag@scim.example.com"
+    $isoPassword = "temp-$tag"
+    $iso = Send $owner POST "/members" (Json @{ email = $isoEmail; name = "SCIM ISO $tag"; password = $isoPassword; role = "viewer" })
+    $isoId = [long]$iso.Json.user_id
+    Check "a password member is added through /members" ($iso.Status -eq 201 -and $isoId -gt 0)
+    Check "the owner removes the member through /members -> 204" ((Send $owner DELETE "/members/$isoId").Status -eq 204)
+    Check "SCIM GET for the removed user -> 404" ((Scim-Send GET "/Users/$isoId" $null $token).Status -eq 404)
+    Check "SCIM PATCH for the removed user -> 404" ((Scim-Send PATCH "/Users/$isoId" (Patch-Body '[{"op":"replace","path":"active","value":false}]') $token).Status -eq 404)
+    Check "SCIM DELETE for the removed user -> 404" ((Scim-Send DELETE "/Users/$isoId" $null $token).Status -eq 404)
+    $isoFilter = [uri]::EscapeDataString('userName eq "' + $isoEmail + '"')
+    $isoList = Scim-Send GET "/Users?filter=$isoFilter" $null $token
+    Check "the removed user is not visible to the filter" ($isoList.Status -eq 200 -and $isoList.Json.totalResults -eq 0)
+    $isoClient = New-Client
+    if ((Send $isoClient POST "/auth/login" (Json @{ email = $isoEmail; password = $isoPassword })).Status -eq 200) {
+        $null = Send $isoClient POST "/auth/account/delete" (Json @{ password = $isoPassword; confirm_email = $isoEmail })
+    }
+
+    Write-Host "`n12) Protected admin"
+    $adminEmail = "scim.admin.$tag@scim.example.com"
+    $adminPassword = "temp-$tag"
+    $admin = Send $owner POST "/members" (Json @{ email = $adminEmail; name = "SCIM Admin $tag"; password = $adminPassword; role = "admin" })
+    $adminId = [long]$admin.Json.user_id
+    Check "an admin member is added through /members" ($admin.Status -eq 201 -and $admin.Json.role -eq "admin" -and $adminId -gt 0)
+    Check "SCIM PATCH on the admin -> 403" ((Scim-Send PATCH "/Users/$adminId" (Patch-Body '[{"op":"replace","path":"active","value":false}]') $token).Status -eq 403)
+    $adminPut = Scim-Send PUT "/Users/$adminId" (Json @{ userName = $adminEmail; displayName = "Changed $tag"; active = $true }) $token
+    Check "SCIM PUT on the admin -> 403" ($adminPut.Status -eq 403 -and $adminPut.Json.detail -eq "Owners and admins are managed in the dashboard")
+    Check "SCIM DELETE on the admin -> 403" ((Scim-Send DELETE "/Users/$adminId" $null $token).Status -eq 403)
+    Check "the admin is cleaned up through /members" ((Send $owner DELETE "/members/$adminId").Status -eq 204)
+
+    Write-Host "`n13) Dashboard project access survives deactivate and reactivate"
+    $dashEmail = "scim.dash.$tag@scim.example.com"
+    $dash = Scim-Send POST "/Users" (Json @{ userName = $dashEmail; externalId = "dash-$tag"; active = $true }) $token
+    $dashId = [long]$dash.Json.id
+    Check "SCIM creates the dashboard test user" ($dash.Status -eq 201 -and $dashId -gt 0)
+    $restricted = Send $owner PATCH "/members/$dashId" (Json @{ all_projects = $false; project_ids = @(1) })
+    Check "the owner restricts the user to project 1" ($restricted.Status -eq 200 -and $restricted.Json.all_projects -eq $false -and @($restricted.Json.project_ids) -contains 1)
+    Check "SCIM deactivates the restricted user" ((Scim-Send PATCH "/Users/$dashId" (Patch-Body '[{"op":"replace","path":"active","value":false}]') $token).Json.active -eq $false)
+    $members = @((Send $owner GET "/members").Json.members)
+    Check "the deactivated user is gone from /members" (@($members | Where-Object { $_.email -eq $dashEmail }).Count -eq 0)
+    Check "SCIM reactivates the restricted user" ((Scim-Send PATCH "/Users/$dashId" (Patch-Body '[{"op":"replace","path":"active","value":true}]') $token).Json.active -eq $true)
+    $members = @((Send $owner GET "/members").Json.members)
+    $dashRow = @($members | Where-Object { $_.email -eq $dashEmail })
+    Check "the user is a member again with project 1 only" ($dashRow.Count -eq 1 -and $dashRow[0].all_projects -eq $false -and @($dashRow[0].project_ids) -contains 1)
+    Check "dashboard removal -> 204" ((Send $owner DELETE "/members/$dashId").Status -eq 204)
+    Check "SCIM GET after dashboard removal -> 404" ((Scim-Send GET "/Users/$dashId" $null $token).Status -eq 404)
+    $dashFilter = [uri]::EscapeDataString('userName eq "' + $dashEmail + '"')
+    Check "the removed user is not visible to the filter" ((Scim-Send GET "/Users?filter=$dashFilter" $null $token).Json.totalResults -eq 0)
+    $dashAgain = Scim-Send POST "/Users" (Json @{ userName = $dashEmail; externalId = "dash2-$tag"; active = $true }) $token
+    $script:userId = [long]$dashAgain.Json.id
+    Check "the same email can be provisioned again -> 201" ($dashAgain.Status -eq 201 -and $script:userId -gt 0)
+
+    Write-Host "`n14) Dashboard re-add after SCIM deactivation"
+    $readdEmail = "scim.readd.$tag@scim.example.com"
+    $readd = Scim-Send POST "/Users" (Json @{ userName = $readdEmail; externalId = "readd-$tag"; active = $true }) $token
+    $readdId = [long]$readd.Json.id
+    Check "SCIM creates the re-add test user" ($readd.Status -eq 201 -and $readdId -gt 0)
+    Check "SCIM deactivates the re-add test user" ((Scim-Send PATCH "/Users/$readdId" (Patch-Body '[{"op":"replace","path":"active","value":false}]') $token).Json.active -eq $false)
+    $readdMember = Send $owner POST "/members" (Json @{ email = $readdEmail; name = "Re-added $tag"; role = "viewer" })
+    Check "the owner re-adds the deactivated user through /members" ($readdMember.Status -eq 201)
+    Check "SCIM shows the re-added user active" ((Scim-Send GET "/Users/$readdId" $null $token).Json.active -eq $true)
+    Check "SCIM deactivation removes the re-added membership" ((Scim-Send PATCH "/Users/$readdId" (Patch-Body '[{"op":"replace","path":"active","value":false}]') $token).Status -eq 200)
+    $members = @((Send $owner GET "/members").Json.members)
+    Check "the re-added user is gone from /members again" (@($members | Where-Object { $_.email -eq $readdEmail }).Count -eq 0)
+    $script:extraUserIds += $readdId
+
+    Write-Host "`n15) Concurrent toggle"
+    $concEmail = "scim.conc.$tag@scim.example.com"
+    $conc = Scim-Send POST "/Users" (Json @{ userName = $concEmail; externalId = "conc-$tag"; active = $true }) $token
+    $concId = [long]$conc.Json.id
+    Check "SCIM creates the concurrent test user" ($conc.Status -eq 201 -and $concId -gt 0)
+    $falseBody = Patch-Body '[{"op":"replace","path":"active","value":false}]'
+    $trueBody = Patch-Body '[{"op":"replace","path":"active","value":true}]'
+    $patchMethod = New-Object System.Net.Http.HttpMethod("PATCH")
+    $offClient = New-Object System.Net.Http.HttpClient
+    $offRequest = New-Object System.Net.Http.HttpRequestMessage($patchMethod, "$scim/Users/$concId")
+    $offRequest.Headers.TryAddWithoutValidation("Authorization", "Bearer $token") | Out-Null
+    $offRequest.Content = New-Object System.Net.Http.StringContent($falseBody, [Text.Encoding]::UTF8, "application/scim+json")
+    $onClient = New-Object System.Net.Http.HttpClient
+    $onRequest = New-Object System.Net.Http.HttpRequestMessage($patchMethod, "$scim/Users/$concId")
+    $onRequest.Headers.TryAddWithoutValidation("Authorization", "Bearer $token") | Out-Null
+    $onRequest.Content = New-Object System.Net.Http.StringContent($trueBody, [Text.Encoding]::UTF8, "application/scim+json")
+    $offTask = $offClient.SendAsync($offRequest)
+    $onTask = $onClient.SendAsync($onRequest)
+    $offStatus = [int]$offTask.Result.StatusCode
+    $onStatus = [int]$onTask.Result.StatusCode
+    Check "both parallel toggles succeed" ($offStatus -eq 200 -and $onStatus -eq 200)
+    Check "the final active=true PATCH succeeds" ((Scim-Send PATCH "/Users/$concId" $trueBody $token).Json.active -eq $true)
+    Check "the final state is active and a member" ((Scim-Send GET "/Users/$concId" $null $token).Json.active -eq $true -and @((Send $owner GET "/members").Json.members | Where-Object { $_.email -eq $concEmail }).Count -eq 1)
+    $script:extraUserIds += $concId
+
+    Write-Host "`n16) externalId conflict on update"
+    $conflictA = Scim-Send POST "/Users" (Json @{ userName = "scim.conflict.a.$tag@scim.example.com"; externalId = "conf-a-$tag"; active = $true }) $token
+    $conflictB = Scim-Send POST "/Users" (Json @{ userName = "scim.conflict.b.$tag@scim.example.com"; externalId = "conf-b-$tag"; active = $true }) $token
+    $conflictAId = [long]$conflictA.Json.id
+    $conflictBId = [long]$conflictB.Json.id
+    Check "two SCIM users are created" ($conflictA.Status -eq 201 -and $conflictB.Status -eq 201)
+    $conflictPatch = Scim-Send PATCH "/Users/$conflictBId" (Patch-Body ('[{"op":"replace","path":"externalId","value":"conf-a-' + $tag + '"}]')) $token
+    Check "an externalId conflict on PATCH -> 409 uniqueness" ($conflictPatch.Status -eq 409 -and $conflictPatch.Json.scimType -eq "uniqueness")
+    $script:extraUserIds += $conflictAId
+    $script:extraUserIds += $conflictBId
+
+    Write-Host "`n17) Revoke"
     Check "owner revokes the token -> 204" ((Send $owner DELETE "/sso/scim-tokens/$($script:tokenId)").Status -eq 204)
     $script:revoked = $true
     Check "the revoked token is rejected -> 401" ((Scim-Send GET "/Users" $null $token).Status -eq 401)
@@ -198,14 +303,18 @@ catch {
 }
 finally {
     try {
-        if ($script:userId -gt 0 -and $script:tokenSecret -and -not $script:revoked) {
-            $null = Scim-Send DELETE "/Users/$($script:userId)" $null $script:tokenSecret
+        if ($script:tokenSecret -and -not $script:revoked) {
+            foreach ($cleanupUserId in @($script:extraUserIds) + @($script:userId)) {
+                if ($cleanupUserId -gt 0) { $null = Scim-Send DELETE "/Users/$cleanupUserId" $null $script:tokenSecret }
+            }
         }
         if ($script:tokenId -gt 0 -and -not $script:revoked) {
             $null = Send $owner DELETE "/sso/scim-tokens/$($script:tokenId)"
         }
-        $restored = Send $owner PUT "/sso/domains" (Json @{ domains = @($script:previousDomains) })
-        Check "cleanup restores the previous SSO domains" ($restored.Status -eq 200 -and (@($restored.Json.domains) -join ",") -eq (@($script:previousDomains) -join ","))
+        if ($script:domainsRead) {
+            $restored = Send $owner PUT "/sso/domains" (Json @{ domains = @($script:previousDomains) })
+            Check "cleanup restores the previous SSO domains" ($restored.Status -eq 200 -and (@($restored.Json.domains) -join ",") -eq (@($script:previousDomains) -join ","))
+        }
     }
     catch {
         Write-Host "cleanup failed: $_" -ForegroundColor Red
