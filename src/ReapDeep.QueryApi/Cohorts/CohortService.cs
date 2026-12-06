@@ -6,11 +6,13 @@ using ReapDeep.Analytics.Sql;
 using ReapDeep.QueryApi.Actions;
 using ReapDeep.QueryApi.Auth;
 using ReapDeep.QueryApi.Infrastructure;
+using ReapDeep.QueryApi.Metadata;
 using ReapDeep.QueryApi.Persons;
 
 namespace ReapDeep.QueryApi.Cohorts;
 
-public sealed class CohortService(CohortRepository cohorts, PersonRepository persons, StarRocksClient starRocks, ActionRepository actions)
+public sealed class CohortService(CohortRepository cohorts, PersonRepository persons, StarRocksClient starRocks, ActionRepository actions,
+    MetadataRepository metadata)
 {
     public const int MaxBreakdownCohorts = 5;
     public const int MaxStaticMembers = 100_000;
@@ -43,6 +45,53 @@ public sealed class CohortService(CohortRepository cohorts, PersonRepository per
                     : c).ToList(),
             }).ToList(),
         };
+    }
+
+    public async Task ValidateReferencesAsync(ProjectContext project, CohortDefinition definition, CancellationToken ct)
+    {
+        var meta = await metadata.GetAsync(project.ProjectId, ct);
+        var events = meta.Events.Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
+        var eventProperties = meta.EventProperties.Select(p => p.Name).Concat(meta.EventColumns).ToHashSet(StringComparer.Ordinal);
+        var personProperties = meta.PersonProperties.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+
+        foreach (var condition in definition.Groups!.SelectMany(g => g.Conditions!))
+        {
+            if (condition.Type is ConditionTypes.Performed or ConditionTypes.NotPerformed)
+            {
+                if (condition.Action is null) CheckEvent(condition.Event);
+                foreach (var filter in condition.Filters ?? []) CheckFilter(filter);
+            }
+            else if (condition.Type == ConditionTypes.RfmSegment)
+            {
+                CheckEvent(condition.Event);
+            }
+            else if (condition.Type == ConditionTypes.Funnel)
+            {
+                foreach (var step in condition.Steps!) CheckEvent(step);
+                foreach (var filter in (condition.StepFilters ?? []).SelectMany(f => f)) CheckFilter(filter);
+            }
+            else if (condition.Type == ConditionTypes.PersonProperty)
+            {
+                CheckOperator(condition.Op);
+                if (!personProperties.Contains(condition.Property!)) throw new ValidationException(CohortErrors.UnknownProperty(condition.Property, "person"));
+            }
+        }
+
+        void CheckEvent(string? name)
+        {
+            if (!events.Contains(name ?? "")) throw new ValidationException(CohortErrors.UnknownEvent(name));
+        }
+
+        void CheckFilter(Filter filter)
+        {
+            CheckOperator(filter.Op);
+            if (!eventProperties.Contains(filter.Property)) throw new ValidationException(CohortErrors.UnknownProperty(filter.Property, "event"));
+        }
+
+        static void CheckOperator(string? op)
+        {
+            if (!SqlBuilder.FilterOps.Contains(op ?? "")) throw new ValidationException(CohortErrors.FilterOperatorNotAllowed(op));
+        }
     }
 
     public async Task<CohortPersonsResponse?> PersonsAsync(ProjectContext project, long id, string? after, int limit, CancellationToken ct)
