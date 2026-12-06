@@ -527,13 +527,18 @@ S3 destinations export one UTC day at a time from StarRocks, not Kafka. The job 
   `X-Forwarded-For` is honored only from `ForwardedHeaders__TrustedNetworks`. Server-to-server callers
   can skip the limit when their networks are listed in `Recommender__RateLimitExemptNetworks`.
 
-### Single sign-on (OIDC)
+### Single sign-on (OIDC and SAML)
 
-Each organization can have one OIDC configuration (`organization_sso`, protocol `oidc`; the `saml` value is
-reserved for the later task) and a set of owner-declared email domains (`organization_sso_domains`). A
-domain belongs to at most one organization; there is no DNS verification, so an owner can claim any
-domain. The client secret is encrypted with AES-GCM through the destinations `SecretBox` with a separate
-`Sso:EncryptionKey` (`SSO_ENCRYPTION_KEY`); the API exposes only `has_client_secret`.
+Each organization enables one protocol at a time: an `organization_sso` row with protocol `oidc` or
+`saml`. Enabling one while the other protocol is enabled answers `409 sso.other_protocol_enabled`, both
+on `PUT /sso/oidc` and `PUT /sso/saml`. The organization also has owner-declared email domains
+(`organization_sso_domains`). A domain belongs to at most one organization; there is no DNS
+verification, so an owner can claim any domain. The OIDC client secret is encrypted with AES-GCM through
+the destinations `SecretBox` with a separate `Sso:EncryptionKey` (`SSO_ENCRYPTION_KEY`); the API
+exposes only `has_client_secret`. The SAML IdP signing certificate is public: it is normalized to
+base64 DER, validated on save (RSA key of at least 2048 bits, not expired) and stored as-is. The SAML
+row uses `issuer` as the IdP entity ID, `idp_sso_url` as the HTTP-Redirect SSO endpoint and
+`idp_certificate` as the signing certificate; `client_id` and `client_secret_encrypted` are NULL.
 
 Sign-in flow:
 
@@ -580,7 +585,7 @@ deletes that user's identities for the organization in the same transaction, so 
 removed until re-invited. SSO itself never creates an owner or admin; `users.sso_only` keeps such a user
 out of the pending-invite state.
 
-Sessions record `auth_method` (`password`, `oidc` or later `saml`) and the `organization_id` for SSO
+Sessions record `auth_method` (`password`, `oidc` or `saml`) and the `organization_id` for SSO
 sessions (NULL for password sessions). The session's cached `MeResponse` contains only the projects of
 that organization, so `/auth/me` and `X-Project-Id` cannot reach another organization's projects; the
 API answers the usual `403` for them. Password change and account deletion are refused with
@@ -594,6 +599,61 @@ all, while Lax cookies are sent on top-level GET navigations. It is HttpOnly, li
 `/api/v1/auth/sso`, lives as long as the transaction and is deleted by the callback; the stored value is
 only its SHA-256 hash and the comparison is constant-time.
 
+SAML uses the same domain routing and provisioning. The SP identifiers derive from `Auth:PublicUrl`:
+the entity ID and metadata URL are `{PublicUrl}/api/v1/auth/sso/saml/metadata`, the ACS is
+`{PublicUrl}/api/v1/auth/sso/saml/acs`. The metadata endpoint is public, served as
+`application/samlmetadata+xml` and built with `XmlWriter`. Start creates an `AuthnRequest` with a random
+`_` + 32 hex request ID and a 32-byte base64url `RelayState`; the request is DEFLATE-compressed, base64
+encoded and URL encoded into the HTTP-Redirect URL. The Redis transaction under
+`sso:saml:{sha256(RelayState)}` stores the organization, IdP entity ID, request ID, SHA-256 of the
+binding value, sanitized `return_to` and the email hint, and the same Lax `rd_sso` cookie is set.
+
+```
+browser              Query API                  Redis               IdP
+POST /auth/sso/start -> domain -> enabled SAML row
+                        AuthnRequest (deflate+base64)
+                        GET sso:saml:<sha256(RelayState)>
+   <- redirect_url (SAMLRequest+RelayState)
+browser --------------------------------------------------------> SSO endpoint
+                                                                 login
+browser -> POST /auth/sso/saml/acs (form, cross-site; no cookies)
+                        GETDEL transaction
+                        validate + verify assertion with the configured certificate
+                        SET NX sso:saml:replay:<...> until NotOnOrAfter+skew
+                        provisioning transaction
+                        GET sso:saml:done:<sha256(ticket)> (60 s)
+   <- 302 /api/v1/auth/sso/saml/complete?ticket=...
+browser -> GET /auth/sso/saml/complete (Lax rd_sso is sent)
+                        GETDEL ticket, constant-time binding check
+                        session row auth_method=saml, Set-Cookie rd_session (Strict)
+   <- 302 return_to or /#/login?sso_error=<code>
+```
+
+The ACS never creates a session: it posts to a one-time completion URL, and that top-level GET carries
+the Lax binding cookie. Validation requires a `samlp:Response` 2.0 whose Destination, InResponseTo and
+Status (`Success`) are correct, exactly one direct `saml:Assertion` (no encrypted assertion), and exactly
+one direct `ds:Signature` referencing that assertion's ID. The signature algorithm allowlist is
+exclusive C14N without comments, RSA-SHA256 and SHA-256, with only enveloped-signature followed by
+exclusive C14N transforms; anything else is rejected before `SignedXml` runs. `SignedXml` resolves IDs
+only to the inspected assertion (wrapping defense), duplicate IDs are rejected and the configured
+certificate is always used instead of `KeyInfo`. The assertion issuer, Conditions (both bounds), audience
+restriction, bearer SubjectConfirmation (Recipient, InResponseTo, NotOnOrAfter), NameID (a single text
+node, 1-255 characters) and email (single-valued attribute from an allowlist, otherwise an email-format
+NameID) are checked. The email domain must be one of the organization's domains. Assertion IDs are
+recorded with `SET NX` until `NotOnOrAfter + Sso:ClockSkewSeconds`, so a replay fails closed (Redis
+unavailable also rejects). All failures except a non-Success status and email/domain problems map to
+`sso_error=invalid_response`; a non-Success status maps to `idp_error` and email/domain problems to
+`email_not_allowed`.
+
+`System.Security.Cryptography.Xml` is available in the .NET 10 shared framework, so no package reference
+is needed. Native AOT still trims the reflection-based algorithm maps, so startup registers a concrete
+SHA-256 `HashAlgorithm` subclass at `SignedXml.XmlDsigSHA256Url` plus the RSA-SHA256
+formatter/deformatter under their assembly-qualified names, each with `[DynamicDependency]` on its
+public parameterless constructor. The only warning suppressions are method-scoped `IL2026`/`IL3050` on
+the `SignedXml` constructor call site; the payload's algorithm allowlist keeps XSLT and dynamic code
+out, and no `TrimmerRootAssembly` is used. Unsupported: encrypted assertions, IdP-initiated SSO,
+single logout, signed AuthnRequests and metadata URL import.
+
 Server-to-server calls (discovery, token, JWKS) go through a dedicated `HttpClient` with a
 `SocketsHttpHandler` connect callback shared with the webhook guard: private, loopback, link-local and
 multicast addresses are refused unless `Sso:AllowPrivateIdentityProviders`; automatic redirects are off,
@@ -603,7 +663,7 @@ those server calls (the local stack maps `http://localhost:5556` to `http://dex:
 comparison, the discovery document's `authorization_endpoint` and the browser redirect are never
 rewritten.
 
-Enforcement (`organizations.sso_enforced`) requires an enabled OIDC configuration and at least one
+Enforcement (`organizations.sso_enforced`) requires an enabled OIDC or SAML configuration and at least one
 domain. Turning it on deletes every `auth_method='password'` session of non-owner members in the
 organization and invalidates their session cache after the commit. Password sign-in answers
 `403 auth.sso_required` only after the password was verified, so a wrong password still gets `401`;
