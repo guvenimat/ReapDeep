@@ -5,7 +5,7 @@ using ReapDeep.Ingestion.Infrastructure;
 
 namespace ReapDeep.Ingestion.Projects;
 
-public sealed record ProjectSettings(long Id, bool AnonymizeIp, int? EventsPerSecond, bool AutocaptureEnabled, bool ReplayEnabled, int ReplaySampleRate);
+public sealed record ProjectSettings(long Id, bool AnonymizeIp, int? EventsPerSecond, bool AutocaptureEnabled, bool ReplayEnabled, int ReplaySampleRate, int RetentionDays);
 
 public sealed class ProjectCache(ProjectKeyRepository keys, IngestionOptions options, ILogger<ProjectCache> log) : BackgroundService
 {
@@ -32,8 +32,8 @@ public sealed class ProjectCache(ProjectKeyRepository keys, IngestionOptions opt
             try
             {
                 var (projects, serverKeys) = await keys.LoadAsync(ct);
-                _serverKeys = serverKeys.ToFrozenDictionary(r => r.KeyHash, r => new ProjectSettings(r.Id, r.AnonymizeIp, r.IngestEventsPerSecond, r.AutocaptureEnabled, r.ReplayEnabled, r.ReplaySampleRate));
-                _projects = projects.ToFrozenDictionary(r => r.PublicKey, r => new ProjectSettings(r.Id, r.AnonymizeIp, r.IngestEventsPerSecond, r.AutocaptureEnabled, r.ReplayEnabled, r.ReplaySampleRate));
+                _serverKeys = serverKeys.ToFrozenDictionary(r => r.KeyHash, r => new ProjectSettings(r.Id, r.AnonymizeIp, r.IngestEventsPerSecond, r.AutocaptureEnabled, r.ReplayEnabled, r.ReplaySampleRate, r.RetentionDays));
+                _projects = projects.ToFrozenDictionary(r => r.PublicKey, r => new ProjectSettings(r.Id, r.AnonymizeIp, r.IngestEventsPerSecond, r.AutocaptureEnabled, r.ReplayEnabled, r.ReplaySampleRate, r.RetentionDays));
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
