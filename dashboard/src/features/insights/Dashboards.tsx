@@ -7,6 +7,8 @@ import { Badge, Card, FormMessage, IconButton, Status } from '../../components/u
 import { creatorLabel, dateTime, num } from '../../lib/format'
 import { useCanEdit } from '../../lib/access'
 import { useQuery } from '../../lib/hooks'
+import { useAiFeature } from '../ai/AiAccess'
+import { DashboardDraft } from '../dashboards/DashboardDraft'
 import { InsightTile } from './InsightTile'
 import { insightHref, KIND_LABEL } from './SaveInsight'
 
@@ -20,11 +22,14 @@ export function Dashboards({ id, params, range, openDashboard }: {
 }) {
   return id
     ? <DashboardView id={Number(id)} params={params} range={range} onClose={() => openDashboard(undefined)} />
-    : <DashboardList params={params} openDashboard={openDashboard} />
+    : <DashboardList params={params} range={range} openDashboard={openDashboard} />
 }
 
-function DashboardList({ params, openDashboard }: { params: URLSearchParams; openDashboard: (id?: string) => void }) {
+function DashboardList({ params, range, openDashboard }: {
+  params: URLSearchParams; range: Range; openDashboard: (id?: string) => void
+}) {
   const canEdit = useCanEdit()
+  const canDraft = useAiFeature('query')
   const [version, setVersion] = useState(0)
   const dashboards = useQuery((signal) => api.dashboards(signal), [version])
   const insights = useQuery((signal) => api.insights(signal), [version])
@@ -75,6 +80,10 @@ function DashboardList({ params, openDashboard }: { params: URLSearchParams; ope
         </Status>
         <FormMessage error={error} />
       </Card>
+
+      {canEdit && canDraft && (
+        <DashboardDraft range={range} onCreated={(created) => openDashboard(String(created))} />
+      )}
 
       <Card title="Saved insights" meta="Save an analysis from its tab">
         <Status state={insights} empty={insights.data?.insights.length === 0} emptyText="Open an analysis tab and save it to see it here.">
