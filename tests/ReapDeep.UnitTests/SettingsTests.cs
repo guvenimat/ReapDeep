@@ -141,6 +141,8 @@ public class SettingsTests
         Assert.Contains(AppSettings.Failures(new ScimOptionsValidator(), scimLimit), f => f.Contains("RequestsPerMinute"));
         var scimAnonymous = AppSettings.Bind<ScimOptions>(AppSettings.Of(QueryApi, ("Scim:UnauthenticatedRequestsPerMinute", "0")), ScimOptions.Section);
         Assert.Contains(AppSettings.Failures(new ScimOptionsValidator(), scimAnonymous), f => f.Contains("UnauthenticatedRequestsPerMinute"));
+        var identityBatch = AppSettings.Bind<IdentityOptions>(AppSettings.Of(Worker, ("Identity:BatchMaxMessages", "0")), IdentityOptions.Section);
+        Assert.Contains(AppSettings.Failures(new IdentityOptionsValidator(), identityBatch), f => f.Contains("BatchMaxMessages"));
     }
 
     [Fact]

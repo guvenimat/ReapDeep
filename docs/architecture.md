@@ -221,8 +221,17 @@ The SDK sends `$identify` with the new user ID as `distinct_id` and the previous
 (properties to set only when missing) and `$unset` (a list of names to remove). The person worker
 consumes the events topic and only processes `$identify` and events that carry one of these.
 
-**PostgreSQL is the source of truth** for persons and mappings. Each event is handled in one
-transaction with advisory locks on the involved distinct IDs. The rules:
+**PostgreSQL is the source of truth** for persons and mappings. Identity events are micro-batched:
+the consumer collects up to `Identity:BatchMaxMessages` (1000) messages for at most
+`Identity:BatchMaxWaitMilliseconds` (50 ms) and applies the consecutive identity events of that
+batch in one transaction with advisory locks on the involved distinct IDs, still in event order and
+with the same per-event SQL as a single event. A `$groupidentify` or an unparsable message ends the
+shared transaction and is handled through the single-message path; messages without identity work
+are skipped without splitting the batch. If the shared transaction fails (a deadlock, a timeout or
+a non-transient error) it is rolled back and its identity events are retried one by one through the
+single-event path with the usual retry and dead-letter rules. Kafka offsets are stored only after
+the whole batch is committed or handled, so a crash replays the batch; the writes are idempotent.
+The rules:
 
 | `$identify(user, anon)` | Result |
 |---|---|
