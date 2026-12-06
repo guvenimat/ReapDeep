@@ -15,7 +15,7 @@ static class Bench
 
     sealed record Scenario(string Id, string Family, string Name, string Target, string Path, string? Body);
 
-    sealed record CallResult(double Ms, double ServerMs, string Cache, string Sample);
+    sealed record CallResult(double Ms, double ServerMs, string Cache, string Sample, string? Error = null);
 
     public static async Task Run(string api, string key, int runs, string? scenarios)
     {
@@ -121,33 +121,49 @@ static class Bench
                 skipped.Add($"{s.Id}: skipped, cohorts are not ready");
                 continue;
             }
-            var (cold, coldServer, coldCache, sample) = await Call(http, s);
+            var coldResult = await Call(http, s);
+            if (coldResult.Error is not null)
+            {
+                Console.WriteLine($"  {s.Id,-4} {s.Name,-52} ERROR {coldResult.Error}");
+                rows.Add([s.Id, s.Name, "-", "-", "-", "-", "-", "-", coldResult.Cache, s.Target, "ERROR", "", coldResult.Error]);
+                continue;
+            }
+            var (cold, coldServer, coldCache, sample) = (coldResult.Ms, coldResult.ServerMs, coldResult.Cache, coldResult.Sample);
             var client = new List<double>();
             var server = new List<double>();
             var caches = new List<string>();
+            string? error = null;
             for (var i = 0; i < runs; i++)
             {
-                var (ms, srv, cache, _) = await Call(http, s);
-                client.Add(ms);
-                server.Add(srv);
-                caches.Add(cache);
+                var warm = await Call(http, s);
+                caches.Add(warm.Cache);
+                if (warm.Error is not null)
+                {
+                    error = $"warm: {warm.Error}";
+                    break;
+                }
+                client.Add(warm.Ms);
+                server.Add(warm.ServerMs);
             }
-            var warmMax = client.Max();
-            var serverMax = server.Max();
+            var warmMax = client.Count == 0 ? 0 : client.Max();
+            var serverMax = server.Count == 0 ? 0 : server.Max();
             var p50 = Stats.Percentile(client.Order().ToArray(), 0.5);
             var serverP50 = Stats.Percentile(server.Order().ToArray(), 0.5);
             var limit = s.Target switch { "< 1 s" => 1000, "< 1.5 s" => 1500, "< 2 s" => 2000, "< 3 s" => 3000, _ => double.MaxValue };
             var cacheText = $"{coldCache}/{string.Join("|", caches.Distinct())}";
-            Console.WriteLine($"  {s.Id,-4} {s.Name,-52} cold {cold,8:0} ms  warm p50 {p50,7:0} ms  max {warmMax,7:0} ms  server p50 {serverP50,7:0} ms  max {serverMax,7:0} ms  cache {cacheText}");
+            Console.WriteLine($"  {s.Id,-4} {s.Name,-52} cold {cold,8:0} ms  warm p50 {p50,7:0} ms  max {warmMax,7:0} ms  server p50 {serverP50,7:0} ms  max {serverMax,7:0} ms  cache {cacheText}"
+                + (error is null ? "" : $"  ERROR {error}"));
             rows.Add([
-                s.Id, s.Name, $"{Stats.Ms(cold)} ms", $"{Stats.Ms(coldServer)} ms", $"{Stats.Ms(p50)} ms", $"{Stats.Ms(warmMax)} ms",
-                $"{Stats.Ms(serverP50)} ms", $"{Stats.Ms(serverMax)} ms", cacheText, s.Target,
-                limit == double.MaxValue ? "-" : warmMax < limit ? "PASS" : "FAIL", sample,
+                s.Id, s.Name, $"{Stats.Ms(cold)} ms", $"{Stats.Ms(coldServer)} ms",
+                client.Count == 0 ? "-" : $"{Stats.Ms(p50)} ms", client.Count == 0 ? "-" : $"{Stats.Ms(warmMax)} ms",
+                server.Count == 0 ? "-" : $"{Stats.Ms(serverP50)} ms", server.Count == 0 ? "-" : $"{Stats.Ms(serverMax)} ms",
+                cacheText, s.Target,
+                error is not null ? "ERROR" : limit == double.MaxValue ? "-" : warmMax < limit ? "PASS" : "FAIL", sample, error ?? "",
             ]);
         }
 
         Report.Heading($"Query benchmark (project 2, 30 days, {runs} warm runs after 1 cold run, scenarios: {(string.IsNullOrWhiteSpace(scenarios) ? "all" : scenarios)})");
-        Report.Table(["#", "Scenario", "Cold client", "Cold server", "Warm p50 client", "Warm max client", "Warm p50 server", "Warm max server", "X-Cache", "Target (max)", "Result", "Result sample"], rows);
+        Report.Table(["#", "Scenario", "Cold client", "Cold server", "Warm p50 client", "Warm max client", "Warm p50 server", "Warm max server", "X-Cache", "Target (max)", "Result", "Result sample", "Error"], rows);
         foreach (var skip in skipped)
         {
             Console.WriteLine($"  {skip}");
@@ -206,16 +222,16 @@ static class Bench
             {
                 var retry = resp.Headers.TryGetValues("Retry-After", out var values) ? values.FirstOrDefault() : null;
                 var wait = RetryAfter.Seconds(retry, DateTime.UtcNow);
-                if (attempt >= 10) throw new InvalidOperationException($"Scenario {s.Id}: HTTP 429 after {attempt} attempts");
+                if (attempt >= 10) return new CallResult(ms, 0, "-", "", $"HTTP 429 after {attempt} attempts");
                 Console.WriteLine($"  {s.Id}: 429, waiting {wait}s");
                 await Task.Delay(TimeSpan.FromSeconds(wait));
                 continue;
             }
-            if (!resp.IsSuccessStatusCode) throw new InvalidOperationException($"Scenario {s.Id}: HTTP {(int)resp.StatusCode} {body}");
-
             var cache = resp.Headers.TryGetValues("X-Cache", out var cacheValues) ? string.Join(",", cacheValues) : "-";
+            if (!resp.IsSuccessStatusCode)
+                return new CallResult(ms, 0, cache, "", $"HTTP {(int)resp.StatusCode} {Truncate(body)}");
             if (string.Equals(cache, "HIT", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException($"Scenario {s.Id}: cache returned HIT; the benchmark would not measure SQL");
+                return new CallResult(ms, 0, cache, "", "cache returned HIT");
 
             using var doc = JsonDocument.Parse(body);
             var root = doc.RootElement;
@@ -223,6 +239,8 @@ static class Bench
             return new CallResult(ms, server, cache, Summarize(root));
         }
     }
+
+    static string Truncate(string text) => text.Length <= 300 ? text : text[..300] + "...";
 
     static string Summarize(JsonElement root)
     {
