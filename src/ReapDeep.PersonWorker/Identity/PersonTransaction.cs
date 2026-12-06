@@ -59,15 +59,17 @@ public sealed class PersonTransaction(NpgsqlConnection conn, NpgsqlTransaction t
     {
         if (set.IsEmpty && !identify) return;
         var changed = await conn.ExecuteAsync("""
-            UPDATE persons SET properties = person_props_apply(properties, property_times, @Set::jsonb, @SetOnce::jsonb, @Unset::jsonb, @Ts),
-                               property_times = person_times_apply(properties, property_times, @Set::jsonb, @SetOnce::jsonb, @Unset::jsonb, @Ts),
-                               is_identified = is_identified OR @Identify,
-                               created_at = LEAST(created_at, to_timestamp(@Ts / 1000000.0)),
-                               version = version + 1, updated_at = now()
-            WHERE id = @Id AND (person_props_apply(properties, property_times, @Set::jsonb, @SetOnce::jsonb, @Unset::jsonb, @Ts) <> properties
-                                OR person_times_apply(properties, property_times, @Set::jsonb, @SetOnce::jsonb, @Unset::jsonb, @Ts) <> property_times
-                                OR (@Identify AND NOT is_identified)
-                                OR created_at > to_timestamp(@Ts / 1000000.0))
+            UPDATE persons p SET properties = n.props, property_times = n.times,
+                                 is_identified = p.is_identified OR @Identify,
+                                 created_at = LEAST(p.created_at, to_timestamp(@Ts / 1000000.0)),
+                                 version = p.version + 1, updated_at = now()
+            FROM (SELECT id,
+                         person_props_apply(properties, property_times, @Set::jsonb, @SetOnce::jsonb, @Unset::jsonb, @Ts) AS props,
+                         person_times_apply(properties, property_times, @Set::jsonb, @SetOnce::jsonb, @Unset::jsonb, @Ts) AS times
+                  FROM persons WHERE id = @Id) n
+            WHERE p.id = n.id AND (n.props <> p.properties OR n.times <> p.property_times
+                                   OR (@Identify AND NOT p.is_identified)
+                                   OR p.created_at > to_timestamp(@Ts / 1000000.0))
             """, new { Id = personId, set.Set, set.SetOnce, set.Unset, Identify = identify, Ts = eventMicros }, tx);
         if (changed > 0) _changedPersons.Add(personId);
     }
