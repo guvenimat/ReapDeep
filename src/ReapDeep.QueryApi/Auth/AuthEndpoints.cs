@@ -17,7 +17,7 @@ public static class AuthEndpoints
         group.MapPost("/password/forgot", ForgotPassword).RequireRateLimiting(AccountRateLimit);
         group.MapPost("/token", TokenInfo).RequireRateLimiting(AccountRateLimit);
         group.MapPost("/password/reset", ResetPassword).RequireRateLimiting(AccountRateLimit);
-        group.MapDelete("/account", DeleteAccount).RequireRateLimiting(LoginRateLimit);
+        group.MapPost("/account/delete", DeleteAccount).RequireRateLimiting(LoginRateLimit);
     }
 
     static IResult ForgotPassword(ForgotPasswordRequest req, AccountMailer mailer)

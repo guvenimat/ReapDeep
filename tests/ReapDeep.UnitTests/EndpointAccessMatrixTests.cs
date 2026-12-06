@@ -163,7 +163,7 @@ POST /api/v1/auth/password Auth
 POST /api/v1/auth/password/forgot Auth
 POST /api/v1/auth/token Auth
 POST /api/v1/auth/password/reset Auth
-DELETE /api/v1/auth/account Auth
+POST /api/v1/auth/account/delete Auth
 GET /api/v1/platform/organizations Platform
 PUT /api/v1/platform/organizations/{id:long}/ai Platform
 GET /api/v1/platform/audit Platform

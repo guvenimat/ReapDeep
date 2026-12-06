@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { api } from '../../api/client'
+import { api, ApiError } from '../../api/client'
 import type { CurrencyRate, CurrencySettings, KeyScope, Me, Member, Project, Role, MemberLink } from '../../api/types'
 import { Icon } from '../../components/icons'
 import { Badge, Card, FormMessage, IconButton, Status } from '../../components/ui'
@@ -23,6 +23,7 @@ export function Settings({ me, project, onAccessChanged }: { me: Me; project: Pr
       <Members me={me} project={project} canManage={canManage} onAccessChanged={onAccessChanged} />
       {canManage && <ApiKeys />}
       <Account />
+      <DeleteAccountCard onDeleted={onAccessChanged} />
     </div>
   )
 }
@@ -248,6 +249,54 @@ function Account() {
         </div>
         <FormMessage error={action.error} success={done ? 'Password changed.' : undefined} />
         <div><button type="submit" className="primary" disabled={action.busy}>Change password</button></div>
+      </form>
+    </Card>
+  )
+}
+
+function DeleteAccountCard({ onDeleted }: { onDeleted: () => void }) {
+  const [password, setPassword] = useState('')
+  const [email, setEmail] = useState('')
+  const [deleteOrganizations, setDeleteOrganizations] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const [errorCode, setErrorCode] = useState<string>()
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!window.confirm('Delete your account permanently? This cannot be undone.')) return
+    setBusy(true)
+    setError(undefined)
+    setErrorCode(undefined)
+    try {
+      const result = await api.deleteAccount({ password, confirm_email: email, delete_organizations: deleteOrganizations })
+      if (result.api_keys_created > 0)
+        window.alert(`${result.api_keys_created} API key${result.api_keys_created === 1 ? '' : 's'} you created remain active; revoke them separately.`)
+      onDeleted()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      setErrorCode(err instanceof ApiError ? err.code : undefined)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Card testId="delete-account" title={<><Icon name="trash" />Delete account</>} meta="Permanently deletes your account, sessions and memberships">
+      <form className="settings-form" onSubmit={submit}>
+        <p className="editor-hint">Content created in projects stays and shows “Deleted user”. API keys you created stay valid; revoke them separately.</p>
+        <label className="field" htmlFor="delete-account-email"><span>Email</span>
+          <input id="delete-account-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
+        </label>
+        <label className="field" htmlFor="delete-account-password"><span>Current password</span>
+          <input id="delete-account-password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+        </label>
+        {errorCode === 'account.sole_member_organizations' && (
+          <label className="inline">
+            <input type="checkbox" checked={deleteOrganizations} onChange={(e) => setDeleteOrganizations(e.target.checked)} />
+            Delete the organizations where you are the only member
+          </label>
+        )}
+        <FormMessage error={error} />
+        <div><button type="submit" className="danger" disabled={busy} data-testid="delete-account-submit"><Icon name="trash" />Delete account</button></div>
       </form>
     </Card>
   )

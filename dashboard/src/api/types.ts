@@ -140,6 +140,7 @@ export interface Member { user_id: number; email: string; name: string; role: Ro
 export interface MemberLink { purpose: 'invite' | 'reset'; link: string; expires_at: string }
 export type AuthTokenPurpose = 'invite' | 'reset'
 export interface AuthTokenInfo { email: string; purpose: AuthTokenPurpose }
+export interface AccountDeletionResponse { api_keys_created: number }
 export type KeyScope = 'read' | 'catalog_write' | 'server'
 export interface ApiKey { id: number; name: string; prefix: string; scope: KeyScope; created_by: string | null; created_at: string; revoked_at: string | null }
 
