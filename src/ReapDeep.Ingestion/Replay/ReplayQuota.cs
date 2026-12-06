@@ -26,7 +26,7 @@ public sealed class ReplayQuota(RedisConnection redis, ReplayOptions options)
             var result = await db.ScriptEvaluateAsync(Reserve, [WindowKey(projectId, DateTime.UtcNow)], [chunks, options.ChunksPerMinute, 120_000]);
             return (long)result == 1;
         }
-        catch (Exception ex) when (ex is RedisException or TimeoutException)
+        catch (Exception ex) when (RedisConnection.IsTransient(ex))
         {
             redis.Warn(ex);
             return true;

@@ -35,7 +35,7 @@ public sealed class IngestionQuota(RedisConnection redis, IngestionOptions optio
             var result = await db.ScriptEvaluateAsync(Reserve, [WindowKey(projectId, DateTime.UtcNow)], [events, limit, 2000]);
             return (long)result == 1;
         }
-        catch (Exception ex) when (ex is RedisException or TimeoutException)
+        catch (Exception ex) when (RedisConnection.IsTransient(ex))
         {
             redis.Warn(ex);
             return true;
