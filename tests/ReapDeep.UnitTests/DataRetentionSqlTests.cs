@@ -12,7 +12,8 @@ public class DataRetentionSqlTests
 
         Assert.Matches(@"^DELETE FROM analytics\.events WHERE project_id = @p\d+ AND timestamp < @p\d+$", q.Sql);
         Assert.Contains(q.Parameters, p => p.Value is long v && v == 7);
-        Assert.Contains(q.Parameters, p => p.Value is DateTime d && d == floor);
+        Assert.Contains(q.Parameters, p => p.Value is "2026-11-06 00:00:00");
+        Assert.DoesNotContain(q.Sql, "2026-11-06");
     }
 
     [Fact]
@@ -23,6 +24,16 @@ public class DataRetentionSqlTests
 
         Assert.Matches(@"^DELETE FROM analytics\.cohort_members_history WHERE project_id = @p\d+ AND snapshot_day < @p\d+$", q.Sql);
         Assert.Contains(q.Parameters, p => p.Value is long v && v == 9);
-        Assert.Contains(q.Parameters, p => p.Value is DateTime d && d == floor);
+        Assert.Contains(q.Parameters, p => p.Value is "2026-11-06");
+        Assert.DoesNotContain(q.Sql, "2026-11-06");
+    }
+
+    [Fact]
+    public void The_floor_day_is_taken_from_the_given_date_without_a_time_zone_shift()
+    {
+        var late = new DateTime(2026, 11, 6, 23, 59, 59, DateTimeKind.Utc);
+        var q = DataRetentionSql.DeleteCohortHistoryBefore(1, late);
+
+        Assert.Contains(q.Parameters, p => p.Value is "2026-11-06");
     }
 }
