@@ -2,6 +2,7 @@
     [switch]$SkipIngest,
     [switch]$SkipSeed,
     [switch]$SkipBench,
+    [switch]$SkipSetup,
     [switch]$KeepData,
     [switch]$CleanupOnly,
     [long]$Events = 100000000,
@@ -214,10 +215,12 @@ if (-not $SkipBench) {
         try { $null = Invoke-PerfApi $session "GET" "/groups/detail?type=company&key=c0" }
         catch { Ensure-PerfGroups $session }
     }
-    Step "Cohorts (calculated by the person worker)"
-    Tool cohorts --pg $pg
-    Step "Recommendation models and item_id column vs JSON"
-    Tool recommendations --sr $sr --pg $pg
+    if (-not $SkipSetup) {
+        Step "Cohorts (calculated by the person worker)"
+        Tool cohorts --pg $pg
+        Step "Recommendation models and item_id column vs JSON"
+        Tool recommendations --sr $sr --pg $pg
+    }
     $families = if ([string]::IsNullOrWhiteSpace($Scenarios)) {
         @("trends", "funnels", "events", "cohorts", "rfm", "lifecycle", "retention", "paths", "stickiness", "web", "heatmap", "groups", "experiments", "rfm-currency", "group-breakdown")
     }
