@@ -1,11 +1,13 @@
 using Dapper;
 using Npgsql;
+using ReapDeep.QueryApi.Sso;
 
 namespace ReapDeep.QueryApi.Auth;
 
 public sealed class AccountRepository(NpgsqlDataSource db)
 {
     public sealed record Credentials(long Id, string? PasswordHash);
+    public sealed record SessionUserRecord(long Id, string Email, string Name, long? OrganizationId);
 
     public async Task<Credentials?> FindCredentialsAsync(string email, CancellationToken ct)
     {
@@ -17,8 +19,8 @@ public sealed class AccountRepository(NpgsqlDataSource db)
     public async Task<MeResponse?> FindSessionAsync(string tokenHash, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
-        var user = await conn.QuerySingleOrDefaultAsync<UserInfo>("""
-            SELECT u.id, u.email, u.name FROM sessions s JOIN users u ON u.id = s.user_id
+        var user = await conn.QuerySingleOrDefaultAsync<SessionUserRecord>("""
+            SELECT u.id, u.email, u.name, s.organization_id FROM sessions s JOIN users u ON u.id = s.user_id
             WHERE s.token_hash = @TokenHash AND s.expires_at > now()
             """, new { TokenHash = tokenHash });
         if (user is null) return null;
@@ -34,16 +36,37 @@ public sealed class AccountRepository(NpgsqlDataSource db)
                   WHERE mp.user_id = m.user_id AND mp.project_id = p.id))
             ORDER BY o.id, p.id
             """, new { UserId = user.Id });
-        return new MeResponse(user, projects.AsList(), "");
+        return new MeResponse(new UserInfo(user.Id, user.Email, user.Name), SessionScope.Filter(projects.AsList(), user.OrganizationId), "",
+            SessionOrganizationId: user.OrganizationId);
     }
 
-    public async Task CreateSessionAsync(long userId, string tokenHash, DateTime expiresAt, CancellationToken ct)
+    public async Task CreateSessionAsync(long userId, string tokenHash, DateTime expiresAt, string authMethod, long? organizationId, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         await conn.ExecuteAsync("""
             DELETE FROM sessions WHERE user_id = @UserId AND expires_at < now();
-            INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (@TokenHash, @UserId, @ExpiresAt);
-            """, new { UserId = userId, TokenHash = tokenHash, ExpiresAt = expiresAt });
+            INSERT INTO sessions (token_hash, user_id, expires_at, auth_method, organization_id)
+            VALUES (@TokenHash, @UserId, @ExpiresAt, @AuthMethod, @OrganizationId);
+            """, new { UserId = userId, TokenHash = tokenHash, ExpiresAt = expiresAt, AuthMethod = authMethod, OrganizationId = organizationId });
+    }
+
+    public async Task<bool> TryCreatePasswordSessionAsync(long userId, string tokenHash, DateTime expiresAt, CancellationToken ct)
+    {
+        await using var conn = await db.OpenConnectionAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        var memberships = await conn.QueryAsync<MembershipEnforcementRecord>("""
+            SELECT m.role, o.sso_enforced AS enforced
+            FROM organizations o JOIN organization_members m ON m.organization_id = o.id
+            WHERE m.user_id = @UserId
+            FOR SHARE OF o
+            """, new { UserId = userId }, tx);
+        if (SsoRules.PasswordSignInBlocked(memberships.Select(row => (row.Role, row.Enforced)))) return false;
+        await conn.ExecuteAsync("""
+            DELETE FROM sessions WHERE user_id = @UserId AND expires_at < now();
+            INSERT INTO sessions (token_hash, user_id, expires_at, auth_method) VALUES (@TokenHash, @UserId, @ExpiresAt, 'password');
+            """, new { UserId = userId, TokenHash = tokenHash, ExpiresAt = expiresAt }, tx);
+        await tx.CommitAsync(ct);
+        return true;
     }
 
     public async Task DeleteSessionAsync(string tokenHash, CancellationToken ct)

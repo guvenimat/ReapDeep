@@ -6,6 +6,21 @@ import { FormMessage } from '../../components/ui'
 
 const tooMany = (err: unknown) => (err instanceof ApiError && err.status === 429 ? 'Too many attempts, try again in a minute' : errorMessage(err))
 
+const SSO_ERRORS: Record<string, string> = {
+  expired: 'That sign-in attempt expired. Try again.',
+  invalid_state: 'That sign-in attempt could not be verified. Try again.',
+  idp_error: 'The identity provider could not sign you in. Try again.',
+  email_not_allowed: 'Your organization does not allow this email address.',
+  not_a_member: 'This email is not a member of the organization. Ask an owner to invite you.',
+  other: 'Sign-in failed. Try again.',
+}
+
+function ssoErrorFromHash(): string | undefined {
+  const query = window.location.hash.split('?')[1]
+  const code = query ? new URLSearchParams(query).get('sso_error') : null
+  return code ? SSO_ERRORS[code] ?? SSO_ERRORS.other : undefined
+}
+
 function AuthCard({ title, subtitle, children, testId, onSubmit }: { title: string; subtitle: string; children: ReactNode; testId: string; onSubmit: (e: FormEvent) => void }) {
   return (
     <div className="login-page">
@@ -30,9 +45,15 @@ export function Login({ onLogin }: { onLogin: (me: Me) => void }) {
   const [busy, setBusy] = useState(false)
   const [forgot, setForgot] = useState(false)
   const [sent, setSent] = useState(false)
+  const [ssoOpen, setSsoOpen] = useState(false)
+  const [ssoError, setSsoError] = useState(ssoErrorFromHash)
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    if (ssoOpen) {
+      await startSso()
+      return
+    }
     setBusy(true)
     setError(undefined)
     try {
@@ -42,6 +63,25 @@ export function Login({ onLogin }: { onLogin: (me: Me) => void }) {
       } else {
         onLogin(await api.login(email, password))
       }
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'auth.sso_required') {
+        setError('Your organization requires SSO. Use “Sign in with SSO” below.')
+        setSsoOpen(true)
+      } else {
+        setError(tooMany(err))
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const startSso = async () => {
+    setBusy(true)
+    setError(undefined)
+    setSsoError(undefined)
+    try {
+      const res = await api.ssoStart(email)
+      window.location.href = res.redirect_url
     } catch (err) {
       setError(tooMany(err))
     } finally {
@@ -53,6 +93,7 @@ export function Login({ onLogin }: { onLogin: (me: Me) => void }) {
     setForgot(next)
     setSent(false)
     setError(undefined)
+    setSsoOpen(false)
   }
 
   if (forgot) {
@@ -70,6 +111,21 @@ export function Login({ onLogin }: { onLogin: (me: Me) => void }) {
     )
   }
 
+  if (ssoOpen) {
+    return (
+      <AuthCard title="Sign in with SSO" subtitle="We will send you to your organization's identity provider" testId="sso-form" onSubmit={submit}>
+        <label className="field" htmlFor="sso-email">
+          <span>Work email</span>
+          <input id="sso-email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} name="email" placeholder="you@example.com" />
+        </label>
+        {ssoError && <div data-testid="sso-error"><FormMessage error={ssoError} /></div>}
+        {error && <div data-testid="login-error"><FormMessage error={error} /></div>}
+        <button type="button" className="primary block" onClick={() => void startSso()} disabled={busy} data-testid="sso-continue">{busy ? 'Redirecting…' : 'Continue'}</button>
+        <button type="button" className="link" onClick={() => { setSsoOpen(false); setError(undefined) }}>Use a password instead</button>
+      </AuthCard>
+    )
+  }
+
   return (
     <AuthCard title="Welcome back" subtitle="Sign in to ReapDeep product analytics" testId="login-form" onSubmit={submit}>
       <label className="field">
@@ -81,7 +137,9 @@ export function Login({ onLogin }: { onLogin: (me: Me) => void }) {
         <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} name="password" placeholder="••••••••" />
       </label>
       {error && <div data-testid="login-error"><FormMessage error={error} /></div>}
+      {ssoError && <div data-testid="sso-error"><FormMessage error={ssoError} /></div>}
       <button type="submit" className="primary block" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+      <button type="button" className="link" onClick={() => { setError(undefined); setSsoOpen(true) }} data-testid="sso-button">Sign in with SSO</button>
       <button type="button" className="link" onClick={() => switchMode(true)} data-testid="forgot-link">Forgot your password?</button>
     </AuthCard>
   )

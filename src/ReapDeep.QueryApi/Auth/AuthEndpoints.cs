@@ -18,6 +18,7 @@ public static class AuthEndpoints
         group.MapPost("/token", TokenInfo).RequireRateLimiting(AccountRateLimit);
         group.MapPost("/password/reset", ResetPassword).RequireRateLimiting(AccountRateLimit);
         group.MapPost("/account/delete", DeleteAccount).RequireRateLimiting(LoginRateLimit);
+        ReapDeep.QueryApi.Sso.SsoEndpoints.MapSsoAuth(group);
     }
 
     static IResult ForgotPassword(ForgotPasswordRequest req, AccountMailer mailer)
@@ -37,22 +38,24 @@ public static class AuthEndpoints
             : ApiResults.BadRequest(AuthErrors.InvalidLink);
     }
 
-    static async Task<IResult> ResetPassword(ResetPasswordRequest req, HttpContext ctx, AuthTokenRepository tokens, SessionService sessions)
+    static async Task<IResult> ResetPassword(ResetPasswordRequest req, HttpContext ctx, SessionService sessions)
     {
         Ensure.That(PasswordHasher.IsValidLength(req.NewPassword), AuthErrors.PasswordLength);
         if (!AuthTokens.IsWellFormed(req.Token)) return ApiResults.BadRequest(AuthErrors.InvalidLink);
-        if (await tokens.ConsumeAsync(AuthTokens.Hash(req.Token!), PasswordHasher.Hash(req.NewPassword!), ctx.RequestAborted) is not { } userId)
-            return ApiResults.BadRequest(AuthErrors.InvalidLink);
-        await sessions.InvalidateUserAsync(userId);
-        return await sessions.SignInUserAsync(ctx, userId) is { } me
-            ? ApiResults.Ok(WithPlatformRole(me, ctx), AppJsonContext.Default.MeResponse)
-            : ApiResults.Unauthorized(AuthErrors.NotSignedIn);
+        var result = await sessions.ResetPasswordAsync(ctx, req.Token!, req.NewPassword!);
+        return result.Outcome switch
+        {
+            PasswordSignInOutcome.SignedIn when result.Me is { } me => ApiResults.Ok(WithPlatformRole(me, ctx), AppJsonContext.Default.MeResponse),
+            PasswordSignInOutcome.SsoRequired => ApiResults.Forbidden(AuthErrors.SsoRequired),
+            _ => ApiResults.BadRequest(AuthErrors.InvalidLink),
+        };
     }
 
     static async Task<IResult> DeleteAccount(AccountDeletionRequest req, HttpContext ctx, SessionService sessions,
         AccountDeletionRepository deletions, ApiKeyAuthenticator apiKeys, CancellationToken ct)
     {
         if (await sessions.GetCurrentAsync(ctx) is not { } me) return ApiResults.Unauthorized(AuthErrors.NotSignedIn);
+        if (me.SessionOrganizationId is not null) return ApiResults.Forbidden(AuthErrors.SsoSessionNotAllowed);
         var email = SessionService.NormalizeEmail(req.ConfirmEmail ?? "");
         Ensure.That(email.Length is >= 3 and <= 254 && email.Contains('@'), AuthErrors.ValidEmailRequired);
         var result = await deletions.DeleteAsync(me.User.Id, email, stored => PasswordHasher.Verify(req.Password ?? "", stored),
@@ -81,9 +84,13 @@ public static class AuthEndpoints
     {
         if (string.IsNullOrWhiteSpace(req.Email) || string.IsNullOrEmpty(req.Password) || req.Password.Length > PasswordHasher.MaxLength)
             return ApiResults.BadRequest(AuthErrors.EmailPasswordRequired);
-        return await sessions.SignInAsync(ctx, req.Email, req.Password) is { } me
-            ? ApiResults.Ok(WithPlatformRole(me, ctx), AppJsonContext.Default.MeResponse)
-            : ApiResults.Unauthorized(AuthErrors.InvalidEmailPassword);
+        var result = await sessions.SignInAsync(ctx, req.Email, req.Password);
+        return result.Outcome switch
+        {
+            PasswordSignInOutcome.SignedIn when result.Me is { } me => ApiResults.Ok(WithPlatformRole(me, ctx), AppJsonContext.Default.MeResponse),
+            PasswordSignInOutcome.SsoRequired => ApiResults.Forbidden(AuthErrors.SsoRequired),
+            _ => ApiResults.Unauthorized(AuthErrors.InvalidEmailPassword),
+        };
     }
 
     static async Task<IResult> Logout(HttpContext ctx, SessionService sessions)
@@ -97,9 +104,12 @@ public static class AuthEndpoints
             ? ApiResults.Ok(WithPlatformRole(me, ctx), AppJsonContext.Default.MeResponse)
             : ApiResults.Unauthorized(AuthErrors.NotSignedIn);
 
-    static async Task<IResult> ChangePassword(PasswordChangeRequest req, HttpContext ctx, SessionService sessions)
+    static async Task<IResult> ChangePassword(PasswordChangeRequest req, HttpContext ctx, SessionService sessions,
+        ReapDeep.QueryApi.Sso.SsoRepository sso, CancellationToken ct)
     {
         if (await sessions.GetCurrentAsync(ctx) is not { } me) return ApiResults.Unauthorized(AuthErrors.NotSignedIn);
+        if (me.SessionOrganizationId is not null) return ApiResults.Forbidden(AuthErrors.SsoSessionNotAllowed);
+        if (await sso.IsPasswordSignInBlockedAsync(me.User.Id, ct)) return ApiResults.Forbidden(AuthErrors.SsoRequired);
         Ensure.That(!string.IsNullOrEmpty(req.CurrentPassword), AuthErrors.CurrentPasswordRequired);
         Ensure.That(PasswordHasher.IsValidLength(req.NewPassword), AuthErrors.PasswordLength);
         return await sessions.ChangePasswordAsync(ctx, me.User.Id, req.CurrentPassword, req.NewPassword)

@@ -16,6 +16,10 @@ public static class AuthErrors
 
     public static readonly ApiError CurrentPasswordIncorrect = new("auth.current_password_incorrect", "Current password is incorrect");
 
+    public static readonly ApiError SsoRequired = new("auth.sso_required", "Sign in with SSO for your organization");
+
+    public static readonly ApiError SsoSessionNotAllowed = new("auth.sso_session_not_allowed", "This action is not available in an SSO session");
+
     public static readonly ApiError PasswordResetEmailAvailableSmtpServer = new("auth.password_reset_email_available_smtp_server", "Password reset by email is not available: no SMTP server is configured");
 
     public static readonly ApiError CatalogWriteKeyUsedCatalogEndpoints = new("auth.catalog_write_key_used_catalog_endpoints", "A catalog_write key can only be used for the catalog endpoints");

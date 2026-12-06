@@ -165,6 +165,23 @@ public partial class ContractTests
         Assert.Empty(problems);
     }
 
+    [Fact]
+    public void The_dashboard_SSO_types_match_the_Query_API()
+    {
+        var types = Source("dashboard", "src", "api", "types.ts");
+        foreach (var type in new[] { typeof(ReapDeep.QueryApi.Sso.SsoResponse), typeof(ReapDeep.QueryApi.Sso.SsoOidcConfig) })
+        {
+            Match? match = null;
+            foreach (Match candidate in InterfacePattern().Matches(types))
+                if (candidate.Groups["name"].Value == type.Name) match = candidate;
+            Assert.NotNull(match);
+            var properties = AllProperties(type).Select(p => JsonNamingPolicy.SnakeCaseLower.ConvertName(p.Name)).ToHashSet(StringComparer.Ordinal);
+            var fields = TsFields(Body(types, match!.Index + match.Length));
+            Assert.NotEmpty(fields);
+            Assert.All(fields, field => Assert.Contains(field, properties));
+        }
+    }
+
     static IEnumerable<PropertyInfo> AllProperties(Type t) => t.GetProperties(BindingFlags.Public | BindingFlags.Instance);
 
     static string Body(string source, int openBrace)

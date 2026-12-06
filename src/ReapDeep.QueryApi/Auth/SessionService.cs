@@ -3,7 +3,17 @@ using ReapDeep.ServiceDefaults;
 
 namespace ReapDeep.QueryApi.Auth;
 
-public sealed class SessionService(AccountRepository accounts, AuthCache cache, AuthOptions options, RegionOptions regions, ILogger<SessionService> log)
+public enum PasswordSignInOutcome
+{
+    SignedIn,
+    InvalidCredentials,
+    SsoRequired,
+}
+
+public sealed record PasswordSignInResult(PasswordSignInOutcome Outcome, MeResponse? Me);
+
+public sealed class SessionService(AccountRepository accounts, AuthTokenRepository tokens, AuthCache cache, AuthOptions options, RegionOptions regions,
+    ILogger<SessionService> log)
 {
     public const string CookieName = "rd_session";
     readonly TimeSpan _lifetime = options.SessionLifetime;
@@ -29,21 +39,45 @@ public sealed class SessionService(AccountRepository accounts, AuthCache cache, 
             ? ProjectContext.Create(p.Id, p.Timezone, p.Role, me.User.Id, log, dataRegion: p.DataRegion)
             : null;
 
-    public async Task<MeResponse?> SignInAsync(HttpContext ctx, string email, string password)
+    public async Task<PasswordSignInResult> SignInAsync(HttpContext ctx, string email, string password)
     {
         var ct = ctx.RequestAborted;
         var credentials = await accounts.FindCredentialsAsync(NormalizeEmail(email), ct);
-        if (!PasswordHasher.Verify(password, credentials?.PasswordHash) || credentials is null) return null;
-        return await SignInUserAsync(ctx, credentials.Id);
+        if (!PasswordHasher.Verify(password, credentials?.PasswordHash) || credentials is null)
+            return new(PasswordSignInOutcome.InvalidCredentials, null);
+        var token = AuthTokens.NewToken();
+        var hash = AuthTokens.Hash(token);
+        var expires = DateTime.UtcNow + _lifetime;
+        if (!await accounts.TryCreatePasswordSessionAsync(credentials.Id, hash, expires, ct)) return new(PasswordSignInOutcome.SsoRequired, null);
+        ctx.Response.Cookies.Append(CookieName, token, CookieOptions(expires));
+        return await accounts.FindSessionAsync(hash, ct) is { } me
+            ? new(PasswordSignInOutcome.SignedIn, me with { CurrentRegion = regions.Current })
+            : new(PasswordSignInOutcome.InvalidCredentials, null);
     }
 
-    public async Task<MeResponse?> SignInUserAsync(HttpContext ctx, long userId)
+    public async Task<PasswordSignInResult> ResetPasswordAsync(HttpContext ctx, string token, string newPassword)
+    {
+        var ct = ctx.RequestAborted;
+        var sessionToken = AuthTokens.NewToken();
+        var sessionHash = AuthTokens.Hash(sessionToken);
+        var expires = DateTime.UtcNow + _lifetime;
+        var result = await tokens.ConsumeAndSignInAsync(AuthTokens.Hash(token), PasswordHasher.Hash(newPassword), sessionHash, expires, ct);
+        if (result.Outcome == ResetSignInOutcome.SsoRequired) return new(PasswordSignInOutcome.SsoRequired, null);
+        if (result.Outcome != ResetSignInOutcome.SignedIn) return new(PasswordSignInOutcome.InvalidCredentials, null);
+        await InvalidateUserAsync(result.UserId);
+        ctx.Response.Cookies.Append(CookieName, sessionToken, CookieOptions(expires));
+        return await accounts.FindSessionAsync(sessionHash, ct) is { } me
+            ? new(PasswordSignInOutcome.SignedIn, me with { CurrentRegion = regions.Current })
+            : new(PasswordSignInOutcome.InvalidCredentials, null);
+    }
+
+    public async Task<MeResponse?> SignInUserAsync(HttpContext ctx, long userId, string authMethod, TimeSpan lifetime, long? organizationId)
     {
         var ct = ctx.RequestAborted;
         var token = AuthTokens.NewToken();
         var hash = AuthTokens.Hash(token);
-        var expires = DateTime.UtcNow + _lifetime;
-        await accounts.CreateSessionAsync(userId, hash, expires, ct);
+        var expires = DateTime.UtcNow + lifetime;
+        await accounts.CreateSessionAsync(userId, hash, expires, authMethod, organizationId, ct);
         ctx.Response.Cookies.Append(CookieName, token, CookieOptions(expires));
         return await accounts.FindSessionAsync(hash, ct) is { } me ? me with { CurrentRegion = regions.Current } : null;
     }

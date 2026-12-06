@@ -2,6 +2,7 @@ import type { FunnelCorrelationResponse, FunnelPropertyResponse, SampleSize, Sti
   Alert, AlertEvent, AlertInput, AlertTestInput, AlertTestResult, RootCauseResponse, DestinationRow, DestinationBody, DestinationCreateResponse, DestinationSecretResponse, DestinationTestResponse, DestinationExportsResponse, DestinationExportAcceptedResponse, DestinationsResponse, AccountDeletionResponse, AuthTokenInfo, Experiment, ExperimentInput, ExperimentResults, FeatureFlag, FlagInput,
   ApiKey, CatalogItem, CatalogItemDetail, CatalogItemInput, Cohort, CohortDefinition, CohortKind, CohortPerson, Dashboard, DashboardSummary, DateRange, DeletionRequest, EventRow, FunnelPersonsResponse, FunnelRequest, FunnelResponse, Insight, InsightKind,
   HitRate, KeyScope, Me, Member, Metadata, ModelRun, LifecycleResponse, PathsResponse, WebAnalyticsResponse, HeatmapRequest, HeatmapResponse, AutocaptureSettings, ReplayChunksResponse, ReplaySessionDetail, ReplaySessionsResponse, ReplaySettings, Person, PersonCohortsResponse, RecommendationPerformanceResponse, RetentionResponse, RfmMigrationResponse, RfmPerson, RfmResponse, Role, TrendRequest, TrendResponse, ProjectDetail, CurrencySettings, GroupDetail, GroupTypesResponse, GroupsResponse,
+  SsoResponse, SsoStartResponse,
 } from './types'
 
 const PROJECT_STORAGE = 'reapdeep.projectId'
@@ -117,6 +118,13 @@ export const api = {
   removeMember: (userId: number) => request<void>('DELETE', `/api/v1/members/${userId}`),
   resendInvite: (userId: number) => request<void>('POST', `/api/v1/members/${userId}/invite`),
   memberLink: (userId: number) => request<MemberLink>('POST', `/api/v1/members/${userId}/link`),
+  ssoSettings: (signal?: AbortSignal) => request<SsoResponse>('GET', '/api/v1/sso', undefined, signal),
+  saveSsoOidc: (body: { issuer: string; client_id: string; client_secret?: string; default_role: 'editor' | 'viewer'; enabled: boolean }) =>
+    request<SsoResponse>('PUT', '/api/v1/sso/oidc', body),
+  deleteSsoOidc: () => request<void>('DELETE', '/api/v1/sso/oidc'),
+  saveSsoDomains: (domains: string[]) => request<SsoResponse>('PUT', '/api/v1/sso/domains', { domains }),
+  setSsoEnforcement: (enforced: boolean) => request<SsoResponse>('PUT', '/api/v1/sso/enforcement', { enforced }),
+  ssoStart: (email: string, return_to?: string) => request<SsoStartResponse>('POST', '/api/v1/auth/sso/start', { email, ...(return_to ? { return_to } : {}) }),
   apiKeys: (signal?: AbortSignal) => request<{ api_keys: ApiKey[] }>('GET', '/api/v1/api-keys', undefined, signal),
   createApiKey: (name: string, scope: KeyScope) => request<{ api_key: ApiKey; key: string }>('POST', '/api/v1/api-keys', { name, scope }),
   revokeApiKey: (id: number) => request<void>('DELETE', `/api/v1/api-keys/${id}`),
