@@ -95,7 +95,7 @@ public sealed class FakeChatModel : IChatModel
         using var doc = JsonDocument.Parse(user);
         var task = doc.RootElement.GetProperty("task").GetString() ?? "";
         var data = doc.RootElement.GetProperty("data");
-        var question = doc.RootElement.GetProperty("question").GetString() ?? "";
+        var question = doc.RootElement.TryGetProperty("question", out var q) ? q.GetString() ?? "" : "";
         if (task == AiTasks.Query && data.ValueKind == JsonValueKind.Object
             && data.TryGetProperty("context", out var context) && context.ValueKind == JsonValueKind.Object)
             return Task.FromResult(FakeFollowUp(question, data, context));
