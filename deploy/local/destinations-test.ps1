@@ -8,6 +8,7 @@ $envValues = Initialize-LocalEnv
 $api = "http://localhost:8001/api/v1"
 $ingest = "http://localhost:8000/capture"
 $tag = "ds" + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+$projectName = "Destinations $tag"
 $port = 8898
 $hookLog = Join-Path $env:TEMP "reapdeep-destinations-$tag.jsonl"
 $hookUrl = "http://host.docker.internal:$port/hook"
@@ -16,6 +17,7 @@ $badUrl = "http://host.docker.internal:$port/bad"
 $script:failed = 0
 $script:passed = 0
 $script:projectId = 0
+$script:projectDeleted = $false
 
 function Check($desc, $cond) {
     if ($cond) { Write-Host "  OK   $desc" -ForegroundColor Green; $script:passed++ } else { Write-Host "  FAIL $desc" -ForegroundColor Red; $script:failed++ }
@@ -126,7 +128,7 @@ $receiver = Start-Job -ArgumentList $port, $hookLog {
 
 try {
     if ((Login $owner $envValues.ADMIN_EMAIL $envValues.ADMIN_PASSWORD) -ne 200) { throw "login failed (rate limited? wait a minute)" }
-    $project = (Send $owner POST "/projects" (Json @{ name = "Destinations $tag"; timezone = "Europe/Istanbul" }) @{ "X-Project-Id" = "1" }).Json
+    $project = (Send $owner POST "/projects" (Json @{ name = $projectName; timezone = "Europe/Istanbul" }) @{ "X-Project-Id" = "1" }).Json
     $script:projectId = $project.id
     $publicKey = $project.public_key
     Check "fresh project created" ($script:projectId -gt 0 -and $publicKey)
@@ -218,14 +220,18 @@ try {
     Check "member cannot write destinations" ((Send $memberClient POST "/destinations" (Json @{ name = "nope"; type = "webhook"; config = @{ url = $hookUrl } }) -headers @{ "X-Project-Id" = "$script:projectId" }).Status -eq 403)
 
     Check "destination delete works" ((Send $owner DELETE "/destinations/$($hook.id)").Status -eq 204)
-    $delete = Send $owner DELETE "/project" (Json @{ confirm = "Destinations $tag" })
-    Check "project deletion works" ($delete.Status -eq 202)
+    $delete = Send $owner DELETE "/project" (Json @{ confirm = $projectName })
+    $script:projectDeleted = $delete.Status -eq 202
+    Check "project deletion works" ($script:projectDeleted)
 }
 catch {
     Write-Host "ERROR: $_" -ForegroundColor Red
     $script:failed++
 }
 finally {
+    if ($script:projectId -gt 0 -and -not $script:projectDeleted) {
+        try { $null = Send $owner DELETE "/project" (Json @{ confirm = $projectName }) } catch { }
+    }
     Stop-Job $receiver -ErrorAction SilentlyContinue | Out-Null
     Remove-Job $receiver -Force -ErrorAction SilentlyContinue | Out-Null
     if (Test-Path $hookLog) { Remove-Item $hookLog -Force -ErrorAction SilentlyContinue }
