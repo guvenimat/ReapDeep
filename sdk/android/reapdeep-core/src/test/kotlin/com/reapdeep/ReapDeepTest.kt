@@ -42,6 +42,23 @@ class ReapDeepTest {
 
     private fun temporaryDirectory(): File = Files.createTempDirectory("reapdeep-android-test").toFile()
 
+    private class CountingStorage(directory: File) : Storage(directory) {
+        var stateWrites = 0
+        var queueWrites = 0
+        var lastQueue: List<QueuedEvent> = emptyList()
+
+        override fun saveStateJson(value: String) {
+            stateWrites++
+            super.saveStateJson(value)
+        }
+
+        override fun saveQueue(events: List<QueuedEvent>) {
+            queueWrites++
+            lastQueue = events.toList()
+            super.saveQueue(events)
+        }
+    }
+
     private fun makeClient(
         directory: File = temporaryDirectory(),
         options: ReapDeepOptions = ReapDeepOptions(
@@ -50,12 +67,18 @@ class ReapDeepTest {
             flushIntervalMs = 3_600_000,
             deviceInfo = device,
         ),
+        storage: Storage? = null,
         handler: (TransportRequest) -> TransportResponse = {
             TransportResponse(202)
         },
     ): Pair<ReapDeep, FakeTransport> {
         val transport = FakeTransport(handler)
-        return ReapDeep("pk_test", "http://ingest.local/", options, transport, directory) to transport
+        val client = if (storage == null) {
+            ReapDeep("pk_test", "http://ingest.local/", options, transport, directory)
+        } else {
+            ReapDeep("pk_test", "http://ingest.local/", options, transport, storage)
+        }
+        return client to transport
     }
 
     private fun envelope(request: TransportRequest): JSONObject =
@@ -90,6 +113,28 @@ class ReapDeepTest {
         return File("../gradle.properties")
     }
 
+
+
+    @Test
+    fun `captures coalesce persistence and close stores the queue`() {
+        val directory = temporaryDirectory()
+        val storage = CountingStorage(directory)
+        val options = ReapDeepOptions(
+            recommenderHost = "http://reco.local",
+            flushAt = 1000,
+            flushIntervalMs = 3_600_000,
+            deviceInfo = device,
+        )
+        val (client, _) = makeClient(options = options, storage = storage)
+        repeat(100) { client.capture("persisted_$it") }
+        Thread.sleep(300)
+        assertEquals(100, client.queueSizeForTest())
+        assertEquals(100, storage.lastQueue.size)
+        assertTrue(storage.queueWrites < 20)
+        client.close()
+        assertEquals(0, client.queueSizeForTest())
+        assertEquals(0, storage.lastQueue.size)
+    }
 
     @Test
     fun `flushAsync sends queued events without blocking the caller`() {

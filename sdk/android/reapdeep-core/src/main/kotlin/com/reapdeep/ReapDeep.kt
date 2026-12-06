@@ -11,23 +11,47 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
-class ReapDeep @JvmOverloads constructor(
+class ReapDeep internal constructor(
     val apiKey: String,
     host: String,
-    val options: ReapDeepOptions = ReapDeepOptions(),
-    private val transport: HttpTransport = HttpURLConnectionTransport(),
-    storageDirectory: File? = null,
+    val options: ReapDeepOptions,
+    private val transport: HttpTransport,
+    private val storage: Storage,
 ) {
+    @JvmOverloads
+    constructor(
+        apiKey: String,
+        host: String,
+        options: ReapDeepOptions = ReapDeepOptions(),
+        transport: HttpTransport = HttpURLConnectionTransport(),
+        storageDirectory: File? = null,
+    ) : this(apiKey, host, options, transport, Storage(storageDirectory ?: defaultStorageDirectory(apiKey)))
+
     companion object {
         const val LIB = "reapdeep-android"
+
+        private fun defaultStorageDirectory(apiKey: String): File {
+            val home = System.getProperty("user.home") ?: "."
+            return File(File(home, ".reapdeep"), fnv1a(apiKey))
+        }
+
+        private fun fnv1a(value: String): String {
+            var hash = -3750763034362895579L
+            for (byte in value.toByteArray(StandardCharsets.UTF_8)) {
+                hash = hash xor (byte.toLong() and 0xff)
+                hash *= 1099511628211L
+            }
+            return java.lang.Long.toHexString(hash)
+        }
     }
 
     private val host = normalizeHost(host)
     private val recommenderHost = options.recommenderHost?.let(::normalizeHost)
     private val stateLock = Any()
     private val flushLock = Any()
-    private val storage = Storage(storageDirectory ?: defaultStorageDirectory(apiKey))
+    private val persistLock = Any()
     private var state: State = storage.loadState() ?: State.new()
     private val queue = ArrayList<QueuedEvent>()
     private val exposureCache = mutableSetOf<String>()
@@ -37,10 +61,10 @@ class ReapDeep @JvmOverloads constructor(
     private val requestExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "reapdeep-requests").apply { isDaemon = true }
     }
+    private val persistPending = AtomicBoolean(false)
+    private val retryScheduled = AtomicBoolean(false)
     @Volatile
     private var retryAttempt = 0
-    @Volatile
-    private var retryScheduled = false
     @Volatile
     private var closed = false
 
@@ -48,7 +72,7 @@ class ReapDeep @JvmOverloads constructor(
         require(apiKey.isNotEmpty()) { "apiKey is required" }
         require(host.isNotEmpty()) { "host is required" }
         queue.addAll(storage.loadQueue().takeLast(options.maxQueueSize))
-        storage.saveState(state)
+        storage.saveStateJson(state.toJson().toString())
         storage.saveQueue(queue)
         scheduler.scheduleWithFixedDelay(
             {
@@ -107,7 +131,7 @@ class ReapDeep @JvmOverloads constructor(
                     if (setOnce.length() > 0) properties.put("\$set_once", setOnce)
                     captureLocked("\$set", properties)
                 }
-                storage.saveState(state)
+                requestPersist()
                 return@synchronized
             }
             val anonymous = if (state.identified) null else previous
@@ -118,7 +142,7 @@ class ReapDeep @JvmOverloads constructor(
             if (set.length() > 0) properties.put("\$set", set)
             if (setOnce.length() > 0) properties.put("\$set_once", setOnce)
             captureLocked("\$identify", properties)
-            storage.saveState(state)
+            requestPersist()
         }
     }
 
@@ -136,21 +160,21 @@ class ReapDeep @JvmOverloads constructor(
             if (setOnceValues.length() > 0) properties.put("\$set_once", setOnceValues)
             if (unset.isNotEmpty()) properties.put("\$unset", JSONArray(unset))
             if (properties.length() > 0) captureLocked("\$set", properties)
-            storage.saveState(state)
+            requestPersist()
         }
     }
 
     fun register(properties: Map<String, Any?>) {
         synchronized(stateLock) {
             Json.mergeInto(state.superProperties, Json.objectOf(properties))
-            storage.saveState(state)
+            requestPersist()
         }
     }
 
     fun unregister(name: String) {
         synchronized(stateLock) {
             state.superProperties.remove(name)
-            storage.saveState(state)
+            requestPersist()
         }
     }
 
@@ -159,7 +183,7 @@ class ReapDeep @JvmOverloads constructor(
         synchronized(stateLock) {
             if (!state.groups.containsKey(type) && state.groups.size >= 5) return@synchronized
             state.groups[type] = key
-            storage.saveState(state)
+            requestPersist()
             if (properties.isNotEmpty()) {
                 captureLocked(
                     "\$groupidentify",
@@ -175,14 +199,14 @@ class ReapDeep @JvmOverloads constructor(
     fun resetGroups() {
         synchronized(stateLock) {
             state.groups.clear()
-            storage.saveState(state)
+            requestPersist()
         }
     }
 
     fun reset() {
         synchronized(stateLock) {
             state = State.new(anonId = state.anonId, optedOut = state.optedOut)
-            storage.saveState(state)
+            requestPersist()
         }
     }
 
@@ -190,15 +214,14 @@ class ReapDeep @JvmOverloads constructor(
         synchronized(stateLock) {
             state.optedOut = true
             queue.clear()
-            storage.saveState(state)
-            storage.saveQueue(queue)
+            requestPersist()
         }
     }
 
     fun optIn() {
         synchronized(stateLock) {
             state.optedOut = false
-            storage.saveState(state)
+            requestPersist()
         }
         if (queue.isNotEmpty()) scheduleFlush(0)
     }
@@ -307,7 +330,7 @@ class ReapDeep @JvmOverloads constructor(
         synchronized(stateLock) {
             if (!state.optedOut) {
                 state.flags = flags.toMutableMap()
-                storage.saveState(state)
+                requestPersist()
             }
         }
         return flags
@@ -414,10 +437,13 @@ class ReapDeep @JvmOverloads constructor(
         closed = true
         scheduler.shutdown()
         requestExecutor.shutdown()
+        persistNow()
     }
 
     internal fun executorsShutdownForTest(): Pair<Boolean, Boolean> =
         scheduler.isShutdown to requestExecutor.isShutdown
+
+    internal fun queueSizeForTest(): Int = synchronized(stateLock) { queue.size }
 
     private fun captureLocked(event: String, properties: JSONObject) {
         if (event.isEmpty() || state.optedOut) return
@@ -446,7 +472,7 @@ class ReapDeep @JvmOverloads constructor(
     private fun enqueueLocked(event: QueuedEvent) {
         queue.add(event)
         while (queue.size > options.maxQueueSize) queue.removeAt(0)
-        storage.saveQueue(queue)
+        requestPersist()
         if (queue.size >= options.flushAt && retryAttempt == 0) scheduleFlush(0)
     }
 
@@ -468,7 +494,7 @@ class ReapDeep @JvmOverloads constructor(
         if (state.optedOut) {
             if (queue.isNotEmpty()) {
                 queue.clear()
-                storage.saveQueue(queue)
+                requestPersist()
             }
             return@synchronized null
         }
@@ -476,7 +502,7 @@ class ReapDeep @JvmOverloads constructor(
         val size = minOf(options.maxBatchSize, queue.size)
         val batch = ArrayList<QueuedEvent>(queue.subList(0, size))
         repeat(size) { queue.removeAt(0) }
-        storage.saveQueue(queue)
+        requestPersist()
         batch
     }
 
@@ -488,7 +514,7 @@ class ReapDeep @JvmOverloads constructor(
                 queue.addAll(0, batch)
                 while (queue.size > options.maxQueueSize) queue.removeAt(0)
             }
-            storage.saveQueue(queue)
+            requestPersist()
         }
     }
 
@@ -507,6 +533,38 @@ class ReapDeep @JvmOverloads constructor(
             headers = mapOf("Content-Type" to "text/plain"),
             body = body,
         )
+    }
+
+    private fun requestPersist() {
+        if (closed) return
+        persistPending.set(true)
+        try {
+            scheduler.execute { persistIfNeeded() }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun persistIfNeeded() {
+        if (closed) return
+        if (!persistPending.compareAndSet(true, false)) return
+        val snapshot = synchronized(stateLock) {
+            state.toJson().toString() to queue.toList()
+        }
+        synchronized(persistLock) {
+            if (closed) return
+            storage.saveStateJson(snapshot.first)
+            storage.saveQueue(snapshot.second)
+        }
+    }
+
+    private fun persistNow() {
+        val snapshot = synchronized(stateLock) {
+            state.toJson().toString() to queue.toList()
+        }
+        synchronized(persistLock) {
+            storage.saveStateJson(snapshot.first)
+            storage.saveQueue(snapshot.second)
+        }
     }
 
     private fun <T> submitRequest(
@@ -552,14 +610,13 @@ class ReapDeep @JvmOverloads constructor(
     }
 
     private fun scheduleRetry(retryAfter: String?) {
-        if (retryScheduled) return
-        retryScheduled = true
+        if (!retryScheduled.compareAndSet(false, true)) return
         val backoff = minOf(60_000.0, 1000.0 * Math.pow(2.0, (maxOf(0, retryAttempt - 1)).toDouble()))
         val delay = maxOf(backoff, retryAfterMillis(retryAfter) ?: 0.0).toLong()
         try {
             scheduler.schedule(
                 {
-                    retryScheduled = false
+                    retryScheduled.set(false)
                     try {
                         flush()
                     } catch (error: Exception) {
@@ -570,7 +627,7 @@ class ReapDeep @JvmOverloads constructor(
                 TimeUnit.MILLISECONDS,
             )
         } catch (_: Exception) {
-            retryScheduled = false
+            retryScheduled.set(false)
         }
     }
 
@@ -583,7 +640,7 @@ class ReapDeep @JvmOverloads constructor(
             state.sessionStart = now
         }
         state.lastActivity = now
-        storage.saveState(state)
+        requestPersist()
         return state.sessionId
     }
 
@@ -623,20 +680,6 @@ class ReapDeep @JvmOverloads constructor(
     private fun normalizeHost(value: String): String = value.trim().trimEnd('/')
 
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
-
-    private fun defaultStorageDirectory(apiKey: String): File {
-        val home = System.getProperty("user.home") ?: "."
-        return File(File(home, ".reapdeep"), fnv1a(apiKey))
-    }
-
-    private fun fnv1a(value: String): String {
-        var hash = -3750763034362895579L
-        for (byte in value.toByteArray(StandardCharsets.UTF_8)) {
-            hash = hash xor (byte.toLong() and 0xff)
-            hash *= 1099511628211L
-        }
-        return java.lang.Long.toHexString(hash)
-    }
 
     private fun retryAfterMillis(value: String?): Double? {
         if (value.isNullOrBlank()) return null

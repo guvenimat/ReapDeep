@@ -8,7 +8,7 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-internal class Storage(val directory: File) {
+internal open class Storage(val directory: File) {
     private val stateFile = File(directory, "state.json")
     private val queueFile = File(directory, "queue.json")
 
@@ -25,8 +25,8 @@ internal class Storage(val directory: File) {
         }
     }
 
-    fun saveState(state: State) {
-        write(stateFile, state.toJson().toString())
+    open fun saveStateJson(value: String) {
+        write(stateFile, value)
     }
 
     fun loadQueue(): List<QueuedEvent> {
@@ -43,7 +43,7 @@ internal class Storage(val directory: File) {
         }
     }
 
-    fun saveQueue(events: List<QueuedEvent>) {
+    open fun saveQueue(events: List<QueuedEvent>) {
         val array = JSONArray()
         for (event in events) array.put(event.toJson())
         write(queueFile, array.toString())
