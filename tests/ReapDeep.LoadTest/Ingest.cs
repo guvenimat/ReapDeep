@@ -9,7 +9,7 @@ using MySqlConnector;
 
 namespace ReapDeep.LoadTest;
 
-sealed record IngestRun(string Name, string Url, string Key, int Rate, int Seconds, int Batch, string RunId, string StarRocks, bool Marker, bool Rich);
+sealed record IngestRun(string Name, string Url, string Key, int Rate, int Seconds, int Batch, string RunId, string StarRocks, bool Marker, bool Rich, bool RichSkipSet, bool RichSkipGroups);
 
 static class Ingest
 {
@@ -240,7 +240,7 @@ static class Ingest
                 w.WriteNumber("cart_value", (double)((r >> 48) % 50_000) / 100);
                 if (o.Rich)
                 {
-                    if ((r >> 3) % 10 == 0)
+                    if (!o.RichSkipSet && (r >> 3) % 10 == 0)
                     {
                         w.WriteStartObject("$set");
                         w.WriteString("perf_tier", Plans[(int)((r >> 12) % (ulong)Plans.Length)]);
@@ -248,7 +248,7 @@ static class Ingest
                         w.WriteNumber("perf_score", (r >> 20) % 100);
                         w.WriteEndObject();
                     }
-                    if ((r >> 5) % 10 < 3)
+                    if (!o.RichSkipGroups && (r >> 5) % 10 < 3)
                     {
                         w.WriteStartObject("$groups");
                         w.WriteString("company", $"g{visitor % 2000}");

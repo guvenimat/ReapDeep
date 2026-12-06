@@ -6,7 +6,7 @@ if (args.Length == 0)
         Usage: ReapDeep.LoadTest <command> [--option value ...]
 
           setup    --pg <conn> --bench-key <key>
-          ingest   --name <label> --rate <events/s> --seconds <n> --batch <n> --run-id <id> --sr <conn> [--marker] [--rich]
+          ingest   --name <label> --rate <events/s> --seconds <n> --batch <n> --run-id <id> --sr <conn> [--marker] [--rich] [--rich-skip-set] [--rich-skip-groups]
           seed     --sr <conn> --pg <conn> [--events 100000000] [--days 30] [--persons 150000] [--report-only]
           cohorts  --pg <conn> [--timeout 900]
           recommendations     --sr <conn> --pg <conn> [--timeout 900]
@@ -41,7 +41,9 @@ try
                 opts.Require("run-id"),
                 opts.Require("sr"),
                 opts.Has("marker"),
-                opts.Has("rich")));
+                opts.Has("rich"),
+                opts.Has("rich-skip-set"),
+                opts.Has("rich-skip-groups")));
             break;
         case "seed":
             await Seeder.Run(opts.Require("sr"), opts.Require("pg"), opts.Long("events", 100_000_000), opts.Int("days", 30), opts.Int("persons", 150_000), opts.Has("report-only"));

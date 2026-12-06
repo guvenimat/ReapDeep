@@ -10,7 +10,9 @@
     [int]$IngestRate = 0,
     [int]$IngestSeconds = 30,
     [int]$IngestBatch = 50,
-    [switch]$Rich
+    [switch]$Rich,
+    [switch]$RichSkipSet,
+    [switch]$RichSkipGroups
 )
 $ErrorActionPreference = "Stop"
 Set-Location -Path $PSScriptRoot
@@ -191,6 +193,8 @@ if (-not $SkipIngest) {
             "--url", "http://ingestion:8000/capture", "--sr", "Server=starrocks;Port=9030;User ID=root;Database=analytics;ConnectionReset=false")
         if ($s.Marker) { $toolArgs += "--marker" }
         if ($Rich) { $toolArgs += "--rich" }
+        if ($RichSkipSet) { $toolArgs += "--rich-skip-set" }
+        if ($RichSkipGroups) { $toolArgs += "--rich-skip-groups" }
         try { ToolInNetwork @toolArgs } finally { Stop-StatsSampler $job $statsFile $s.Name }
     }
 }
