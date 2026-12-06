@@ -469,8 +469,15 @@ S3 destinations export one UTC day at a time from StarRocks, not Kafka. The job 
   sign-in but in their own window. Mail goes through the alert SMTP settings; links point at
   `Auth__PublicUrl`.
 - **Project selection:** session requests name the project in `X-Project-Id`; membership comes from
-  `organization_members` (owner, admin, member). Role changes, removals and password changes invalidate
-  the cached session immediately.
+  `organization_members` (owner, admin, editor, viewer; `member` is a deprecated input alias for
+  `editor`). Owners and admins see every organization project; editors and viewers can be restricted
+  through `member_projects` and `all_projects=false`. Role, access, membership, project creation and
+  project deletion changes invalidate the cached session immediately on the handling instance.
+- **Account deletion:** `POST /api/v1/auth/account/delete` verifies the password and typed email,
+  deletes the user in one PostgreSQL transaction, keeps project content with a null creator, scrubs
+  the user's email from alert and digest recipient arrays, anonymizes `platform_audit.actor_email`,
+  and clears sessions plus the cookie. Last owners with other members are refused; sole-member
+  organizations require `delete_organizations=true` and go through the normal project-deletion queue.
 - **Least privilege in StarRocks:** the Query API connects as a SELECT-only user; the deletion job has
   SELECT and DELETE. `root` is used only by init scripts and tests.
 - **CORS** on the Query API is off unless configured; the dashboard is served from the same origin.
