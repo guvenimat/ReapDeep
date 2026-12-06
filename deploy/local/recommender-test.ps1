@@ -108,6 +108,7 @@ try {
     Check "co_viewed for shirt: tee first (3 people), then chinos and dress -> $($co -join ', ')" ($co[0] -eq $B -and $co -contains $C -and $co -contains $D)
     Check "anonymous view before identify counts for the merged person (shirt-chinos needs both of them)" ($co -contains $C)
     Check "bought_together for shirt: boots" (@($detail.bought_together | ForEach-Object { $_.item_id }) -contains $E)
+    Check "catalog detail carries the same reasons" ($detail.co_viewed[0].reason -eq "Often viewed together with Shirt" -and @($detail.bought_together | Where-Object { $_.item_id -eq $E })[0].reason -eq "Often bought together with Shirt")
     $models = (S GET "/recommendations/models").Json.models
     Check "all six models have a calculation" (@($models).Count -eq 6)
 
@@ -116,6 +117,9 @@ try {
     $r = Reco "model=co_viewed&item_id=$A&limit=3"
     $ids = Ids $r
     Check "co_viewed: tee and chinos, never the out-of-stock dress or the item itself -> $($ids -join ', ')" ($served -and $ids[0] -eq $B -and $ids -contains $C -and $ids -notcontains $D -and $ids -notcontains $A)
+    Check "co_viewed reason names the source item" ($r.Json.items[0].reason -eq "Often viewed together with Shirt")
+    $pop = Reco "model=popular&limit=1"
+    Check "popular reason is fixed" ($pop.Json.items[0].reason -eq "Popular in the last 30 days")
     $long = Reco "model=co_viewed&item_id=$A&limit=6"
     Check "a short list is filled with popular items, marked as such -> $((Ids $long) -join ', ')" ((Ids $long) -contains $F -and @($long.Json.items | Where-Object { $_.item_id -eq $F })[0].source -eq "popular" -and $long.Json.items[0].source -eq "co_viewed")
     Check "items carry catalog fields (title, price, category)" ($r.Json.items[0].title -eq "Tee" -and $r.Json.items[0].price -eq 19)
@@ -175,6 +179,7 @@ try {
     Check "max_per_category=1: one item per category -> $($cats -join ', ')" ($capped.Status -eq 200 -and @($cats).Count -ge 2 -and @($cats | Select-Object -Unique).Count -eq @($cats).Count)
     $cold = Reco "model=co_viewed&item_id=$G&limit=2&fallback=content"
     Check "fallback=content: a cold item gets the shirt (same category, shared title word, same price) first -> $((Ids $cold) -join ', ')" ((Ids $cold)[0] -eq $A -and $cold.Json.items[0].source -eq "content")
+    Check "content reason names the source and category" ($cold.Json.items[0].reason -eq "Similar to Shirt Linen in apparel-$tag")
     Check "without fallback=content a cold item gets popular items" ((Reco "model=co_viewed&item_id=$G&limit=2").Json.items[0].source -eq "popular")
     Check "max_per_category=0 -> 400" ((Reco "model=popular&max_per_category=0").Status -eq 400)
     Check "unknown fallback -> 400" ((Reco "model=co_viewed&item_id=$H&fallback=random").Status -eq 400)
@@ -238,6 +243,8 @@ try {
     $mine = $null
     Check "a signed request returns the person's list: boots, bought with the shirt they viewed" (WaitFor { $script:mine = ForYou "user-$tag"; $script:mine.Status -eq 200 -and (Personal $script:mine) -contains $E } 90)
     Check "viewed items can come back, out-of-stock ones never -> $((Personal $mine) -join ', ')" ((Personal $mine) -contains $A -and (Personal $mine) -contains $C -and (Ids $mine) -notcontains $B -and (Ids $mine) -notcontains $D)
+    $personalReasons = @($mine.Json.items | Where-Object { $_.source -eq "for_you" } | ForEach-Object { $_.reason })
+    Check "for_you reason is personal without naming history items" ($personalReasons.Count -gt 0 -and @($personalReasons | Where-Object { $_ -ne "Picked for you based on your recent activity" }).Count -eq 0 -and ($personalReasons -join " ") -notmatch "Shirt|Chinos|Boots")
     Check "the response is private and never cached by proxies" ($mine.CacheControl -match "private" -and $mine.CacheControl -match "no-store")
     Check "the anonymous id of the same person gets the same list" (((Ids (ForYou "anon-$tag")) -join ",") -eq ((Ids $mine) -join ","))
     $buyerReco = ForYou "b1-$tag"
