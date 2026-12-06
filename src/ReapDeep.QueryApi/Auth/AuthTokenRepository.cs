@@ -1,7 +1,17 @@
 using Dapper;
 using Npgsql;
+using ReapDeep.QueryApi.Sso;
 
 namespace ReapDeep.QueryApi.Auth;
+
+public enum ResetSignInOutcome
+{
+    SignedIn,
+    Invalid,
+    SsoRequired,
+}
+
+public readonly record struct ResetSignInResult(ResetSignInOutcome Outcome, long UserId);
 
 public sealed class AuthTokenRepository(NpgsqlDataSource db)
 {
@@ -38,24 +48,36 @@ public sealed class AuthTokenRepository(NpgsqlDataSource db)
             """, new { TokenHash = tokenHash });
     }
 
-    public async Task<long?> ConsumeAsync(string tokenHash, string passwordHash, CancellationToken ct)
+    public async Task<ResetSignInResult> ConsumeAndSignInAsync(string tokenHash, string passwordHash, string sessionTokenHash, DateTime expiresAt,
+        CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
-        var userId = await conn.ExecuteScalarAsync<long?>("""
-            UPDATE auth_tokens SET used_at = now()
+        var userId = await conn.QuerySingleOrDefaultAsync<long?>("""
+            SELECT user_id FROM auth_tokens
             WHERE token_hash = @TokenHash AND used_at IS NULL AND expires_at > now()
-            RETURNING user_id
+            FOR UPDATE
             """, new { TokenHash = tokenHash }, tx);
-        if (userId is null) return null;
+        if (userId is null) return new(ResetSignInOutcome.Invalid, 0);
+
+        var memberships = await conn.QueryAsync<MembershipEnforcementRecord>("""
+            SELECT m.role, o.sso_enforced AS enforced
+            FROM organizations o JOIN organization_members m ON m.organization_id = o.id
+            WHERE m.user_id = @UserId
+            FOR SHARE OF o
+            """, new { UserId = userId.Value }, tx);
+        if (SsoRules.PasswordSignInBlocked(memberships.Select(row => (row.Role, row.Enforced))))
+            return new(ResetSignInOutcome.SsoRequired, userId.Value);
 
         await conn.ExecuteAsync("""
+            UPDATE auth_tokens SET used_at = now() WHERE token_hash = @TokenHash;
             UPDATE users SET password_hash = @Hash WHERE id = @UserId;
             UPDATE auth_tokens SET used_at = now() WHERE user_id = @UserId AND used_at IS NULL;
             DELETE FROM sessions WHERE user_id = @UserId;
-            """, new { UserId = userId.Value, Hash = passwordHash }, tx);
+            INSERT INTO sessions (token_hash, user_id, expires_at, auth_method) VALUES (@SessionHash, @UserId, @ExpiresAt, 'password');
+            """, new { TokenHash = tokenHash, UserId = userId.Value, Hash = passwordHash, SessionHash = sessionTokenHash, ExpiresAt = expiresAt }, tx);
         await tx.CommitAsync(ct);
-        return userId;
+        return new(ResetSignInOutcome.SignedIn, userId.Value);
     }
 
     public async Task<InviteContextRecord?> InviteContextAsync(long projectId, long inviterId, long userId, CancellationToken ct)

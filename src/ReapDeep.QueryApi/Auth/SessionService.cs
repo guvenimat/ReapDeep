@@ -1,5 +1,4 @@
 using ReapDeep.QueryApi.Infrastructure;
-using ReapDeep.QueryApi.Sso;
 using ReapDeep.ServiceDefaults;
 
 namespace ReapDeep.QueryApi.Auth;
@@ -13,7 +12,7 @@ public enum PasswordSignInOutcome
 
 public sealed record PasswordSignInResult(PasswordSignInOutcome Outcome, MeResponse? Me);
 
-public sealed class SessionService(AccountRepository accounts, AuthCache cache, AuthOptions options, RegionOptions regions, SsoRepository sso,
+public sealed class SessionService(AccountRepository accounts, AuthTokenRepository tokens, AuthCache cache, AuthOptions options, RegionOptions regions,
     ILogger<SessionService> log)
 {
     public const string CookieName = "rd_session";
@@ -46,19 +45,39 @@ public sealed class SessionService(AccountRepository accounts, AuthCache cache, 
         var credentials = await accounts.FindCredentialsAsync(NormalizeEmail(email), ct);
         if (!PasswordHasher.Verify(password, credentials?.PasswordHash) || credentials is null)
             return new(PasswordSignInOutcome.InvalidCredentials, null);
-        if (await sso.IsPasswordSignInBlockedAsync(credentials.Id, ct)) return new(PasswordSignInOutcome.SsoRequired, null);
-        return new(PasswordSignInOutcome.SignedIn, await SignInUserAsync(ctx, credentials.Id));
+        var token = AuthTokens.NewToken();
+        var hash = AuthTokens.Hash(token);
+        var expires = DateTime.UtcNow + _lifetime;
+        if (!await accounts.TryCreatePasswordSessionAsync(credentials.Id, hash, expires, ct)) return new(PasswordSignInOutcome.SsoRequired, null);
+        ctx.Response.Cookies.Append(CookieName, token, CookieOptions(expires));
+        return await accounts.FindSessionAsync(hash, ct) is { } me
+            ? new(PasswordSignInOutcome.SignedIn, me with { CurrentRegion = regions.Current })
+            : new(PasswordSignInOutcome.InvalidCredentials, null);
     }
 
-    public async Task<MeResponse?> SignInUserAsync(HttpContext ctx, long userId) => await SignInUserAsync(ctx, userId, "password", _lifetime);
+    public async Task<PasswordSignInResult> ResetPasswordAsync(HttpContext ctx, string token, string newPassword)
+    {
+        var ct = ctx.RequestAborted;
+        var sessionToken = AuthTokens.NewToken();
+        var sessionHash = AuthTokens.Hash(sessionToken);
+        var expires = DateTime.UtcNow + _lifetime;
+        var result = await tokens.ConsumeAndSignInAsync(AuthTokens.Hash(token), PasswordHasher.Hash(newPassword), sessionHash, expires, ct);
+        if (result.Outcome == ResetSignInOutcome.SsoRequired) return new(PasswordSignInOutcome.SsoRequired, null);
+        if (result.Outcome != ResetSignInOutcome.SignedIn) return new(PasswordSignInOutcome.InvalidCredentials, null);
+        await InvalidateUserAsync(result.UserId);
+        ctx.Response.Cookies.Append(CookieName, sessionToken, CookieOptions(expires));
+        return await accounts.FindSessionAsync(sessionHash, ct) is { } me
+            ? new(PasswordSignInOutcome.SignedIn, me with { CurrentRegion = regions.Current })
+            : new(PasswordSignInOutcome.InvalidCredentials, null);
+    }
 
-    public async Task<MeResponse?> SignInUserAsync(HttpContext ctx, long userId, string authMethod, TimeSpan lifetime)
+    public async Task<MeResponse?> SignInUserAsync(HttpContext ctx, long userId, string authMethod, TimeSpan lifetime, long? organizationId)
     {
         var ct = ctx.RequestAborted;
         var token = AuthTokens.NewToken();
         var hash = AuthTokens.Hash(token);
         var expires = DateTime.UtcNow + lifetime;
-        await accounts.CreateSessionAsync(userId, hash, expires, authMethod, ct);
+        await accounts.CreateSessionAsync(userId, hash, expires, authMethod, organizationId, ct);
         ctx.Response.Cookies.Append(CookieName, token, CookieOptions(expires));
         return await accounts.FindSessionAsync(hash, ct) is { } me ? me with { CurrentRegion = regions.Current } : null;
     }
