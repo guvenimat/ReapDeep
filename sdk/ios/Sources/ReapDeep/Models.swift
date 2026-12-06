@@ -105,6 +105,7 @@ public struct RecommendationItem: Codable, Equatable, Sendable {
     public let imageUrl: String
     public let score: Double
     public let source: String
+    public let reason: String?
 
     enum CodingKeys: String, CodingKey {
         case itemId = "item_id"
@@ -116,6 +117,7 @@ public struct RecommendationItem: Codable, Equatable, Sendable {
         case imageUrl = "image_url"
         case score
         case source
+        case reason
     }
 }
 

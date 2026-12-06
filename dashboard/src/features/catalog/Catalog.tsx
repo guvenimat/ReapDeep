@@ -274,6 +274,7 @@ function RecommendationList({ title, items, testId }: { title: string; items: Re
             <span className="truncate">{r.title} <span className="muted small">{r.category}</span>{!r.in_stock && <span className="muted small"> · out of stock</span>}</span>
             <span className="tabular muted">{r.score.toFixed(3)}</span>
           </div>
+          {r.reason && <div className="muted small" data-reason={r.reason}>{r.reason}</div>}
           <div className="path-bar-track"><div className="path-bar" style={{ width: `${Math.max(2, (r.score / max) * 100)}%` }} /></div>
         </div>
       ))}

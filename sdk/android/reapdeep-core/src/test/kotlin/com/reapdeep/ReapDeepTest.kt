@@ -348,13 +348,14 @@ class ReapDeepTest {
 
     @Test
     fun `recommend builds the query and decodes items`() {
-        val response = """{"model":"co_viewed","item_id":"sku-1","items":[{"item_id":"sku-2","title":"Scarf","category":"shoes","price":29.5,"currency":"EUR","url":"/p/2","image_url":"/i/2.png","score":0.4,"source":"co_viewed"}]}"""
+        val response = """{"model":"co_viewed","item_id":"sku-1","items":[{"item_id":"sku-2","title":"Scarf","category":"shoes","price":29.5,"currency":"EUR","url":"/p/2","image_url":"/i/2.png","score":0.4,"source":"co_viewed","reason":"Often viewed together with Shirt"}]}"""
         val (client, transport) = makeClient { _ ->
             TransportResponse(200, body = response.toByteArray(StandardCharsets.UTF_8))
         }
         val items = client.recommend(RecommendOptions(model = "co_viewed", itemId = "sku 1", limit = 4))
         assertEquals(listOf("sku-2"), items.map { it.itemId })
         assertEquals(29.5, items.single().price)
+        assertEquals("Often viewed together with Shirt", items.single().reason)
         val url = transport.requests.single().url
         assertTrue(url.contains("/recommend?"))
         assertTrue(url.contains("model=co_viewed"))

@@ -258,7 +258,7 @@ final class ReapDeepTests: XCTestCase {
     }
 
     func testRecommendBuildsQueryAndDecodesItems() {
-        let response = #"{"model":"co_viewed","item_id":"sku-1","items":[{"item_id":"sku-2","title":"Scarf","category":"shoes","price":29.5,"currency":"EUR","url":"/p/2","image_url":"/i/2.png","score":0.4,"source":"co_viewed"}]}"#
+        let response = #"{"model":"co_viewed","item_id":"sku-1","items":[{"item_id":"sku-2","title":"Scarf","category":"shoes","price":29.5,"currency":"EUR","url":"/p/2","image_url":"/i/2.png","score":0.4,"source":"co_viewed","reason":"Often viewed together with Shirt"}]}"#
         let (client, transport) = makeClient { _ in .success(HTTPResponse(statusCode: 200, headers: [:], body: Data(response.utf8))) }
         let expectation = expectation(description: "recommend")
         client.recommend(RecommendOptions(model: "co_viewed", itemId: "sku 1", limit: 4)) { result in
@@ -266,6 +266,7 @@ final class ReapDeepTests: XCTestCase {
             case .success(let items):
                 XCTAssertEqual(items.map(\.itemId), ["sku-2"])
                 XCTAssertEqual(items[0].price, 29.5)
+                XCTAssertEqual(items[0].reason, "Often viewed together with Shirt")
             case .failure(let error):
                 XCTFail("\(error)")
             }

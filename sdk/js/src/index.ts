@@ -34,6 +34,7 @@ export interface RecommendedItem {
   image_url: string
   score: number
   source: RecommendationModel | 'for_you' | 'content'
+  reason?: string
 }
 
 export interface RecommendationContext {

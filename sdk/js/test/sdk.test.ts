@@ -268,7 +268,7 @@ describe('commerce', () => {
 
   it('recommend calls the recommender with the public key and returns its items', async () => {
     const rd = client({ recommendHost: 'http://reco.local/' })
-    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ items: [{ item_id: 'sku-2', score: 0.4 }] }) })
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ items: [{ item_id: 'sku-2', score: 0.4, reason: 'Often viewed together with Shirt' }] }) })
 
     const items = await rd.recommend({ model: 'co_viewed', itemId: 'sku 1', limit: 4 })
 
@@ -277,6 +277,7 @@ describe('commerce', () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({ api_key: 'pk_test', model: 'co_viewed', item_id: 'sku 1', limit: '4' })
     expect(fetchMock.mock.calls[0][1]).toBeUndefined()
     expect(items.map((i) => i.item_id)).toEqual(['sku-2'])
+    expect(items[0]!.reason).toBe('Often viewed together with Shirt')
   })
 
   it('recommend fails clearly without recommendHost or on an error response', async () => {

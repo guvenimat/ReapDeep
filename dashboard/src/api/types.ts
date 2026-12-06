@@ -192,7 +192,7 @@ export interface CatalogItem {
 export interface CatalogItemInput {
   item_id: string; title: string; category?: string; price?: number | null; currency?: string; in_stock?: boolean; url?: string; image_url?: string
 }
-export interface RecommendedCatalogItem { item_id: string; title: string; category: string; in_stock: boolean; score: number }
+export interface RecommendedCatalogItem { item_id: string; title: string; category: string; in_stock: boolean; score: number; reason?: string }
 export interface CatalogItemDetail { item: CatalogItem; co_viewed: RecommendedCatalogItem[]; bought_together: RecommendedCatalogItem[] }
 export type RecommendationModel = 'popular' | 'trending' | 'co_viewed' | 'bought_together' | 'co_viewed_weighted' | 'co_viewed_session'
 export interface ModelRun { model: RecommendationModel; calculated_at: string; calculation_ms: number; source_items: number }

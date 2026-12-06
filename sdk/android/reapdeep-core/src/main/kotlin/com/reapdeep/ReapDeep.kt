@@ -381,6 +381,7 @@ class ReapDeep internal constructor(
                         imageUrl = item.optString("image_url"),
                         score = item.optDouble("score"),
                         source = item.optString("source"),
+                        reason = item.optString("reason").takeIf { it.isNotEmpty() },
                     ),
                 )
             }

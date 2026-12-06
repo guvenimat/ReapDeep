@@ -13,7 +13,7 @@ public sealed record ItemRow(
     string Url, string ImageUrl, JsonElement Attributes, DateTime UpdatedAt);
 public sealed record ItemsResponse(List<ItemRow> Items, string? NextCursor, long Total, long InStock, List<string> Categories);
 
-public sealed record RecommendedItem(string ItemId, string Title, string Category, bool InStock, double Score);
+public sealed record RecommendedItem(string ItemId, string Title, string Category, bool InStock, double Score, string Reason);
 public sealed record ItemDetail(ItemRow Item, List<RecommendedItem> CoViewed, List<RecommendedItem> BoughtTogether);
 
 public sealed record ModelRun(string Model, DateTime CalculatedAt, int CalculationMs, int SourceItems);

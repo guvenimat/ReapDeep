@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using ReapDeep.Analytics.Recommendations;
 using ReapDeep.Analytics.Sql;
 
 namespace ReapDeep.Recommender.Recommendations;
@@ -10,7 +11,7 @@ public readonly record struct Candidate(string ItemId, double Score);
 public readonly record struct HistoryItem(string ItemId, int Weight, long At);
 
 public sealed record RecommendedItem(
-    string ItemId, string Title, string Category, decimal? Price, string Currency, string Url, string ImageUrl, double Score, string Source);
+    string ItemId, string Title, string Category, decimal? Price, string Currency, string Url, string ImageUrl, double Score, string Source, string Reason);
 
 public sealed class CatalogSnapshot(
     FrozenDictionary<string, CatalogItem> items,
@@ -43,7 +44,7 @@ public sealed class CatalogSnapshot(
     public List<RecommendedItem> Recommend(string model, string? itemId, string? category, int limit, int? maxPerCategory = null,
         bool contentFallback = false)
     {
-        var pick = new Picker(this, category, limit, maxPerCategory);
+        var pick = new Picker(this, category, limit, maxPerCategory, itemId);
         if (itemId is not null) pick.Taken.Add(itemId);
 
         var isSimilar = RecommendationSql.ItemModels.Contains(model);
@@ -83,7 +84,7 @@ public sealed class CatalogSnapshot(
             }
         }
 
-        var pick = new Picker(this, category, limit, maxPerCategory);
+        var pick = new Picker(this, category, limit, maxPerCategory, null);
         pick.Taken.UnionWith(bought);
         var ranked = scores.OrderByDescending(s => s.Value).ThenBy(s => s.Key, StringComparer.Ordinal)
             .Select(s => new Candidate(s.Key, Math.Round(s.Value, 6))).ToArray();
@@ -120,12 +121,18 @@ public sealed class CatalogSnapshot(
         return (double)shared / (a.Count + b.Count - shared);
     }
 
-    sealed class Picker(CatalogSnapshot snapshot, string? category, int limit, int? maxPerCategory)
+    sealed class Picker(CatalogSnapshot snapshot, string? category, int limit, int? maxPerCategory, string? sourceItemId)
     {
         readonly Dictionary<string, int> _perCategory = new(StringComparer.OrdinalIgnoreCase);
         public readonly List<RecommendedItem> Result = new(limit);
         public readonly HashSet<string> Taken = new(StringComparer.Ordinal);
         public bool Full => Result.Count >= limit;
+
+        string ReasonFor(string source, CatalogItem item)
+        {
+            var sourceItem = sourceItemId is { } id ? snapshot.Item(id) : null;
+            return RecommendationReason.For(source, sourceItem?.Title, sourceItem?.Category, item.Category);
+        }
 
         public void Take(Candidate[] candidates, string source, string? categoryOverride = null)
         {
@@ -138,7 +145,8 @@ public sealed class CatalogSnapshot(
                 if (maxPerCategory is { } max && _perCategory.GetValueOrDefault(item.Category) >= max) continue;
                 Taken.Add(c.ItemId);
                 _perCategory[item.Category] = _perCategory.GetValueOrDefault(item.Category) + 1;
-                Result.Add(new RecommendedItem(item.ItemId, item.Title, item.Category, item.Price, item.Currency, item.Url, item.ImageUrl, c.Score, source));
+                Result.Add(new RecommendedItem(item.ItemId, item.Title, item.Category, item.Price, item.Currency, item.Url, item.ImageUrl, c.Score, source,
+                    ReasonFor(source, item)));
             }
         }
     }
