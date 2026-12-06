@@ -123,14 +123,39 @@ export interface GroupTypeRow { name: string; created_at: string }
 export interface GroupTypesResponse { group_types: GroupTypeRow[] }
 
 export type PropertyType = 'string' | 'number' | 'boolean' | 'datetime'
-export interface PropertyDefinition { name: string; type: PropertyType | null; last_seen_at: string }
+export interface PropertyDefinition { name: string; type: PropertyType | null; last_seen_at: string; description: string }
 export interface Metadata {
-  events: { name: string; last_seen_at: string }[]
+  events: { name: string; last_seen_at: string; description: string }[]
   event_columns: string[]
   event_properties: PropertyDefinition[]
   person_properties: PropertyDefinition[]
   group_types: GroupTypeMetadata[]
 }
+
+export interface SimilarEventPair { a: string; b: string; reason: 'same_normalized_name' | 'similar_spelling' | 'synonym' }
+export interface TypeConflict { scope: 'event' | 'person'; name: string; types: PropertyType[]; property_type: PropertyType | null }
+export interface PropertyRef { scope: 'event' | 'person'; name: string }
+export interface MissingDescriptions { events: string[]; properties: PropertyRef[]; events_total: number; properties_total: number }
+export interface SchemaReport {
+  similar_events: SimilarEventPair[]
+  type_conflicts: TypeConflict[]
+  missing_descriptions: MissingDescriptions
+}
+export interface SchemaSuggestionDescription { kind: 'event' | 'property'; scope?: 'event' | 'person'; name: string; description: string }
+export interface SchemaSuggestionMerge { a: string; b: string; note: string }
+export interface SchemaSuggestionSensitiveName { scope: 'event' | 'person'; name: string; reason: string }
+export interface SchemaSuggestions {
+  descriptions: SchemaSuggestionDescription[]
+  merge_notes: SchemaSuggestionMerge[]
+  sensitive_names: SchemaSuggestionSensitiveName[]
+  model: string
+  cached: boolean
+}
+export interface SensitiveFinding {
+  id: number; scope: 'event' | 'person'; property: string; kind: 'email' | 'phone' | 'national_id' | 'card'
+  example_event: string; hits: number; first_seen_at: string; last_seen_at: string
+}
+export interface SensitiveFindingsResponse { findings: SensitiveFinding[] }
 
 export interface User { id: number; email: string; name: string }
 export interface Project { id: number; name: string; organization_id: number; organization_name: string; role: 'owner' | 'admin' | 'editor' | 'viewer'; timezone: string; data_region: string }
@@ -340,7 +365,7 @@ export interface SampleSize {
 
 export type ProjectDetail = {
   id: number; name: string; organization_id: number; organization_name: string; timezone: string; public_key: string; created_at: string
-  anonymize_ip: boolean; ingest_events_per_second: number | null; retention_days: number; data_region: string
+  anonymize_ip: boolean; sensitive_data_scan: boolean; ingest_events_per_second: number | null; retention_days: number; data_region: string
   recommendation_secret?: string | null
   ai_features?: AiFeature[] | null; ai_model?: string | null; ingest_url?: string | null
 }

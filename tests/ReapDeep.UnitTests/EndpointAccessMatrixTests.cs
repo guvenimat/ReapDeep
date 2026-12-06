@@ -130,6 +130,11 @@ GET /api/v1/insights Project
 POST /api/v1/insights Editor
 PUT /api/v1/insights/{id:long} Editor
 DELETE /api/v1/insights/{id:long} Editor
+GET /api/v1/data-quality/schema Project
+GET /api/v1/data-quality/sensitive Project
+DELETE /api/v1/data-quality/sensitive/{id:long} Editor
+PUT /api/v1/definitions/events/{name}/description Editor
+PUT /api/v1/definitions/properties/{scope}/{name}/description Editor
 GET /api/v1/members AnyUser
 POST /api/v1/members Manager
 PATCH /api/v1/members/{userId:long} Manager

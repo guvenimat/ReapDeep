@@ -1,0 +1,12 @@
+using ReapDeep.Analytics.DataQuality;
+
+namespace ReapDeep.QueryApi.DataQuality;
+
+public sealed record DefinitionDescriptionBody(string? Description);
+public sealed record MissingDescriptions(List<string> Events, List<PropertyRef> Properties, int EventsTotal, int PropertiesTotal);
+public sealed record PropertyRef(string Scope, string Name);
+public sealed record SchemaReport(List<SimilarEventPair> SimilarEvents, List<TypeConflict> TypeConflicts, MissingDescriptions MissingDescriptions);
+public sealed record SensitiveFindingRow(long Id, string Scope, string Property, string Kind, string ExampleEvent, long Hits,
+    DateTime FirstSeenAt, DateTime LastSeenAt);
+public sealed record SensitiveFindingsResponse(List<SensitiveFindingRow> Findings);
+public sealed record SensitiveScanRequest(bool? SensitiveDataScan);

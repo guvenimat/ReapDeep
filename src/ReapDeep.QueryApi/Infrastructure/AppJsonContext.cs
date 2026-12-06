@@ -11,6 +11,7 @@ using ReapDeep.QueryApi.Auth;
 using ReapDeep.QueryApi.Catalog;
 using ReapDeep.QueryApi.Cohorts;
 using ReapDeep.QueryApi.Currency;
+using ReapDeep.QueryApi.DataQuality;
 using ReapDeep.QueryApi.Destinations;
 using ReapDeep.QueryApi.Deletion;
 using ReapDeep.QueryApi.Experiments;
@@ -89,6 +90,15 @@ namespace ReapDeep.QueryApi.Infrastructure;
 [JsonSerializable(typeof(GroupDetail))]
 [JsonSerializable(typeof(GroupTypeMetadata))]
 [JsonSerializable(typeof(MetadataResponse))]
+[JsonSerializable(typeof(DefinitionDescriptionBody))]
+[JsonSerializable(typeof(SchemaReport))]
+[JsonSerializable(typeof(MissingDescriptions))]
+[JsonSerializable(typeof(PropertyRef))]
+[JsonSerializable(typeof(ReapDeep.Analytics.DataQuality.SimilarEventPair))]
+[JsonSerializable(typeof(ReapDeep.Analytics.DataQuality.TypeConflict))]
+[JsonSerializable(typeof(SensitiveFindingRow))]
+[JsonSerializable(typeof(SensitiveFindingsResponse))]
+[JsonSerializable(typeof(SensitiveScanRequest))]
 [JsonSerializable(typeof(LoginRequest))]
 [JsonSerializable(typeof(ForgotPasswordRequest))]
 [JsonSerializable(typeof(AuthTokenRequest))]
