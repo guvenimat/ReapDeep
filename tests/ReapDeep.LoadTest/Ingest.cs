@@ -9,7 +9,7 @@ using MySqlConnector;
 
 namespace ReapDeep.LoadTest;
 
-sealed record IngestRun(string Name, string Url, string Key, int Rate, int Seconds, int Batch, string RunId, string StarRocks, bool Marker);
+sealed record IngestRun(string Name, string Url, string Key, int Rate, int Seconds, int Batch, string RunId, string StarRocks, bool Marker, bool Rich);
 
 static class Ingest
 {
@@ -78,6 +78,7 @@ static class Ingest
                     using var req = new HttpRequestMessage(HttpMethod.Post, o.Url) { Content = new ByteArrayContent(payload) };
                     req.Content.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
                     req.Headers.TryAddWithoutValidation("User-Agent", UserAgents[index % UserAgents.Length]);
+                    if (o.Rich) req.Headers.TryAddWithoutValidation("X-Forwarded-For", "203.0.113.10");
                     using var resp = await http.SendAsync(req);
                     var body = await resp.Content.ReadAsByteArrayAsync();
                     latencies[index] = Stopwatch.GetElapsedTime(sw).TotalMilliseconds;
@@ -237,6 +238,25 @@ static class Ingest
                 w.WriteString("plan", Plans[(int)((r >> 40) % (ulong)Plans.Length)]);
                 w.WriteString("ab_test", (r >> 44) % 2 == 0 ? "control" : "variant_b");
                 w.WriteNumber("cart_value", (double)((r >> 48) % 50_000) / 100);
+                if (o.Rich)
+                {
+                    if ((r >> 3) % 10 == 0)
+                    {
+                        w.WriteStartObject("$set");
+                        w.WriteString("perf_tier", Plans[(int)((r >> 12) % (ulong)Plans.Length)]);
+                        w.WriteString("perf_region", (r >> 16) % 2 == 0 ? "eu" : "us");
+                        w.WriteNumber("perf_score", (r >> 20) % 100);
+                        w.WriteEndObject();
+                    }
+                    if ((r >> 5) % 10 < 3)
+                    {
+                        w.WriteStartObject("$groups");
+                        w.WriteString("company", $"g{visitor % 2000}");
+                        w.WriteEndObject();
+                    }
+                    if ((r >> 7) % 100 == 0) w.WriteString("contact", $"perf.user{visitor}@example.com");
+                    if ((r >> 9) % 100 == 0) w.WriteString("phone", $"+90 100 000 00 0{visitor % 10}");
+                }
                 w.WriteEndObject();
                 w.WriteEndObject();
             }
