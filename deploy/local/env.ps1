@@ -21,7 +21,7 @@
         CLICKHOUSE_PASSWORD = { [guid]::NewGuid().ToString('N') }
     }
     $existing = if (Test-Path $path) { [IO.File]::ReadAllText($path) } else { "" }
-    $missing = @($required.Keys | Where-Object { $existing -cnotmatch "(?m)^\s*$_\s*=" })
+    $missing = @($required.Keys | Where-Object { $existing -cnotmatch "(?m)^\s*$_\s*=\s*\S" })
     if ($missing.Count -gt 0) {
         $add = ($missing | ForEach-Object { "$_=$(& $required[$_])" }) -join "`n"
         if ($existing.Length -gt 0 -and -not $existing.EndsWith("`n")) { $add = "`n" + $add }
