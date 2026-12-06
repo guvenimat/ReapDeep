@@ -36,6 +36,7 @@ function ToolInNetwork { RunTool $true $args }
 function Append([string]$text) { Add-Content -Path $report -Value $text -Encoding utf8 }
 
 function Start-StatsSampler([string]$file) {
+    docker stats --no-stream --format "{{.Name}},{{.CPUPerc}},{{.MemUsage}}" | Add-Content -Path $file
     Start-Job -ArgumentList $file -ScriptBlock {
         param($file)
         while ($true) {
