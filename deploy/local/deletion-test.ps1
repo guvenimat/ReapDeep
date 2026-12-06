@@ -102,7 +102,7 @@ $ids = @($r1.Json.id, $r3.Json.id, $r4.Json.id)
 
 Write-Host "`n3) Batch job (interval 30 s, minimum age 20 s locally)"
 $done = WaitFor {
-    $list = (Key GET "/api/v1/deletion-requests").Json.deletion_requests
+    $list = (Sess GET "/api/v1/deletion-requests").Json.deletion_requests
     @($list | Where-Object { $ids -contains $_.id -and $_.processed_at }).Count -eq 3
 } 120
 Check "all three requests processed" $done
