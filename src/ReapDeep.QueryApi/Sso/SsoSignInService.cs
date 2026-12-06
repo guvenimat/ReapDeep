@@ -104,6 +104,7 @@ public sealed class SsoSignInService(SsoRepository repository, SsoService sso, O
             var name = string.IsNullOrWhiteSpace(result.Claims.Name) ? email.Split('@')[0] : result.Claims.Name.Trim();
             if (name.Length > 100) name = name[..100];
             var provision = await sso.ProvisionAsync(transaction.OrganizationId, issuer, result.Claims.Subject, email, name, ct);
+            if (provision.Outcome == SsoProvisionOutcome.SsoDisabled) return Failure(transaction.OrganizationId, 0, "other");
             if (provision.Outcome == SsoProvisionOutcome.NotAMember) return Failure(transaction.OrganizationId, provision.UserId, "not_a_member");
             if (await sessions.SignInUserAsync(ctx, provision.UserId, "oidc", options.SessionLifetime, transaction.OrganizationId) is null)
                 return Failure(transaction.OrganizationId, provision.UserId, "other");

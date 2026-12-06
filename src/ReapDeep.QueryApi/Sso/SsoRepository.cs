@@ -10,6 +10,7 @@ public enum SsoProvisionOutcome
     InvitationAccepted,
     Created,
     NotAMember,
+    SsoDisabled,
 }
 
 public readonly record struct SsoProvisionResult(SsoProvisionOutcome Outcome, long UserId);
@@ -67,9 +68,13 @@ public sealed class SsoRepository(NpgsqlDataSource db)
         CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        var organizationId = await conn.ExecuteScalarAsync<long>("SELECT organization_id FROM projects WHERE id = @ProjectId",
+            new { ProjectId = projectId }, tx);
+        await LockOrganizationAsync(conn, tx, organizationId, ct);
         await conn.ExecuteAsync("""
             INSERT INTO organization_sso (organization_id, protocol, enabled, issuer, client_id, client_secret_encrypted, default_role)
-            SELECT organization_id, 'oidc', @Enabled, @Issuer, @ClientId, @Secret, @DefaultRole FROM projects WHERE id = @ProjectId
+            VALUES (@OrganizationId, 'oidc', @Enabled, @Issuer, @ClientId, @Secret, @DefaultRole)
             ON CONFLICT (organization_id, protocol) DO UPDATE SET
                 enabled = EXCLUDED.enabled,
                 issuer = EXCLUDED.issuer,
@@ -77,16 +82,21 @@ public sealed class SsoRepository(NpgsqlDataSource db)
                 client_secret_encrypted = EXCLUDED.client_secret_encrypted,
                 default_role = EXCLUDED.default_role,
                 updated_at = now()
-            """, new { ProjectId = projectId, Enabled = enabled, Issuer = issuer, ClientId = clientId, Secret = secretEncrypted, DefaultRole = defaultRole });
+            """, new { OrganizationId = organizationId, Enabled = enabled, Issuer = issuer, ClientId = clientId, Secret = secretEncrypted, DefaultRole = defaultRole },
+            tx);
+        await tx.CommitAsync(ct);
     }
 
     public async Task DeleteOidcAsync(long projectId, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
-        await conn.ExecuteAsync("""
-            DELETE FROM organization_sso
-            WHERE organization_id = (SELECT organization_id FROM projects WHERE id = @ProjectId) AND protocol = 'oidc'
-            """, new { ProjectId = projectId });
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        var organizationId = await conn.ExecuteScalarAsync<long>("SELECT organization_id FROM projects WHERE id = @ProjectId",
+            new { ProjectId = projectId }, tx);
+        await LockOrganizationAsync(conn, tx, organizationId, ct);
+        await conn.ExecuteAsync("DELETE FROM organization_sso WHERE organization_id = @OrganizationId AND protocol = 'oidc'",
+            new { OrganizationId = organizationId }, tx);
+        await tx.CommitAsync(ct);
     }
 
     public async Task<string?> ReplaceDomainsAsync(long projectId, IReadOnlyList<string> domains, CancellationToken ct)
@@ -191,6 +201,11 @@ public sealed class SsoRepository(NpgsqlDataSource db)
         await using var conn = await db.OpenConnectionAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
         await LockOrganizationAsync(conn, tx, organizationId, ct);
+        var config = await conn.QuerySingleOrDefaultAsync<SsoConfigRecord>("""
+            SELECT protocol, enabled, issuer, client_id, client_secret_encrypted, default_role
+            FROM organization_sso WHERE organization_id = @OrganizationId AND protocol = @Protocol FOR SHARE
+            """, new { OrganizationId = organizationId, Protocol = protocol }, tx);
+        if (config is not { Enabled: true }) return new(SsoProvisionOutcome.SsoDisabled, 0);
 
         if (await conn.QuerySingleOrDefaultAsync<IdentityRecord>("""
                 SELECT user_id FROM user_identities
@@ -218,7 +233,7 @@ public sealed class SsoRepository(NpgsqlDataSource db)
             userId = await conn.ExecuteScalarAsync<long>(
                 "INSERT INTO users (email, name, password_hash, sso_only) VALUES (@Email, @Name, NULL, true) RETURNING id",
                 new { Email = email, Name = name }, tx);
-            await AddMembershipAsync(conn, tx, organizationId, userId, ct);
+            if (await AddMembershipAsync(conn, tx, organizationId, userId, ct) == 0) return new(SsoProvisionOutcome.SsoDisabled, userId);
             outcome = SsoProvisionOutcome.Created;
         }
         else
