@@ -5,6 +5,7 @@ using ReapDeep.Ingestion.Capture;
 using ReapDeep.Ingestion.Infrastructure;
 using ReapDeep.Ingestion.Projects;
 using ReapDeep.Replay;
+using ReapDeep.ServiceDefaults;
 
 namespace ReapDeep.Ingestion.Replay;
 
@@ -15,12 +16,14 @@ public static partial class ReplayEndpoint
     public static void MapReplay(this IEndpointRouteBuilder app) => app.MapPost("/replay", Replay);
 
     static async Task<IResult> Replay(HttpContext ctx, ProjectCache projects, ReplayQuota quota, ReplayRepository repository,
-        ReplayOptions options, IServiceProvider services, ILoggerFactory loggers)
+        ReplayOptions options, IServiceProvider services, RegionOptions regions, ILoggerFactory loggers)
     {
         if (await ReadAsync(ctx) is not { } req) return Error(StatusCodes.Status400BadRequest, IngestionErrors.InvalidJson);
         if (string.IsNullOrEmpty(req.ApiKey)) return Error(StatusCodes.Status400BadRequest, ReplayErrors.ApiKeyRequired);
         if (!projects.IsLoaded) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         if (!projects.TryGetProject(req.ApiKey, out var project)) return Results.Unauthorized();
+        if (ReapDeep.Analytics.RegionGuard.IsMisdirected(project.DataRegion, regions.Current))
+            return RegionResponses.Misdirected(project.DataRegion, regions.Host(project.DataRegion));
 
         if (req.SessionId is not { Length: > 0 } sessionId || !IdPattern.IsMatch(sessionId) || Encoding.UTF8.GetByteCount(sessionId) > 200)
             return Error(StatusCodes.Status400BadRequest, ReplayErrors.InvalidSessionId);

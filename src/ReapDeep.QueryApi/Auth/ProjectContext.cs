@@ -28,7 +28,7 @@ public static class KeyScopes
     public static readonly string[] All = [Read, CatalogWrite, Server];
 }
 
-public sealed record ProjectContext(long ProjectId, string TimeZoneId, TimeZoneInfo TimeZone, string? Role, long? UserId, string? KeyScope = null)
+public sealed record ProjectContext(long ProjectId, string TimeZoneId, TimeZoneInfo TimeZone, string? Role, long? UserId, string? KeyScope = null, string? DataRegion = null)
 {
     const string ItemKey = nameof(ProjectContext);
 
@@ -46,10 +46,10 @@ public sealed record ProjectContext(long ProjectId, string TimeZoneId, TimeZoneI
 
     public static void Set(HttpContext ctx, ProjectContext project) => ctx.Items[ItemKey] = project;
 
-    public static ProjectContext Create(long projectId, string timeZoneId, string? role, long? userId, ILogger log, string? keyScope = null)
+    public static ProjectContext Create(long projectId, string timeZoneId, string? role, long? userId, ILogger log, string? keyScope = null, string? dataRegion = null)
     {
-        if (TimeZoneInfo.TryFindSystemTimeZoneById(timeZoneId, out var tz)) return new ProjectContext(projectId, timeZoneId, tz, role, userId, keyScope);
+        if (TimeZoneInfo.TryFindSystemTimeZoneById(timeZoneId, out var tz)) return new ProjectContext(projectId, timeZoneId, tz, role, userId, keyScope, dataRegion);
         log.LogWarning("Project {Project}: unknown time zone {TimeZone}, falling back to UTC", projectId, timeZoneId);
-        return new ProjectContext(projectId, "UTC", TimeZoneInfo.Utc, role, userId, keyScope);
+        return new ProjectContext(projectId, "UTC", TimeZoneInfo.Utc, role, userId, keyScope, dataRegion);
     }
 }

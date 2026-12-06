@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.Extensions.Options;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using MySqlConnector;
@@ -44,6 +45,8 @@ public static class HostingExtensions
         services.AddExceptionHandler<ApiExceptionHandler>();
         services.AddProblemDetails();
 
+        services.AddOptions<RegionOptions>().BindConfiguration(RegionOptions.Section).Validated<RegionOptions, RegionOptionsValidator>();
+        services.AddSingleton<IValidateOptions<RegionOptions>, RegionOptionsCoverageValidator>();
         services.AddOptions<QueryApiOptions>().BindConfiguration(QueryApiOptions.Section).Validated<QueryApiOptions, QueryApiOptionsValidator>();
         services.AddOptions<GroupsOptions>().BindConfiguration(GroupsOptions.Section).Validated<GroupsOptions, GroupsOptionsValidator>();
         services.AddOptions<RedisOptions>().BindConfiguration(RedisOptions.Section).Validated<RedisOptions, RedisOptionsValidator>();

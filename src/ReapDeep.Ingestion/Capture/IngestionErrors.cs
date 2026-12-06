@@ -25,4 +25,7 @@ public static class IngestionErrors
 
     public static readonly ApiError RequestInProgress = new("ingestion.request_in_progress",
         "A request with this Idempotency-Key is still being processed; retry in a moment", IdempotencyKey.Header);
+
+    public static readonly ApiError WrongRegion = new("ingestion.wrong_region",
+        "This project's data is in another region; send events to the ingest_url in this response");
 }

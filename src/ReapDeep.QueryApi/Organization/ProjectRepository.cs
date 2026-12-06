@@ -6,7 +6,7 @@ namespace ReapDeep.QueryApi.Organization;
 public sealed class ProjectRepository(NpgsqlDataSource db)
 {
     const string Select = """
-        SELECT p.id, p.name, p.organization_id, o.name AS organization_name, p.timezone, p.public_key, p.created_at, p.anonymize_ip, p.ingest_events_per_second, p.retention_days, p.recommendation_secret
+        SELECT p.id, p.name, p.organization_id, o.name AS organization_name, p.timezone, p.public_key, p.created_at, p.anonymize_ip, p.ingest_events_per_second, p.retention_days, p.data_region, p.recommendation_secret
         FROM projects p JOIN organizations o ON o.id = p.organization_id
         """;
 
@@ -16,16 +16,16 @@ public sealed class ProjectRepository(NpgsqlDataSource db)
         return await conn.QuerySingleOrDefaultAsync<ProjectDetail>(Select + " WHERE p.id = @Id", new { Id = projectId });
     }
 
-    public async Task<ProjectDetail?> CreateAsync(long currentProjectId, string name, string timezone, string publicKey, CancellationToken ct)
+    public async Task<ProjectDetail?> CreateAsync(long currentProjectId, string name, string timezone, string publicKey, string dataRegion, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         var id = await conn.ExecuteScalarAsync<long?>("""
-            INSERT INTO projects (organization_id, name, public_key, timezone)
-            SELECT c.organization_id, @Name, @PublicKey, @Timezone FROM projects c
+            INSERT INTO projects (organization_id, name, public_key, timezone, data_region)
+            SELECT c.organization_id, @Name, @PublicKey, @Timezone, @DataRegion FROM projects c
             WHERE c.id = @CurrentProjectId
               AND NOT EXISTS (SELECT 1 FROM projects x WHERE x.organization_id = c.organization_id AND lower(x.name) = lower(@Name))
             RETURNING id
-            """, new { CurrentProjectId = currentProjectId, Name = name, PublicKey = publicKey, Timezone = timezone });
+            """, new { CurrentProjectId = currentProjectId, Name = name, PublicKey = publicKey, Timezone = timezone, DataRegion = dataRegion });
         return id is null ? null : await conn.QuerySingleAsync<ProjectDetail>(Select + " WHERE p.id = @Id", new { Id = id.Value });
     }
 

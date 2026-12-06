@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Threading.RateLimiting;
+using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Npgsql;
@@ -34,6 +35,8 @@ public static class HostingExtensions
             foreach (var cidr in forwarded.Networks) o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(cidr));
         });
         services.AddSingleton(forwarded);
+        services.AddOptions<RegionOptions>().BindConfiguration(RegionOptions.Section).Validated<RegionOptions, RegionOptionsValidator>();
+        services.AddSingleton<IValidateOptions<RegionOptions>, RegionOptionsCoverageValidator>();
         services.AddOptions<RecommenderOptions>().BindConfiguration(RecommenderOptions.Section).Validated<RecommenderOptions, RecommenderOptionsValidator>();
 
         var settings = cfg.GetSection(RecommenderOptions.Section).Get<RecommenderOptions>() ?? new();

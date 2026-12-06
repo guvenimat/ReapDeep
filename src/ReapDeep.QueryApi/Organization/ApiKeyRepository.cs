@@ -5,7 +5,7 @@ namespace ReapDeep.QueryApi.Organization;
 
 public sealed class ApiKeyRepository(NpgsqlDataSource db)
 {
-    public sealed record ActiveKey(long ProjectId, string Timezone, string Scope);
+    public sealed record ActiveKey(long ProjectId, string Timezone, string Scope, string DataRegion);
 
     const string Select = """
         SELECT k.id, k.name, k.key_prefix AS prefix, k.scope, u.email AS created_by, k.created_at, k.revoked_at
@@ -17,7 +17,7 @@ public sealed class ApiKeyRepository(NpgsqlDataSource db)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         return await conn.QuerySingleOrDefaultAsync<ActiveKey>("""
-            SELECT k.project_id, p.timezone, k.scope FROM api_keys k JOIN projects p ON p.id = k.project_id
+            SELECT k.project_id, p.timezone, k.scope, p.data_region FROM api_keys k JOIN projects p ON p.id = k.project_id
             WHERE k.key_hash = @KeyHash AND k.revoked_at IS NULL
             """, new { KeyHash = keyHash });
     }

@@ -10,6 +10,7 @@ export function AutocaptureCard({ project, canManage }: { project: Project; canM
   const setting = useQuery((signal) => api.autocapture(signal), [project.id, version])
   const action = useAction()
   const publicKey = detail.data?.public_key ?? 'pk_...'
+  const ingestUrl = detail.data?.ingest_url ?? 'https://ingest.example.com'
 
   const setEnabled = async (enabled: boolean) => {
     if (await action.run(() => api.setAutocapture(enabled))) setVersion((value) => value + 1)
@@ -18,7 +19,7 @@ export function AutocaptureCard({ project, canManage }: { project: Project; canM
   const snippet = `<script src="/reapdeep.min.js"></script>
 <script src="/reapdeep-autocapture.min.js"></script>
 <script>
-  const rd = reapdeep.init('${publicKey}', { apiHost: 'https://ingest.example.com' })
+  const rd = reapdeep.init('${publicKey}', { apiHost: '${ingestUrl}' })
   ReapDeepAutocapture.enable(rd)
 </script>`
 

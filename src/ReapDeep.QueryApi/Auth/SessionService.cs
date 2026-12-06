@@ -1,8 +1,9 @@
 using ReapDeep.QueryApi.Infrastructure;
+using ReapDeep.ServiceDefaults;
 
 namespace ReapDeep.QueryApi.Auth;
 
-public sealed class SessionService(AccountRepository accounts, AuthCache cache, AuthOptions options, ILogger<SessionService> log)
+public sealed class SessionService(AccountRepository accounts, AuthCache cache, AuthOptions options, RegionOptions regions, ILogger<SessionService> log)
 {
     public const string CookieName = "rd_session";
     readonly TimeSpan _lifetime = options.SessionLifetime;
@@ -15,16 +16,17 @@ public sealed class SessionService(AccountRepository accounts, AuthCache cache, 
         if (TokenHash(ctx.Request) is not { } hash) return null;
         var key = AuthCacheKeys.Session(hash);
         var (hit, cached) = await cache.GetAsync(key, AppJsonContext.Default.MeResponse);
-        if (hit) return cached;
+        if (hit) return cached is { } cachedMe ? cachedMe with { CurrentRegion = regions.Current } : null;
 
         var me = await accounts.FindSessionAsync(hash, ctx.RequestAborted);
+        if (me is not null) me = me with { CurrentRegion = regions.Current };
         await cache.SetAsync(key, me, AppJsonContext.Default.MeResponse, options.SessionCacheTtl, me?.User.Id);
         return me;
     }
 
     public ProjectContext? ResolveProject(MeResponse me, long projectId) =>
         me.Projects.FirstOrDefault(p => p.Id == projectId) is { } p
-            ? ProjectContext.Create(p.Id, p.Timezone, p.Role, me.User.Id, log)
+            ? ProjectContext.Create(p.Id, p.Timezone, p.Role, me.User.Id, log, dataRegion: p.DataRegion)
             : null;
 
     public async Task<MeResponse?> SignInAsync(HttpContext ctx, string email, string password)
@@ -43,7 +45,7 @@ public sealed class SessionService(AccountRepository accounts, AuthCache cache, 
         var expires = DateTime.UtcNow + _lifetime;
         await accounts.CreateSessionAsync(userId, hash, expires, ct);
         ctx.Response.Cookies.Append(CookieName, token, CookieOptions(expires));
-        return await accounts.FindSessionAsync(hash, ct);
+        return await accounts.FindSessionAsync(hash, ct) is { } me ? me with { CurrentRegion = regions.Current } : null;
     }
 
     public async Task SignOutAsync(HttpContext ctx)

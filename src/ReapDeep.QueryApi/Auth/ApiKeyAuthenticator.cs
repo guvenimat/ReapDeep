@@ -24,7 +24,7 @@ public sealed class ApiKeyAuthenticator(ApiKeyRepository keys, AuthCache cache, 
             found = await keys.FindActiveAsync(hash, ctx.RequestAborted);
             await cache.SetAsync(cacheKey, found, AppJsonContext.Default.ActiveKey, found is null ? options.UnknownApiKeyCacheTtl : options.ApiKeyCacheTtl);
         }
-        return found is null ? null : ProjectContext.Create(found.ProjectId, found.Timezone, role: null, userId: null, log, found.Scope);
+        return found is null ? null : ProjectContext.Create(found.ProjectId, found.Timezone, role: null, userId: null, log, found.Scope, found.DataRegion);
     }
 
     public Task InvalidateAsync(string keyHash) => cache.RemoveAsync(AuthCacheKeys.ApiKey(keyHash));

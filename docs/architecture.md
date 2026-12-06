@@ -17,7 +17,7 @@ The [README](../README.md) covers setup and usage.
 
 Other constraints: multi-tenant from day one, permissively licensed code dependencies only (MIT, Apache 2.0,
 BSD-2-Clause and the PostgreSQL License; no AGPL or BSL, which rules out MinIO, Redpanda and k6; the dashboard
-font, Inter, is SIL OFL 1.1), data stored in a single region, events kept for one year.
+font, Inter, is SIL OFL 1.1), one regional cell per deployment (a project cannot move between regions), events kept for one year.
 
 ## 2. Components
 
@@ -85,6 +85,32 @@ cannot intercept (for example `CommandDefinition`), but it skips row types that 
 any diagnostic, so a unit test enforces that every `*Record` row type is non-private. StarRocks queries
 do not use Dapper: their SQL and parameter lists are generated at run time by `SqlBuilder`, so a small
 `StarRocksClient` with typed row mappers is simpler and keeps cancellation support for long queries.
+
+### Data regions
+
+**Control plane is global, data plane is regional.** Users, organizations, memberships, projects,
+API keys and settings live in the shared PostgreSQL (the global control plane). Event ingestion,
+Kafka, StarRocks, the replay object store, the recommender and analytics queries form a regional
+cell. This repository runs one cell, and its region is configuration (`Region:Current`, `eu`
+locally). The `us` hosts in the sample configuration are fake `.test` domains; a second cell is not
+run locally. Each project gets a `data_region` (`eu` or `us`) at creation and it never changes (a
+database trigger rejects updates); `CreateProjectRequest.data_region` defaults to the current cell.
+
+**Misdirected requests.** No service forwards or proxies across regions. When a request resolves a
+project whose region is not the cell's region, the service answers `421 Misdirected Request` and
+names the correct host: the Query API returns
+`{"error":{"code":"project.wrong_region","message":"..."},"region":"us","dashboard_url":"...","ingest_url":"..."}`;
+ingestion returns the existing error fields plus `region` and `ingest_url`; the recommender returns
+`region` and `recommender_url`. A client that was given the wrong host learns where to go instead of
+writing data into the wrong cell, and the dashboard shows the regional link instead of a generic
+error. Control-plane endpoints (`GET /project`, `DELETE /project`, `POST /projects`, `GET /members`)
+are exempt so a client can inspect, create and delete projects across regions.
+
+**Limits.** There is no data movement between regions and no cross-region query: a project's data
+lives in one cell forever. Persons, identity mappings and group tables also live in the shared
+PostgreSQL in this demo; a real deployment would keep them in the regional cell, so the person
+worker only sees its cell's projects. Here a project in the other region simply has no event data in
+this cell.
 
 ## 3. Ingestion
 

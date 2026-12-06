@@ -75,6 +75,8 @@ public class SettingsTests
     [Fact]
     public void Every_service_starts_with_the_values_in_its_appsettings()
     {
+        Valid(Ingestion, RegionOptions.Section, new RegionOptionsValidator());
+        Assert.True(new RegionOptionsCoverageValidator().Validate(null, AppSettings.Bind<RegionOptions>(AppSettings.Of(Ingestion), RegionOptions.Section)).Succeeded);
         Valid(Ingestion, IngestionOptions.Section, new IngestionOptionsValidator());
         Valid(Ingestion, IngestionGroupsOptions.Section, new IngestionGroupsOptionsValidator());
         Valid(Ingestion, GeoIpOptions.Section, new GeoIpOptionsValidator());
@@ -94,6 +96,8 @@ public class SettingsTests
         Valid(Worker, WorkerStarRocksOptions.Section, new WorkerStarRocksOptionsValidator());
         Valid(Worker, WorkerReplayOptions.Section, new WorkerReplayOptionsValidator());
         Valid(Worker, ObjectStoreOptions.Section, new ObjectStoreOptionsValidator());
+        Valid(QueryApi, RegionOptions.Section, new RegionOptionsValidator());
+        Assert.True(new RegionOptionsCoverageValidator().Validate(null, AppSettings.Bind<RegionOptions>(AppSettings.Of(QueryApi), RegionOptions.Section)).Succeeded);
         Valid(QueryApi, QueryApiOptions.Section, new QueryApiOptionsValidator());
         Valid(QueryApi, GroupsOptions.Section, new GroupsOptionsValidator());
         Valid(QueryApi, QueryApiRedisOptions.Section, new QueryApiRedisOptionsValidator());
@@ -103,6 +107,8 @@ public class SettingsTests
         Valid(QueryApi, AuthOptions.Section, new AuthOptionsValidator());
         Valid(QueryApi, AlertOptions.Section, new AlertOptionsValidator());
         Valid(QueryApi, AiOptions.Section, new AiOptionsValidator());
+        Valid(Recommender, RegionOptions.Section, new RegionOptionsValidator());
+        Assert.True(new RegionOptionsCoverageValidator().Validate(null, AppSettings.Bind<RegionOptions>(AppSettings.Of(Recommender), RegionOptions.Section)).Succeeded);
         Valid(Recommender, RecommenderOptions.Section, new RecommenderOptionsValidator());
     }
 
@@ -119,6 +125,12 @@ public class SettingsTests
         Assert.NotEmpty(AppSettings.Failures(new RoutineLoadOptionsValidator(), watchdog));
         var geo = AppSettings.Bind<GeoIpOptions>(AppSettings.Of(Ingestion, ("GeoIp:ReloadSeconds", "9")), GeoIpOptions.Section);
         Assert.Contains(AppSettings.Failures(new GeoIpOptionsValidator(), geo), f => f.Contains("ReloadSeconds"));
+        var missingRegion = AppSettings.Bind<RegionOptions>(AppSettings.Of(QueryApi, ("Region:Current", "")), RegionOptions.Section);
+        Assert.NotEmpty(AppSettings.Failures(new RegionOptionsValidator(), missingRegion));
+        var unknownRegion = AppSettings.Bind<RegionOptions>(AppSettings.Of(QueryApi, ("Region:Current", "mars")), RegionOptions.Section);
+        Assert.Contains(AppSettings.Failures(new RegionOptionsCoverageValidator(), unknownRegion), f => f.Contains("Current"));
+        var missingHost = AppSettings.Bind<RegionOptions>(AppSettings.Of(QueryApi, ("Region:Hosts:us:IngestUrl", "")), RegionOptions.Section);
+        Assert.NotEmpty(AppSettings.Failures(new RegionOptionsCoverageValidator(), missingHost));
     }
 
     [Fact]

@@ -5,25 +5,27 @@ using ReapDeep.Recommender.Infrastructure;
 
 namespace ReapDeep.Recommender.Projects;
 
+public sealed record CachedProject(long Id, string DataRegion);
+
 public sealed class ProjectCache(ProjectKeyRepository keys, RecommenderOptions options, ILogger<ProjectCache> log) : BackgroundService
 {
     readonly TimeSpan _refreshInterval = options.ProjectRefreshInterval;
     readonly TimeSpan _retryInterval = options.RetryInterval;
 
-    volatile FrozenDictionary<string, long>? _projects;
+    volatile FrozenDictionary<string, CachedProject>? _projects;
     volatile FrozenDictionary<long, string> _secrets = FrozenDictionary<long, string>.Empty;
-    volatile FrozenDictionary<string, long> _serverKeys = FrozenDictionary<string, long>.Empty;
+    volatile FrozenDictionary<string, CachedProject> _serverKeys = FrozenDictionary<string, CachedProject>.Empty;
 
     public bool IsLoaded => _projects is not null;
 
-    public bool TryGetProjectId(string publicKey, out long projectId)
+    public bool TryGetProject(string publicKey, out CachedProject project)
     {
-        projectId = 0;
-        return _projects?.TryGetValue(publicKey, out projectId) == true;
+        project = null!;
+        return _projects?.TryGetValue(publicKey, out project!) == true;
     }
 
-    public bool TryGetProjectIdBySecret(string serverKey, out long projectId) =>
-        _serverKeys.TryGetValue(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(serverKey))), out projectId);
+    public bool TryGetProjectBySecret(string serverKey, out CachedProject project) =>
+        _serverKeys.TryGetValue(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(serverKey))), out project!);
 
     public string? RecommendationSecret(long projectId) => _secrets.GetValueOrDefault(projectId);
 
@@ -34,9 +36,10 @@ public sealed class ProjectCache(ProjectKeyRepository keys, RecommenderOptions o
             try
             {
                 var (rows, serverKeys) = await keys.LoadAsync(ct);
-                _serverKeys = serverKeys.ToFrozenDictionary(r => r.KeyHash, r => r.ProjectId);
+                var byId = rows.ToFrozenDictionary(r => r.Id, r => new CachedProject(r.Id, r.DataRegion));
+                _serverKeys = serverKeys.ToFrozenDictionary(r => r.KeyHash, r => byId[r.ProjectId]);
                 _secrets = rows.Where(r => !string.IsNullOrEmpty(r.RecommendationSecret)).ToFrozenDictionary(r => r.Id, r => r.RecommendationSecret!);
-                _projects = rows.ToFrozenDictionary(r => r.PublicKey, r => r.Id);
+                _projects = rows.ToFrozenDictionary(r => r.PublicKey, r => byId[r.Id]);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {

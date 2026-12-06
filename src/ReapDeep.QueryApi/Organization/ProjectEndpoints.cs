@@ -4,6 +4,7 @@ using ReapDeep.QueryApi.Ai;
 using ReapDeep.QueryApi.Auth;
 using ReapDeep.QueryApi.Infrastructure;
 using ReapDeep.QueryApi.Replay;
+using ReapDeep.ServiceDefaults;
 
 namespace ReapDeep.QueryApi.Organization;
 
@@ -15,32 +16,34 @@ public static class ProjectEndpoints
 
     public static void MapProjects(this RouteGroupBuilder api)
     {
-        api.MapGet("/project", Current);
+        api.MapGet("/project", Current).AllowAnyRegion();
         api.MapPatch("/project", UpdateSettings).RequireManager();
         api.MapGet("/project/autocapture", GetAutocapture);
         api.MapPut("/project/autocapture", SetAutocapture).RequireManager();
         api.MapGet("/project/replay", GetReplay);
         api.MapPut("/project/replay", SetReplay).RequireManager();
-        api.MapPost("/projects", Create).RequireOwner();
+        api.MapPost("/projects", Create).RequireOwner().AllowAnyRegion();
         api.MapPut("/project/retention", SetDataRetention).RequireOwner();
-        api.MapDelete("/project", Delete).RequireOwner();
+        api.MapDelete("/project", Delete).RequireOwner().AllowAnyRegion();
         api.MapPost("/project/recommendation-secret", RotateRecommendationSecret).RequireManager();
     }
 
-    static async Task<IResult> Current(ProjectContext project, ProjectRepository projects, AiGateway ai, AiAccessRepository access, CancellationToken ct)
+    static async Task<IResult> Current(ProjectContext project, ProjectRepository projects, AiGateway ai, AiAccessRepository access, RegionOptions regions,
+        CancellationToken ct)
     {
         if (await projects.GetAsync(project.ProjectId, ct) is not { } detail) return ApiResults.NotFound(OrganizationErrors.ProjectNotFound);
         var features = ai.Configured ? (await access.ForProjectAsync(project.ProjectId, ct))?.Effective ?? [] : [];
         return ApiResults.Ok((project.CanManage && project.UserId is not null ? detail : detail with { RecommendationSecret = null })
-            with { AiModel = ai.Configured ? ai.ModelLabel : null, AiFeatures = features }, AppJsonContext.Default.ProjectDetail);
+            with { IngestUrl = regions.Host(detail.DataRegion)?.IngestUrl, AiModel = ai.Configured ? ai.ModelLabel : null, AiFeatures = features },
+            AppJsonContext.Default.ProjectDetail);
     }
 
     static async Task<IResult> UpdateSettings(ProjectSettingsRequest req, ProjectContext project, ProjectRepository projects, AiGateway ai,
-        AiAccessRepository access, CancellationToken ct)
+        AiAccessRepository access, RegionOptions regions, CancellationToken ct)
     {
         Ensure.That(req.AnonymizeIp is not null, OrganizationErrors.AnonymizeIpRequired);
         await projects.SetAnonymizeIpAsync(project.ProjectId, req.AnonymizeIp!.Value, ct);
-        return await Current(project, projects, ai, access, ct);
+        return await Current(project, projects, ai, access, regions, ct);
     }
 
     static async Task<IResult> GetAutocapture(ProjectContext project, ProjectRepository projects, CancellationToken ct)
@@ -76,14 +79,14 @@ public static class ProjectEndpoints
     }
 
     static async Task<IResult> SetDataRetention(DataRetentionRequest req, ProjectContext project, ProjectRepository projects, AiGateway ai,
-        AiAccessRepository access, CancellationToken ct)
+        AiAccessRepository access, RegionOptions regions, CancellationToken ct)
     {
         Ensure.That(req.RetentionDays is { } days && DataRetention.AllowedDays.Contains(days), OrganizationErrors.InvalidRetentionDays);
         return await projects.SetDataRetentionAsync(project.ProjectId, req.RetentionDays!.Value, req.Confirm, ct) switch
         {
             ProjectRepository.RetentionUpdate.NotFound => ApiResults.NotFound(OrganizationErrors.ProjectNotFound),
             ProjectRepository.RetentionUpdate.ConfirmationRequired => ApiResults.BadRequest(OrganizationErrors.RetentionConfirmationRequired),
-            _ => await Current(project, projects, ai, access, ct),
+            _ => await Current(project, projects, ai, access, regions, ct),
         };
     }
 
@@ -114,15 +117,18 @@ public static class ProjectEndpoints
         }
     }
 
-    static async Task<IResult> Create(CreateProjectRequest req, ProjectContext project, ProjectRepository projects, SessionService sessions, CancellationToken ct)
+    static async Task<IResult> Create(CreateProjectRequest req, ProjectContext project, ProjectRepository projects, SessionService sessions,
+        RegionOptions regions, CancellationToken ct)
     {
         var name = Ensure.NotBlank(req.Name, "name", 100);
         var timezone = req.Timezone?.Trim() is { Length: > 0 } tz ? tz : DefaultTimezone;
         Ensure.That(TimeZoneInfo.TryFindSystemTimeZoneById(timezone, out _), OrganizationErrors.UnknownTimezone(timezone));
+        var dataRegion = req.DataRegion?.Trim() is { Length: > 0 } region ? region : regions.Current;
+        Ensure.That(DataRegions.All.Contains(dataRegion, StringComparer.Ordinal), OrganizationErrors.InvalidDataRegion);
         var key = PublicKeyPrefix + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
-        if (await projects.CreateAsync(project.ProjectId, name, timezone, key, ct) is not { } created)
+        if (await projects.CreateAsync(project.ProjectId, name, timezone, key, dataRegion, ct) is not { } created)
             return ApiResults.Conflict(OrganizationErrors.ProjectNameTaken(name));
         foreach (var memberId in await projects.MemberIdsAsync(created.OrganizationId, ct)) await sessions.InvalidateUserAsync(memberId);
-        return ApiResults.Created(created, AppJsonContext.Default.ProjectDetail);
+        return ApiResults.Created(created with { IngestUrl = regions.Host(created.DataRegion)?.IngestUrl }, AppJsonContext.Default.ProjectDetail);
     }
 }

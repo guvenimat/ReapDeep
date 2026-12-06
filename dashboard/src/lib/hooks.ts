@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { errorMessage } from '../api/client'
+import { ApiError, errorMessage } from '../api/client'
 
-export interface QueryState<T> { data?: T; error?: string; loading: boolean }
+export interface QueryState<T> { data?: T; error?: string; errorStatus?: number; dashboardUrl?: string; region?: string; loading: boolean }
 
 export function useQuery<T>(fn: (signal: AbortSignal) => Promise<T>, deps: unknown[]): QueryState<T> {
   const [state, setState] = useState<QueryState<T>>({ loading: true })
@@ -10,7 +10,13 @@ export function useQuery<T>(fn: (signal: AbortSignal) => Promise<T>, deps: unkno
     setState((s) => ({ data: s.data, loading: true }))
     fn(ctl.signal)
       .then((data) => !ctl.signal.aborted && setState({ data, loading: false }))
-      .catch((e: Error) => !ctl.signal.aborted && setState({ error: e.message, loading: false }))
+      .catch((e: unknown) => !ctl.signal.aborted && setState({
+        error: errorMessage(e),
+        errorStatus: e instanceof ApiError ? e.status : undefined,
+        dashboardUrl: e instanceof ApiError ? e.dashboardUrl : undefined,
+        region: e instanceof ApiError ? e.region : undefined,
+        loading: false,
+      }))
     return () => ctl.abort()
   }, deps)
   return state
