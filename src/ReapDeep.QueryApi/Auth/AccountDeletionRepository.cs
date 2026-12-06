@@ -117,16 +117,17 @@ public sealed class AccountDeletionRepository(NpgsqlDataSource db)
     static async Task ScrubEmailsAsync(NpgsqlConnection conn, NpgsqlTransaction tx, string email, CancellationToken ct)
     {
         const string scrub = """
-            UPDATE {0} SET {1} = COALESCE((
+            UPDATE __TABLE__ SET __COLUMN__ = COALESCE((
                 SELECT array_agg(e ORDER BY ord)
-                FROM unnest({1}) WITH ORDINALITY AS u(e, ord)
+                FROM unnest(__COLUMN__) WITH ORDINALITY AS u(e, ord)
                 WHERE lower(e) <> lower($1)
             ), '{}'::text[])
-            WHERE {1} IS NOT NULL AND EXISTS (SELECT 1 FROM unnest({1}) AS e WHERE lower(e) = lower($1))
+            WHERE __COLUMN__ IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(__COLUMN__) AS e WHERE lower(e) = lower($1))
             """;
         foreach (var (table, column) in new[] { ("alerts", "email_to"), ("ai_digest_schedules", "email_to"), ("ai_notes", "emailed_to") })
         {
-            await using var cmd = new NpgsqlCommand(string.Format(scrub, table, column), conn, tx);
+            var sql = scrub.Replace("__TABLE__", table, StringComparison.Ordinal).Replace("__COLUMN__", column, StringComparison.Ordinal);
+            await using var cmd = new NpgsqlCommand(sql, conn, tx);
             cmd.Parameters.Add(new NpgsqlParameter<string> { TypedValue = email });
             await cmd.ExecuteNonQueryAsync(ct);
         }
