@@ -28,6 +28,8 @@ public sealed class RedisConnection : IDisposable
 
     public IDatabase? Database => _redis is { IsConnected: true } r ? r.GetDatabase() : null;
 
+    public static bool IsTransient(Exception ex) => ex is RedisException or TimeoutException or OperationCanceledException;
+
     public void Warn(Exception ex)
     {
         if (DateTime.UtcNow - _lastWarning < TimeSpan.FromSeconds(30)) return;

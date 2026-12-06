@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -13,7 +14,9 @@ public sealed partial record KafkaSettings(
     string? SslCaLocation,
     string TopicPrefix,
     string StarRocksBrokerList,
-    string? StarRocksSslCaFile)
+    string? StarRocksSslCaFile,
+    int? ConsumerQueuedMaxMessagesKbytes = null,
+    int? ConsumerFetchMaxBytes = null)
 {
     public const string Plaintext = "plaintext";
     public const string Ssl = "ssl";
@@ -73,8 +76,10 @@ public sealed partial record KafkaSettings(
         if (prefix.Length > MaxTopicPrefixLength || !TopicPattern().IsMatch(prefix))
             throw new InvalidOperationException($"Kafka:TopicPrefix may contain letters, digits, '.', '_' and '-', at most {MaxTopicPrefixLength} characters");
 
+        var queued = OptionalInt(Value("ConsumerQueuedMaxMessagesKbytes"), "Kafka:ConsumerQueuedMaxMessagesKbytes");
+        var fetch = OptionalInt(Value("ConsumerFetchMaxBytes"), "Kafka:ConsumerFetchMaxBytes");
         return new KafkaSettings(servers, protocol, sasl ? mechanism : null, sasl ? username : null, sasl ? password : null, ca, prefix,
-            Value("StarRocksBrokerList") ?? servers, starRocksCa);
+            Value("StarRocksBrokerList") ?? servers, starRocksCa, queued, fetch);
     }
 
     public string Topic(string name) => TopicPrefix + name;
@@ -92,6 +97,20 @@ public sealed partial record KafkaSettings(
             yield return new("sasl.password", SaslPassword!);
         }
         if (SslCaLocation is not null) yield return new("ssl.ca.location", SslCaLocation);
+    }
+
+    public IEnumerable<KeyValuePair<string, string>> ConsumerProperties()
+    {
+        if (ConsumerQueuedMaxMessagesKbytes is { } queued) yield return new("queued.max.messages.kbytes", queued.ToString(CultureInfo.InvariantCulture));
+        if (ConsumerFetchMaxBytes is { } fetch) yield return new("fetch.max.bytes", fetch.ToString(CultureInfo.InvariantCulture));
+    }
+
+    static int? OptionalInt(string? value, string name)
+    {
+        if (value is null) return null;
+        if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) || parsed <= 0)
+            throw new InvalidOperationException($"{name} must be a positive integer");
+        return parsed;
     }
 
     public IEnumerable<KeyValuePair<string, string>> RoutineLoadProperties(string job)

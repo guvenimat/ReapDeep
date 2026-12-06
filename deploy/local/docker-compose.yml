@@ -11,6 +11,8 @@ x-kafka-environment: &kafka-environment
   Kafka__TopicPrefix: ${KAFKA_TOPIC_PREFIX:-}
   Kafka__StarRocksBrokerList: ${KAFKA_STARROCKS_BROKER_LIST:-}
   Kafka__StarRocksSslCaFile: ${KAFKA_STARROCKS_SSL_CA_FILE:-}
+  Kafka__ConsumerQueuedMaxMessagesKbytes: ${KAFKA_CONSUMER_QUEUED_MAX_MESSAGES_KBYTES:-2048}
+  Kafka__ConsumerFetchMaxBytes: ${KAFKA_CONSUMER_FETCH_MAX_BYTES:-2097152}
 x-postgres-connection: &postgres-connection Host=postgres;Database=reapdeep;Username=reapdeep;Password=${POSTGRES_PASSWORD:?Missing .env - run run-local.ps1 or copy .env.example to .env}
 x-query-api-environment: &query-api-environment
   ConnectionStrings__Postgres: *postgres-connection
@@ -381,6 +383,7 @@ services:
       dockerfile: ReapDeep.Migrations/Dockerfile
     image: reapdeep-migrate
     container_name: reapdeep-migrate
+    mem_limit: 256m
     depends_on:
       postgres:
         condition: service_healthy
@@ -456,6 +459,7 @@ services:
       dockerfile: ReapDeep.Ingestion/Dockerfile
     image: reapdeep-ingestion
     container_name: reapdeep-ingestion
+    mem_limit: 768m
     profiles: ["app"]
     ports:
       - "127.0.0.1:8000:8000"
@@ -498,6 +502,7 @@ services:
       dockerfile: ReapDeep.PersonWorker/Dockerfile
     image: reapdeep-person-worker
     container_name: reapdeep-person-worker
+    mem_limit: 768m
     profiles: ["app"]
     environment:
       <<: *kafka-environment
@@ -553,6 +558,7 @@ services:
       dockerfile: ReapDeep.Recommender/Dockerfile
     image: reapdeep-recommender
     container_name: reapdeep-recommender
+    mem_limit: 256m
     profiles: ["app"]
     ports:
       - "127.0.0.1:8002:8002"
@@ -580,6 +586,7 @@ services:
       dockerfile: ReapDeep.QueryApi/Dockerfile
     image: reapdeep-query-api
     container_name: reapdeep-query-api
+    mem_limit: 384m
     profiles: ["app"]
     ports:
       - "127.0.0.1:8001:8080"
@@ -602,6 +609,7 @@ services:
   alert-runner:
     image: reapdeep-query-api
     container_name: reapdeep-alert-runner
+    mem_limit: 256m
     profiles: ["app"]
     environment:
       <<: *query-api-environment
@@ -624,6 +632,7 @@ services:
   query-api-2:
     image: reapdeep-query-api
     container_name: reapdeep-query-api-2
+    mem_limit: 384m
     profiles: ["scale"]
     ports:
       - "127.0.0.1:8003:8080"
@@ -670,6 +679,7 @@ services:
     build: ../../dashboard
     image: reapdeep-dashboard
     container_name: reapdeep-dashboard
+    mem_limit: 64m
     profiles: ["app"]
     ports:
       - "127.0.0.1:3000:80"

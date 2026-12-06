@@ -52,6 +52,20 @@ public class EventDurabilityTests
     }
 
     [Fact]
+    public void Missing_event_ids_stay_fresh_and_duplicates_are_mapped_back()
+    {
+        Assert.Equal([true, true, true, false], EventDeduplicator.MapFreshness(4, [1, 3], [1, 0]));
+    }
+
+    [Fact]
+    public void Redis_timeouts_and_cancellation_are_transient()
+    {
+        Assert.True(ReapDeep.Ingestion.Infrastructure.RedisConnection.IsTransient(new TimeoutException()));
+        Assert.True(ReapDeep.Ingestion.Infrastructure.RedisConnection.IsTransient(new TaskCanceledException()));
+        Assert.False(ReapDeep.Ingestion.Infrastructure.RedisConnection.IsTransient(new InvalidOperationException()));
+    }
+
+    [Fact]
     public void Dead_letters_keep_the_stage_the_error_and_the_source_offset()
     {
         var headers = DeadLetterProducer.HeadersFor("identity", new string('x', 5000), new TopicPartitionOffset("events", 3, 42));

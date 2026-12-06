@@ -34,6 +34,19 @@ public static class CaptureEndpoint
     static async Task<IResult> Capture(HttpContext ctx, ProjectCache projects, IGeoLookup geo, DefinitionTracker definitions, SensitiveDataTracker sensitive,
         EventProducer producer, EventDeduplicator dedup, IngestionQuota quota, RegionOptions regions, ILoggerFactory loggers)
     {
+        try
+        {
+            return await CaptureCore(ctx, projects, geo, definitions, sensitive, producer, dedup, quota, regions, loggers);
+        }
+        catch (OperationCanceledException) when (ctx.RequestAborted.IsCancellationRequested)
+        {
+            return Results.StatusCode(StatusCodes.Status499ClientClosedRequest);
+        }
+    }
+
+    static async Task<IResult> CaptureCore(HttpContext ctx, ProjectCache projects, IGeoLookup geo, DefinitionTracker definitions, SensitiveDataTracker sensitive,
+        EventProducer producer, EventDeduplicator dedup, IngestionQuota quota, RegionOptions regions, ILoggerFactory loggers)
+    {
         if (await ReadAsync(ctx) is not { } req) return Error(StatusCodes.Status400BadRequest, IngestionErrors.InvalidJson);
         if (req.Batch is not { Count: > 0 } batch || string.IsNullOrEmpty(req.ApiKey)) return Error(StatusCodes.Status400BadRequest, IngestionErrors.ApiKeyAndBatchRequired);
         if (batch.Count > MaxBatchSize) return Error(StatusCodes.Status400BadRequest, IngestionErrors.BatchTooLarge(MaxBatchSize));
@@ -77,6 +90,20 @@ public static class CaptureEndpoint
     }
 
     static async Task<IResult> Batch(HttpContext ctx, ProjectCache projects, IGeoLookup geo, DefinitionTracker definitions, SensitiveDataTracker sensitive,
+        EventProducer producer, EventDeduplicator dedup, IngestionQuota quota, IdempotencyRepository requests, IngestionOptions options, RegionOptions regions,
+        ILoggerFactory loggers)
+    {
+        try
+        {
+            return await BatchCore(ctx, projects, geo, definitions, sensitive, producer, dedup, quota, requests, options, regions, loggers);
+        }
+        catch (OperationCanceledException) when (ctx.RequestAborted.IsCancellationRequested)
+        {
+            return Results.StatusCode(StatusCodes.Status499ClientClosedRequest);
+        }
+    }
+
+    static async Task<IResult> BatchCore(HttpContext ctx, ProjectCache projects, IGeoLookup geo, DefinitionTracker definitions, SensitiveDataTracker sensitive,
         EventProducer producer, EventDeduplicator dedup, IngestionQuota quota, IdempotencyRepository requests, IngestionOptions options, RegionOptions regions,
         ILoggerFactory loggers)
     {

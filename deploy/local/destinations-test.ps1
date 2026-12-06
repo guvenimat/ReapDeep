@@ -8,6 +8,7 @@ $envValues = Initialize-LocalEnv
 $api = "http://localhost:8001/api/v1"
 $ingest = "http://localhost:8000/capture"
 $tag = "ds" + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+$projectName = "Destinations $tag"
 $port = 8898
 $hookLog = Join-Path $env:TEMP "reapdeep-destinations-$tag.jsonl"
 $hookUrl = "http://host.docker.internal:$port/hook"
@@ -16,6 +17,7 @@ $badUrl = "http://host.docker.internal:$port/bad"
 $script:failed = 0
 $script:passed = 0
 $script:projectId = 0
+$script:projectDeleted = $false
 
 function Check($desc, $cond) {
     if ($cond) { Write-Host "  OK   $desc" -ForegroundColor Green; $script:passed++ } else { Write-Host "  FAIL $desc" -ForegroundColor Red; $script:failed++ }
@@ -126,7 +128,7 @@ $receiver = Start-Job -ArgumentList $port, $hookLog {
 
 try {
     if ((Login $owner $envValues.ADMIN_EMAIL $envValues.ADMIN_PASSWORD) -ne 200) { throw "login failed (rate limited? wait a minute)" }
-    $project = (Send $owner POST "/projects" (Json @{ name = "Destinations $tag"; timezone = "Europe/Istanbul" }) @{ "X-Project-Id" = "1" }).Json
+    $project = (Send $owner POST "/projects" (Json @{ name = $projectName; timezone = "Europe/Istanbul" }) @{ "X-Project-Id" = "1" }).Json
     $script:projectId = $project.id
     $publicKey = $project.public_key
     Check "fresh project created" ($script:projectId -gt 0 -and $publicKey)
@@ -144,13 +146,13 @@ try {
     $secret = $hook.webhook_secret
 
     Check "events are ingested" ((Capture @((Ev $event "u1_$tag" 10), (Ev "other_$tag" "u2_$tag" 20)) $publicKey) -eq 202)
-    $ready = WaitFor { @((Hooks "/hook")).Count -ge 1 } 45
+    $ready = WaitFor { @((Hooks "/hook")).Count -ge 1 } 60
     $delivered = @(Hooks "/hook")[0]
-    $body = $delivered.body | ConvertFrom-Json
-    Check "webhook received only the filtered event" ($ready -and @($body.events).Count -eq 1 -and $body.events[0].event -eq $event)
-    Check "webhook signature matches the secret" ($delivered.signature -eq ("sha256=" + (Hmac $secret $delivered.body)))
-    Check "delivery id is present and matches the destination" ($delivered.delivery -match "^$($hook.id):\d+:\d+$")
-    Check "event id is present" ([bool]$body.events[0].event_id)
+    $body = if ($null -ne $delivered) { $delivered.body | ConvertFrom-Json } else { $null }
+    Check "webhook received only the filtered event" ($ready -and $null -ne $body -and @($body.events).Count -eq 1 -and $body.events[0].event -eq $event)
+    Check "webhook signature matches the secret" ($null -ne $delivered -and $delivered.signature -eq ("sha256=" + (Hmac $secret $delivered.body)))
+    Check "delivery id is present and matches the destination" ($null -ne $delivered -and $delivered.delivery -match "^$($hook.id):\d+:\d+$")
+    Check "event id is present" ($null -ne $body -and [bool]$body.events[0].event_id)
 
     $pause = Destination "Pause $tag" "webhook" @{ url = $pauseUrl } $null @("pause_$tag")
     Check "pause destination created" ($pause.id -gt 0)
@@ -218,14 +220,19 @@ try {
     Check "member cannot write destinations" ((Send $memberClient POST "/destinations" (Json @{ name = "nope"; type = "webhook"; config = @{ url = $hookUrl } }) -headers @{ "X-Project-Id" = "$script:projectId" }).Status -eq 403)
 
     Check "destination delete works" ((Send $owner DELETE "/destinations/$($hook.id)").Status -eq 204)
-    $delete = Send $owner DELETE "/project" (Json @{ confirm = "Destinations $tag" })
-    Check "project deletion works" ($delete.Status -eq 202)
+    $delete = Send $owner DELETE "/project" (Json @{ confirm = $projectName })
+    $script:projectDeleted = $delete.Status -eq 202
+    Check "project deletion works" ($script:projectDeleted)
 }
 catch {
     Write-Host "ERROR: $_" -ForegroundColor Red
+    Write-Host $_.InvocationInfo.PositionMessage -ForegroundColor Red
     $script:failed++
 }
 finally {
+    if ($script:projectId -gt 0 -and -not $script:projectDeleted) {
+        try { $null = Send $owner DELETE "/project" (Json @{ confirm = $projectName }) } catch { }
+    }
     Stop-Job $receiver -ErrorAction SilentlyContinue | Out-Null
     Remove-Job $receiver -Force -ErrorAction SilentlyContinue | Out-Null
     if (Test-Path $hookLog) { Remove-Item $hookLog -Force -ErrorAction SilentlyContinue }

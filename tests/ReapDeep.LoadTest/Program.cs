@@ -6,12 +6,12 @@ if (args.Length == 0)
         Usage: ReapDeep.LoadTest <command> [--option value ...]
 
           setup    --pg <conn> --bench-key <key>
-          ingest   --name <label> --rate <events/s> --seconds <n> --batch <n> --run-id <id> --sr <conn> [--marker]
+          ingest   --name <label> --rate <events/s> --seconds <n> --batch <n> --run-id <id> --sr <conn> [--marker] [--rich] [--rich-skip-set] [--rich-skip-groups]
           seed     --sr <conn> --pg <conn> [--events 100000000] [--days 30] [--persons 150000] [--report-only]
           cohorts  --pg <conn> [--timeout 900]
           recommendations     --sr <conn> --pg <conn> [--timeout 900]
           recommend-latency   --url <recommender url> --key <public key> [--seconds 20] [--concurrency 16]
-          bench    --api <url> --key <read key> [--runs 20]
+          bench    --api <url> --key <read key> [--runs 5] [--scenarios trends,funnels]
           cleanup  --sr <conn> --pg <conn>
           demo     --pg <conn> [--url http://localhost:8000/capture] [--visitors 3000] [--days 56] [--seed 42] [--reset --sr <conn>]
 
@@ -40,7 +40,10 @@ try
                 opts.Int("batch", 50),
                 opts.Require("run-id"),
                 opts.Require("sr"),
-                opts.Has("marker")));
+                opts.Has("marker"),
+                opts.Has("rich"),
+                opts.Has("rich-skip-set"),
+                opts.Has("rich-skip-groups")));
             break;
         case "seed":
             await Seeder.Run(opts.Require("sr"), opts.Require("pg"), opts.Long("events", 100_000_000), opts.Int("days", 30), opts.Int("persons", 150_000), opts.Has("report-only"));
@@ -55,7 +58,7 @@ try
             await Recommendations.Latency(opts.Require("url"), opts.Require("key"), opts.Int("seconds", 20), opts.Int("concurrency", 16));
             break;
         case "bench":
-            await Bench.Run(opts.Get("api") ?? "http://localhost:8001", opts.Require("key"), opts.Int("runs", 20));
+            await Bench.Run(opts.Get("api") ?? "http://localhost:8001", opts.Require("key"), opts.Int("runs", 5), opts.Get("scenarios"));
             break;
         case "demo":
             await Demo.Run(opts.Get("url") ?? "http://localhost:8000/capture", opts.Require("pg"), opts.Int("visitors", 3000), opts.Int("days", 56), opts.Int("seed", 42),

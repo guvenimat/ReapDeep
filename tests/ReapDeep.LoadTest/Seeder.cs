@@ -65,7 +65,9 @@ static class Seeder
             current_url, host, pathname, referrer, referring_domain, utm_source, utm_medium, utm_campaign,
             browser, browser_version, os, os_version, device_type, screen_width, screen_height, lib, lib_version, item_id, properties, inserted_at)
         SELECT 2,
-            CASE WHEN r < 50 THEN '$pageview' WHEN r < 75 THEN '$autocapture_click' WHEN r < 90 THEN 'product_viewed' WHEN r < 95 THEN 'signup' ELSE 'purchase' END,
+            CASE WHEN h3 % 10 = 0 AND h5 % 10 = 0 THEN '$feature_flag_called'
+                 WHEN r < 50 THEN '$pageview' WHEN r < 52 THEN '$autocapture'
+                 WHEN r < 75 THEN '$autocapture_click' WHEN r < 90 THEN 'product_viewed' WHEN r < 95 THEN 'signup' ELSE 'purchase' END,
             ts, did, concat('b{d}-', i), concat(did, '-{d}-', h4 % 3), concat('10.', h5 % 256, '.', h4 % 256, '.', h6 % 256),
             concat('https://shop.example.com', path), 'shop.example.com', path,
             CASE WHEN h5 % 10 < 5 THEN '$direct' WHEN h5 % 10 < 8 THEN 'https://www.google.com/' ELSE 'https://t.co/x' END,
@@ -82,7 +84,23 @@ static class Seeder
             CASE WHEN dev = 0 THEN 'Desktop' WHEN dev = 1 THEN 'Mobile' ELSE 'Tablet' END,
             CASE WHEN dev = 0 THEN 1920 ELSE 390 END, CASE WHEN dev = 0 THEN 1080 ELSE 844 END,
             'web', '0.1.0', IF(r >= 75 AND r < 90 OR r >= 95, concat('i', h6 % 2000), NULL),
-            json_object('item_id', IF(r >= 75 AND r < 90 OR r >= 95, concat('i', h6 % 2000), NULL), 'plan', element_at(['free', 'pro', 'enterprise'], h4 % 3 + 1), 'ab_test', CASE WHEN h5 % 2 = 0 THEN 'control' ELSE 'variant_b' END, 'cart_value', (h6 % 50000) / 100),
+            json_object(
+                'item_id', IF(r >= 75 AND r < 90 OR r >= 95, concat('i', h6 % 2000), NULL),
+                'plan', element_at(['free', 'pro', 'enterprise'], h4 % 3 + 1),
+                'ab_test', CASE WHEN h5 % 2 = 0 THEN 'control' ELSE 'variant_b' END,
+                'cart_value', (h6 % 50000) / 100,
+                '$groups', IF(h4 % 10 < 3, json_object('company', concat('c', h6 % 2000)), NULL),
+                'currency', IF(r >= 95, element_at(['USD', 'EUR', 'GBP'], h5 % 3 + 1), NULL),
+                '$feature_flag', IF(h3 % 10 = 0 AND h5 % 10 = 0, 'perf_checkout', NULL),
+                '$feature_flag_response', IF(h3 % 10 = 0 AND h5 % 10 = 0, IF(h3 % 2 = 0, 'control', 'test'), NULL),
+                '$event_type', IF(r >= 50 AND r < 52, 'click', NULL),
+                '$click_x_ratio', IF(r >= 50 AND r < 52, (h6 % 1000) / 1000.0, NULL),
+                '$click_y', IF(r >= 50 AND r < 52, h7 % 1000, NULL),
+                '$el_selector', IF(r >= 50 AND r < 52, concat('button.cta-', h5 % 20), NULL),
+                '$el_tag', IF(r >= 50 AND r < 52, 'button', NULL),
+                '$el_text', IF(r >= 50 AND r < 52, concat('Buy ', h6 % 50), NULL),
+                '$viewport_width', IF(r >= 50 AND r < 52, IF(h7 % 2 = 0, 1440, 390), NULL)
+            ),
             ts
         FROM (
             SELECT i, r, h4, h5, h6, h7,
