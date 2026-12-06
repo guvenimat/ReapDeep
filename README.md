@@ -523,7 +523,7 @@ The UIKit lifecycle helper `ReapDeepLifecycle` flushes on `didEnterBackgroundNot
 
 #### Android
 
-The Gradle project is in [`sdk/android`](sdk/android). `reapdeep-core` is a Kotlin/JVM library (Java 8 target, Kotlin stdlib only, `org.json` supplied by Android), with Maven coordinates `com.reapdeep:reapdeep-core:0.1.0`. `reapdeep-android` is the Android adapter and `sample` is the e2e application. The Android module is included only when `ANDROID_HOME` or `ANDROID_SDK_ROOT` is set; this environment has no Android SDK, so the adapter is **UNVERIFIED**. Add the modules to a consuming Gradle build with a composite `include`:
+The Gradle project is in [`sdk/android`](sdk/android). `reapdeep-core` is a Kotlin/JVM library (Java 8 target, Kotlin stdlib only, `org.json` supplied by Android), with Maven coordinates `com.reapdeep:reapdeep-core:0.1.0`. `reapdeep-android` is the Android adapter and `sample` is the e2e application. The adapter is opt-in: build it with `gradle -p sdk/android :reapdeep-android:build -Preapdeep.android=true` and an Android SDK installed; environment variables do not enable it. This environment has no Android SDK, so the adapter is **UNVERIFIED**. Add the modules to a consuming Gradle build with a composite `include`:
 
 ```kotlin
 include(":reapdeep-core", ":reapdeep-android")

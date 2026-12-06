@@ -18,7 +18,6 @@ rootProject.name = "reapdeep-android"
 include(":reapdeep-core")
 include(":sample")
 
-val androidSdk = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
-if (!androidSdk.isNullOrBlank()) {
+if (providers.gradleProperty("reapdeep.android").getOrNull() == "true") {
     include(":reapdeep-android")
 }

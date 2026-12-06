@@ -8,7 +8,7 @@ Client SDK for Android: events through the public Ingestion API, remote feature 
 - `reapdeep-android`: Android adapter, `ReapDeepAndroid.setup`, minSdk 24.
 - `sample`: JVM application used by `deploy/local/mobile-test.ps1`.
 
-The Android module is included only when `ANDROID_HOME` or `ANDROID_SDK_ROOT` is set. This environment has no Android SDK, so the adapter is **UNVERIFIED**.
+The Android module is not part of the default build. Build it with `gradle -p sdk/android :reapdeep-android:build -Preapdeep.android=true` and an Android SDK installed. It is an opt-in module only; environment variables do not enable it. This environment has no Android SDK, so the adapter is **UNVERIFIED**.
 
 ## Add from source
 
