@@ -180,6 +180,7 @@ if (-not $SkipIngest) {
             @{ Name = "50K/s peak (100 events/request)"; Rate = 50000; Seconds = 20; Batch = 100; Marker = $true }
         )
     }
+    $scenarios = @($scenarios)
     $i = 0
     foreach ($s in $scenarios) {
         $i++
