@@ -50,6 +50,7 @@ public sealed class StreamingDestinationRunner : IDestinationRunner
                 EnableAutoOffsetStore = false,
             }.ConnectConsumer(_kafka))
             .SetErrorHandler((_, e) => _log.LogWarning("Destination {Destination}: Kafka: {Reason}", _destination.Id, e.Reason))
+            .SetPartitionsAssignedHandler(StartOffsets)
             .Build();
             _consumer.Subscribe(_kafka.Topic(KafkaSettings.EventsTopic));
             await ConsumeLoopAsync(ct);
@@ -62,6 +63,24 @@ public sealed class StreamingDestinationRunner : IDestinationRunner
             _log.LogError(ex, "Destination {Destination}: runner failed", _destination.Id);
             await _repository.SetFailingAsync(_destination.Id, ex.Message, DateTime.UtcNow, CancellationToken.None);
         }
+    }
+
+    IEnumerable<TopicPartitionOffset> StartOffsets(IConsumer<Ignore, byte[]> consumer, List<TopicPartition> partitions)
+    {
+        var committed = consumer.Committed(partitions, TimeSpan.FromSeconds(10)).ToDictionary(c => c.TopicPartition, c => c.Offset);
+        var uncommitted = DestinationStartOffsets.Uncommitted(partitions, committed);
+        if (uncommitted.Count == 0) return partitions.Select(p => new TopicPartitionOffset(p, committed[p])).ToList();
+        var target = new Timestamp(DestinationStartOffsets.Target(_destination.CreatedAt), TimestampType.CreateTime);
+        var atCreation = consumer.OffsetsForTimes(uncommitted.Select(p => new TopicPartitionTimestamp(p, target)), TimeSpan.FromSeconds(10))
+            .ToDictionary(o => o.TopicPartition, o => o.Offset);
+        _log.LogInformation("Destination {Destination}: starting from events at or after {Target}", _destination.Id, target.UtcDateTime);
+        var offsets = new List<TopicPartitionOffset>(partitions.Count);
+        foreach (var partition in partitions)
+        {
+            var offset = atCreation.TryGetValue(partition, out var created) ? created : committed[partition];
+            offsets.Add(new TopicPartitionOffset(partition, offset));
+        }
+        return offsets;
     }
 
     async Task ConsumeLoopAsync(CancellationToken ct)
