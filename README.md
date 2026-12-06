@@ -545,7 +545,7 @@ client.trackPurchase(listOf(mapOf("item_id" to "linen-shirt", "price" to 49)), "
 client.flush()
 ```
 
-`ReapDeepAndroid` fills `DeviceInfo` from `Build`, resources and the package manager, and flushes when the last started activity stops. It uses framework APIs only (no androidx); minSdk is 24. The JVM core is fully testable with `gradle test`; the adapter cannot be compiled here and is marked unverified. On a plain JVM, add `org.json:json` at runtime because the core declares it as `compileOnly`.
+`ReapDeepAndroid` fills `DeviceInfo` from `Build`, resources and the package manager, and flushes with `flushAsync()` when the last started activity stops. It uses framework APIs only (no androidx); minSdk is 24. The JVM core is fully testable with `gradle test`; the adapter cannot be compiled here and is marked unverified. On a plain JVM, add `org.json:json` at runtime because the core declares it as `compileOnly`. `flush()`, `loadFlags()` and `recommend()` block and must not be called on the Android main thread; use `flushAsync()`, `loadFlagsAsync()` and `recommendAsync()` there.
 
 #### Mobile limits
 

@@ -70,7 +70,7 @@ object ReapDeepAndroid {
 
         override fun onActivityStopped(activity: Activity) {
             started = maxOf(0, started - 1)
-            if (started == 0) client.flush()
+            if (started == 0) client.flushAsync()
         }
 
         override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {

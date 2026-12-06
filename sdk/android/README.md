@@ -36,7 +36,7 @@ val items = client.recommend(RecommendOptions(model = "co_viewed", itemId = "lin
 client.flush()
 ```
 
-On a plain JVM, add `org.json:json` at runtime because the core declares it as `compileOnly`. Android provides `org.json` itself.
+On a plain JVM, add `org.json:json` at runtime because the core declares it as `compileOnly`. Android provides `org.json` itself. `flush()`, `loadFlags()` and `recommend()` block and must not be called on the Android main thread; use `flushAsync()`, `loadFlagsAsync()` and `recommendAsync()` there.
 
 ## Behavior and limits
 

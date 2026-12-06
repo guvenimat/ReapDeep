@@ -34,6 +34,9 @@ class ReapDeep @JvmOverloads constructor(
     private val scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "reapdeep-client").apply { isDaemon = true }
     }
+    private val requestExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "reapdeep-requests").apply { isDaemon = true }
+    }
     @Volatile
     private var retryAttempt = 0
     @Volatile
@@ -200,6 +203,10 @@ class ReapDeep @JvmOverloads constructor(
         if (queue.isNotEmpty()) scheduleFlush(0)
     }
 
+    fun flushAsync() {
+        scheduleFlush(0)
+    }
+
     fun flush() {
         synchronized(flushLock) {
             while (true) {
@@ -253,6 +260,13 @@ class ReapDeep @JvmOverloads constructor(
 
     fun isEnabled(key: String): Boolean = getFlag(key)?.isEnabled == true
 
+    fun loadFlagsAsync(
+        properties: Map<String, Any?> = emptyMap(),
+        callback: (Result<Map<String, FlagValue>>) -> Unit,
+    ) {
+        submitRequest({ loadFlags(properties) }, callback)
+    }
+
     fun loadFlags(properties: Map<String, Any?> = emptyMap()): Map<String, FlagValue> {
         val identity: String
         val encoded: String
@@ -297,6 +311,13 @@ class ReapDeep @JvmOverloads constructor(
             }
         }
         return flags
+    }
+
+    fun recommendAsync(
+        options: RecommendOptions = RecommendOptions(),
+        callback: (Result<List<RecommendationItem>>) -> Unit,
+    ) {
+        submitRequest({ recommend(options) }, callback)
     }
 
     fun recommend(options: RecommendOptions = RecommendOptions()): List<RecommendationItem> {
@@ -392,7 +413,11 @@ class ReapDeep @JvmOverloads constructor(
         flush()
         closed = true
         scheduler.shutdown()
+        requestExecutor.shutdown()
     }
+
+    internal fun executorsShutdownForTest(): Pair<Boolean, Boolean> =
+        scheduler.isShutdown to requestExecutor.isShutdown
 
     private fun captureLocked(event: String, properties: JSONObject) {
         if (event.isEmpty() || state.optedOut) return
@@ -482,6 +507,30 @@ class ReapDeep @JvmOverloads constructor(
             headers = mapOf("Content-Type" to "text/plain"),
             body = body,
         )
+    }
+
+    private fun <T> submitRequest(
+        block: () -> T,
+        callback: (Result<T>) -> Unit,
+    ) {
+        try {
+            requestExecutor.execute {
+                val result = try {
+                    Result.success(block())
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+                try {
+                    callback(result)
+                } catch (_: Exception) {
+                }
+            }
+        } catch (_: Exception) {
+            try {
+                callback(Result.failure(ReapDeepError("client is closed")))
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun scheduleFlush(delayMs: Long) {

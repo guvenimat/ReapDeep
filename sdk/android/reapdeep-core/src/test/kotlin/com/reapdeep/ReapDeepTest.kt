@@ -13,6 +13,8 @@ import org.junit.jupiter.api.Test
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class ReapDeepTest {
     private val device = DeviceInfo(
@@ -86,6 +88,57 @@ class ReapDeepTest {
             directory = directory.parentFile ?: break
         }
         return File("../gradle.properties")
+    }
+
+
+    @Test
+    fun `flushAsync sends queued events without blocking the caller`() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val completed = CountDownLatch(1)
+        val (client, transport) = makeClient { _ ->
+            entered.countDown()
+            release.await(5, TimeUnit.SECONDS)
+            completed.countDown()
+            TransportResponse(202)
+        }
+        client.capture("async_event")
+        val started = System.nanoTime()
+        client.flushAsync()
+        val elapsed = System.nanoTime() - started
+        assertTrue(elapsed < 500_000_000)
+        assertTrue(entered.await(2, TimeUnit.SECONDS))
+        release.countDown()
+        assertTrue(completed.await(2, TimeUnit.SECONDS))
+        assertEquals(1, transport.requests.size)
+        client.close()
+    }
+
+    @Test
+    fun `loadFlagsAsync delivers the flags through the callback`() {
+        val flagsJson = """{"flags":{"checkout":"test"}}"""
+        val (client, _) = makeClient { request ->
+            if (request.url.contains("/flags?")) {
+                TransportResponse(200, body = flagsJson.toByteArray(StandardCharsets.UTF_8))
+            } else {
+                TransportResponse(202)
+            }
+        }
+        val latch = CountDownLatch(1)
+        var result: Result<Map<String, FlagValue>>? = null
+        client.loadFlagsAsync { result = it; latch.countDown() }
+        assertTrue(latch.await(3, TimeUnit.SECONDS))
+        assertEquals(FlagValue.Variant("test"), result?.getOrNull()?.get("checkout"))
+        client.close()
+    }
+
+    @Test
+    fun `close shuts down both executors`() {
+        val (client, _) = makeClient()
+        client.close()
+        val (scheduler, requests) = client.executorsShutdownForTest()
+        assertTrue(scheduler)
+        assertTrue(requests)
     }
 
     @Test
