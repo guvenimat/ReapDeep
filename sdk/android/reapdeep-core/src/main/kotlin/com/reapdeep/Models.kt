@@ -96,6 +96,7 @@ data class RecommendationItem(
     val imageUrl: String,
     val score: Double,
     val source: String,
+    val reason: String? = null,
 )
 
 internal data class QueuedEvent(

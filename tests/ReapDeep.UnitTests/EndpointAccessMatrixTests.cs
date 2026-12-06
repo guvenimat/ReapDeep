@@ -32,6 +32,8 @@ PUT /api/v1/ai/schedule Manager
 POST /api/v1/experiments/{id:long}/explain Editor
 POST /api/v1/ai/explain Editor
 POST /api/v1/ai/query Editor
+POST /api/v1/ai/cohort Editor
+POST /api/v1/ai/experiment-design Editor
 POST /api/v1/ai/digest Editor
 GET /api/v1/organization/ai Project
 PUT /api/v1/organization/ai Manager

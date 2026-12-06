@@ -38,6 +38,12 @@ public static class AiErrors
 
     public static readonly ApiError ModelCouldTurnQuestionIntoTrend = new("ai.model_could_turn_question_into_trend", "The model could not turn the question into a trend or funnel; try rephrasing it");
 
+    public static ApiError InvalidCohortDefinition(object? reason) =>
+        new("ai.invalid_cohort_definition", $"The model returned an invalid cohort definition: {reason}");
+
+    public static ApiError InvalidExperimentDesign(object? reason) =>
+        new("ai.invalid_experiment_design", $"The model returned an invalid experiment design: {reason}");
+
     public static ApiError UnknownNamesInAnswer(object? value) =>
         new("ai.unknown_names_in_answer", $"The model used names this project does not have: {value}");
 

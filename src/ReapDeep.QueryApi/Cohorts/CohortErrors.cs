@@ -33,6 +33,15 @@ public static class CohortErrors
     public static ApiError UnknownActionName(object? action) =>
         new("cohort.unknown_action_name", $"Unknown action: '{action}'");
 
+    public static ApiError UnknownEvent(object? name) =>
+        new("cohort.unknown_event", $"Unknown event: '{name}'");
+
+    public static ApiError UnknownProperty(object? name, object? scope) =>
+        new("cohort.unknown_property", $"Unknown {scope} property: '{name}'");
+
+    public static ApiError FilterOperatorNotAllowed(object? value) =>
+        new("cohort.filter_operator_not_allowed", $"Filter operator is not supported: '{value}'");
+
     public static ApiError CalculationFailed(string name, long id) => new("cohort.calculation_failed", $"Cohort '{name}' ({id}) failed to calculate");
 
     public static ApiError StillCalculating(string name, long id) => new("cohort.not_ready", $"Cohort '{name}' ({id}) is still being calculated");

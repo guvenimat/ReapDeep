@@ -114,6 +114,23 @@ try {
     Check "a count question becomes a trend" ($t.Status -eq 200 -and $t.Json.kind -eq "trends" -and $t.Json.query.series[0].event -eq '$pageview')
     Check "an empty question -> 400" ((S POST "/ai/query" @{ question = " " }).Status -eq 400)
 
+    Write-Host "`n4b) Cohort definition and experiment design"
+    $meta = (S GET "/metadata").Json
+    $known = @($meta.events | ForEach-Object { $_.name })
+    $hasPurchase = $known -contains "purchase"
+    $cohort = S POST "/ai/cohort" @{ sentence = "users who purchased at least twice in the last 30 days" }
+    Check "a sentence becomes a cohort definition" ($cohort.Status -eq 200 -and $cohort.Json.name -like "AI cohort: *" -and @($cohort.Json.definition.groups).Count -ge 1 -and @($cohort.Json.definition.groups[0].conditions).Count -ge 1 -and $cohort.Json.explanation)
+    if ($hasPurchase) {
+        $cond = @($cohort.Json.definition.groups[0].conditions)[0]
+        Check "the fake cohort uses purchase with count 2 and a 30 day window" ($cond.type -eq "performed_event" -and $cond.event -eq "purchase" -and $cond.count -eq 2 -and $cond.within_days -eq 30)
+    }
+    Check "an empty cohort sentence -> 400" ((S POST "/ai/cohort" @{ sentence = " " }).Status -eq 400)
+
+    $design = S POST "/ai/experiment-design" @{ hypothesis = "A shorter checkout sells more"; minimum_effect = 0.2; variants = 2 }
+    Check "a hypothesis becomes a funnel design with computed numbers" ($design.Status -eq 200 -and $design.Json.primary_metric.kind -eq "funnel" -and @($design.Json.primary_metric.steps).Count -eq 2 -and $design.Json.primary_metric.window_seconds -eq 604800 -and $design.Json.assumptions.window_days -eq 28 -and $null -ne $design.Json.baseline_rate -and $null -ne $design.Json.daily_traffic)
+    Check "the design returns a sample size and either a duration or a warning" (($design.Json.sample_size_per_variant -ge 0) -and (($null -ne $design.Json.estimated_days) -or @($design.Json.warnings).Count -gt 0))
+    Check "an empty hypothesis -> 400 and an out-of-range minimum effect -> 400" ((S POST "/ai/experiment-design" @{ hypothesis = " " }).Status -eq 400 -and (S POST "/ai/experiment-design" @{ hypothesis = "x"; minimum_effect = 2 }).Status -eq 400)
+
     Write-Host "`n5) Weekly strategy note"
     $d = S POST "/ai/digest"
     Check "the note has a summary, a recommendation and next steps" ($d.Status -eq 200 -and $d.Json.summary -like "[[]fake]*" -and $d.Json.recommendation -and @($d.Json.next_steps).Count -ge 1)

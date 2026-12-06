@@ -1,4 +1,6 @@
 using System.Text.Json;
+using ReapDeep.Analytics.Cohorts;
+using ReapDeep.Analytics.Experiments;
 using ReapDeep.QueryApi.Experiments;
 
 namespace ReapDeep.QueryApi.Ai;
@@ -14,6 +16,15 @@ public sealed record AiExplainRequest(string? Kind, JsonElement? Query);
 public sealed record AiQueryContext(string? Kind, JsonElement? Query, List<string>? History);
 public sealed record AiQueryRequest(string? Question, AiQueryContext? Context = null);
 public sealed record AiQueryAnswer(string Kind, JsonElement Query, string Explanation, string Model, bool Cached);
+public sealed record AiCohortRequest(string? Sentence);
+public sealed record AiCohortAnswer(string Name, CohortDefinition Definition, string Explanation, string Model, bool Cached);
+public sealed record ExperimentDesignRequest(string? Hypothesis, double? MinimumEffect = null, int? Variants = null);
+public sealed record ExperimentDesignAssumptions(double Alpha, double Power, double MinimumEffect, int Variants, int WindowDays);
+public sealed record ExperimentDesignAnswer(
+    string Name, string EntryEvent, string GoalEvent, List<string> SecondaryEvents, string Rationale,
+    double BaselineRate, double DailyTraffic, long SampleSizePerVariant, long TotalSample, long? EstimatedDays,
+    List<string> Warnings, ExperimentDesignAssumptions Assumptions, ExperimentMetric PrimaryMetric,
+    List<ExperimentMetric> SecondaryMetrics, string Model, bool Cached);
 
 public static class AiParse
 {

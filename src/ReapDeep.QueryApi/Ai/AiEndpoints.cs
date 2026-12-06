@@ -2,12 +2,16 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ReapDeep.Analytics;
+using ReapDeep.Analytics.Cohorts;
+using ReapDeep.Analytics.Experiments;
+using ReapDeep.Analytics.Rfm;
 using ReapDeep.Analytics.Sql;
 using ReapDeep.QueryApi.Actions;
 using ReapDeep.QueryApi.Alerts;
 using ReapDeep.QueryApi.Analytics;
 using ReapDeep.QueryApi.Auth;
 using ReapDeep.QueryApi.Catalog;
+using ReapDeep.QueryApi.Cohorts;
 using ReapDeep.QueryApi.Experiments;
 using ReapDeep.QueryApi.Infrastructure;
 using ReapDeep.QueryApi.Metadata;
@@ -30,6 +34,8 @@ public static class AiEndpoints
         api.MapPost("/experiments/{id:long}/explain", ExplainExperiment).RequireEditor();
         api.MapPost("/ai/explain", ExplainInsight).RequireEditor();
         api.MapPost("/ai/query", Query).RequireEditor();
+        api.MapPost("/ai/cohort", Cohort).RequireEditor();
+        api.MapPost("/ai/experiment-design", ExperimentDesign).RequireEditor();
         api.MapPost("/ai/digest", Digest).RequireEditor();
         api.MapGet("/ai/notes", Notes).RequireUser();
         api.MapGet("/ai/schedule", GetSchedule).RequireUser();
@@ -238,6 +244,110 @@ public static class AiEndpoints
         }
         return ApiResults.Ok(new AiQueryAnswer(kind, query, AiParse.Text(reply.Json, "explanation", 300) ?? "", reply.Model, reply.Cached),
             AppJsonContext.Default.AiQueryAnswer);
+    }
+
+    static async Task<IResult> ExperimentDesign(ExperimentDesignRequest req, ProjectContext project, MetadataRepository metadata,
+        FunnelService funnels, AiGateway ai, CancellationToken ct)
+    {
+        var hypothesis = Ensure.NotBlank(req.Hypothesis, "hypothesis", 1000);
+        var minimumEffect = Ensure.InRange(req.MinimumEffect ?? 0.1, 0.01, 1, "minimum_effect");
+        var variants = Ensure.InRange(req.Variants ?? 2, 2, 5, "variants");
+        var meta = await metadata.GetAsync(project.ProjectId, ct);
+        var events = meta.Events.OrderByDescending(e => e.LastSeenAt).Select(e => e.Name).Take(150).ToList();
+        var data = new JsonObject { ["events"] = new JsonArray(events.Select(e => (JsonNode?)e).ToArray()) };
+        var reply = await ai.AskAsync(project, AiFeatures.ExperimentExplain, AiTasks.ExperimentDesign, ExperimentDesignRules.Instructions, data, hypothesis, ct);
+        ExperimentDesignSuggestion suggestion;
+        try
+        {
+            suggestion = ExperimentDesignRules.Parse(reply.Json, events);
+        }
+        catch (ValidationException e)
+        {
+            return ApiResults.Error(StatusCodes.Status422UnprocessableEntity, e.Error);
+        }
+
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, project.TimeZone));
+        var from = today.AddDays(-ExperimentDesignRules.WindowDays);
+        var to = today.AddDays(-1);
+        var request = new FunnelRequest(
+            [new FunnelStep(suggestion.EntryEvent, null), new FunnelStep(suggestion.GoalEvent, null)],
+            from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ExperimentDesignRules.WindowSeconds, null, null, 1, false);
+        var funnel = await funnels.RunAsync(project, request, ct);
+        var result = funnel.Results.FirstOrDefault();
+        var entered = result?.Steps.Count > 0 ? result.Steps[0].Count : 0;
+        var converted = result?.Steps.Count > 1 ? result.Steps[1].Count : 0;
+        var math = ExperimentDesignRules.Compute(entered, converted, minimumEffect, variants);
+        var primary = new ExperimentMetric(MetricKinds.Funnel, Steps: [suggestion.EntryEvent, suggestion.GoalEvent], WindowSeconds: ExperimentDesignRules.WindowSeconds);
+        var secondary = suggestion.SecondaryEvents.Select(e => new ExperimentMetric(MetricKinds.Conversion, e)).ToList();
+        var answer = new ExperimentDesignAnswer(
+            suggestion.Name, suggestion.EntryEvent, suggestion.GoalEvent, suggestion.SecondaryEvents, suggestion.Rationale,
+            math.BaselineRate, math.DailyTraffic, math.SampleSizePerVariant, math.TotalSample, math.EstimatedDays, math.Warnings,
+            new ExperimentDesignAssumptions(ExperimentDesignRules.Alpha, ExperimentDesignRules.Power, minimumEffect, variants, ExperimentDesignRules.WindowDays),
+            primary, secondary, reply.Model, reply.Cached);
+        return ApiResults.Ok(answer, AppJsonContext.Default.ExperimentDesignAnswer);
+    }
+
+    static async Task<IResult> Cohort(AiCohortRequest req, ProjectContext project, MetadataRepository metadata, ActionRepository actions,
+        CohortService cohorts, AiGateway ai, CancellationToken ct)
+    {
+        var sentence = Ensure.NotBlank(req.Sentence, "sentence", MaxQuestionLength);
+        var meta = await metadata.GetAsync(project.ProjectId, ct);
+        var actionNames = (await actions.ListAsync(project.ProjectId, ct)).Select(a => a.Name).ToList();
+        var data = new JsonObject
+        {
+            ["events"] = new JsonArray(meta.Events.OrderByDescending(e => e.LastSeenAt).Select(e => (JsonNode?)e.Name).Take(150).ToArray()),
+            ["actions"] = new JsonArray(actionNames.Select(a => (JsonNode?)a).ToArray()),
+            ["event_properties"] = new JsonArray(meta.EventProperties.Select(p => (JsonNode?)p.Name).Take(100).ToArray()),
+            ["event_columns"] = new JsonArray(meta.EventColumns.Select(c => (JsonNode?)c).ToArray()),
+            ["person_properties"] = new JsonArray(meta.PersonProperties.Select(p => (JsonNode?)p.Name).Take(60).ToArray()),
+            ["rfm_segments"] = new JsonArray(RfmSegments.Keys.Select(s => (JsonNode?)s).ToArray()),
+            ["condition_types"] = new JsonArray(ConditionTypes.All.Select(t => (JsonNode?)t).ToArray()),
+            ["filter_operators"] = new JsonArray(SqlBuilder.FilterOps.Select(op => (JsonNode?)op).ToArray()),
+        };
+        var reply = await ai.AskAsync(project, AiFeatures.Query, AiTasks.Cohort, """
+            Task: turn the sentence into one ReapDeep cohort definition. Use only event names from data.events, action names from data.actions,
+            event property names from data.event_columns or data.event_properties, person property names from data.person_properties, RFM segment
+            keys from data.rfm_segments and filter operators from data.filter_operators. Never invent a property value that the sentence does not
+            contain. A condition type must be one of data.condition_types. Use at most 5 conditions per group and at most 3 groups.
+            within_days must be 1..90. A performed_event or not_performed_event condition needs event, or action instead of event. A performed_event
+            condition also takes count_op ("gte" | "lte" | "eq"), count (1..10000) and optional filters (scope "event"). A person_property condition
+            takes property, op and optional value. An rfm_segment condition takes segments, event (default "purchase") and within_days (90, 180 or 365).
+            A funnel condition takes 2..8 steps, outcome ("dropped" | "converted"), step, window_seconds (60..7776000), within_days and optional
+            step_filters (one list per step, scope "event").
+            Reply with one JSON object: {"name": string (at most 80 characters), "definition": {"groups": [{"conditions": [...]}]}, "explanation": string}.
+            """, data, sentence, ct);
+
+        if (!reply.Json.TryGetProperty("definition", out var raw) || raw.ValueKind != JsonValueKind.Object)
+            return ApiResults.Error(StatusCodes.Status422UnprocessableEntity, AiErrors.InvalidCohortDefinition("definition is missing or not an object"));
+        CohortDefinition? definition;
+        try
+        {
+            definition = JsonSerializer.Deserialize(raw.GetRawText(), CohortJsonContext.Default.CohortDefinition);
+        }
+        catch (JsonException e)
+        {
+            return ApiResults.Error(StatusCodes.Status422UnprocessableEntity, AiErrors.InvalidCohortDefinition(e.Message));
+        }
+        if (definition is null)
+            return ApiResults.Error(StatusCodes.Status422UnprocessableEntity, AiErrors.InvalidCohortDefinition("definition is empty"));
+        try
+        {
+            var normalized = await cohorts.NormalizeAsync(project, definition, ct);
+            await cohorts.ValidateReferencesAsync(project, normalized, ct);
+            var name = AiGateway.Truncate(AiParse.Text(reply.Json, "name", 79) ?? "", 79).Trim();
+            if (name.Length == 0) name = "AI cohort";
+            var answer = new AiCohortAnswer(name, normalized, AiParse.Text(reply.Json, "explanation", 300) ?? "", reply.Model, reply.Cached);
+            return ApiResults.Ok(answer, AppJsonContext.Default.AiCohortAnswer);
+        }
+        catch (ValidationException e)
+        {
+            return ApiResults.Error(StatusCodes.Status422UnprocessableEntity, AiErrors.InvalidCohortDefinition(e.Error.Message));
+        }
+        catch (ApiException e)
+        {
+            return ApiResults.Error(StatusCodes.Status422UnprocessableEntity, AiErrors.InvalidCohortDefinition(e.Error.Message));
+        }
     }
 
     static async Task<IResult> Digest(ProjectContext project, DigestService digests, CancellationToken ct)

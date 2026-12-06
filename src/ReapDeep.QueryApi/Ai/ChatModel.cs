@@ -102,6 +102,8 @@ public sealed class FakeChatModel : IChatModel
         return Task.FromResult(task switch
         {
             AiTasks.Query => FakeQuery(question, data),
+            AiTasks.Cohort => FakeCohort(question, data),
+            AiTasks.ExperimentDesign => FakeExperimentDesign(data),
             AiTasks.Digest => """
                 {"summary":"[fake] Weekly summary","findings":["[fake] finding"],"recommendation":"[fake] Test a change on the busiest page",
                  "caveats":["[fake] caveat"],"next_steps":["[fake] next step"],
@@ -112,6 +114,86 @@ public sealed class FakeChatModel : IChatModel
                  "recommendation":"[fake] recommendation","caveats":["[fake] caveat"],"next_steps":["[fake] next step"]}
                 """,
         });
+    }
+
+    static string FakeExperimentDesign(JsonElement data)
+    {
+        var events = data.TryGetProperty("events", out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToList()
+            : [];
+        var entry = events.FirstOrDefault(e => e.Contains("view", StringComparison.OrdinalIgnoreCase)) ?? events.FirstOrDefault() ?? "";
+        var goal = events.FirstOrDefault(e => e.Equals("purchase", StringComparison.OrdinalIgnoreCase)) ?? events.LastOrDefault() ?? "";
+        if (entry == goal && events.Count > 1) entry = events.First(e => !e.Equals(goal, StringComparison.Ordinal));
+        var secondary = events
+            .Where(e => !e.Equals(entry, StringComparison.Ordinal) && !e.Equals(goal, StringComparison.Ordinal)
+                && (e.Contains("cart", StringComparison.OrdinalIgnoreCase) || e.Contains("checkout", StringComparison.OrdinalIgnoreCase)))
+            .Distinct(StringComparer.Ordinal).Take(2).ToList();
+        return new JsonObject
+        {
+            ["entry_event"] = entry,
+            ["goal_event"] = goal,
+            ["secondary_events"] = new JsonArray(secondary.Select(e => (JsonNode?)e).ToArray()),
+            ["rationale"] = "[fake] " + entry + " to " + goal,
+            ["name"] = ("Test " + goal).Trim(),
+        }.ToJsonString();
+    }
+
+    static string FakeCohort(string sentence, JsonElement data)
+    {
+        var events = data.TryGetProperty("events", out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToList()
+            : [];
+        var mentioned = events.Where(e => Mentions(sentence, e)).OrderBy(e => IndexOf(sentence, e)).ToList();
+        var purchase = events.FirstOrDefault(e => e.Equals("purchase", StringComparison.OrdinalIgnoreCase));
+        var primary = purchase is not null && Mentions(sentence, purchase) ? purchase : mentioned.FirstOrDefault() ?? events.FirstOrDefault();
+        var conditions = new JsonArray();
+        if (primary is not null)
+        {
+            var count = primary.Equals("purchase", StringComparison.OrdinalIgnoreCase) && Mentions(sentence, primary)
+                ? CountIn(sentence) ?? 2
+                : CountIn(sentence) ?? 1;
+            conditions.Add((JsonNode)new JsonObject
+            {
+                ["type"] = "performed_event", ["event"] = primary, ["count_op"] = "gte", ["count"] = count, ["within_days"] = 30,
+            });
+        }
+        if (sentence.Contains("never", StringComparison.OrdinalIgnoreCase))
+        {
+            var absent = mentioned.FirstOrDefault(e => !e.Equals(primary, StringComparison.OrdinalIgnoreCase));
+            if (absent is not null)
+                conditions.Add((JsonNode)new JsonObject { ["type"] = "not_performed_event", ["event"] = absent, ["within_days"] = 30 });
+        }
+        var label = sentence.Trim();
+        if (label.Length > 40) label = label[..40];
+        return new JsonObject
+        {
+            ["name"] = "AI cohort: " + label,
+            ["definition"] = new JsonObject { ["groups"] = new JsonArray(new JsonObject { ["conditions"] = conditions }) },
+            ["explanation"] = "[fake] cohort",
+        }.ToJsonString();
+    }
+
+    static bool Mentions(string sentence, string name) =>
+        sentence.Contains(name, StringComparison.OrdinalIgnoreCase) ||
+        (name.StartsWith('$') && sentence.Contains(name[1..], StringComparison.OrdinalIgnoreCase));
+
+    static int IndexOf(string sentence, string name)
+    {
+        var index = sentence.IndexOf(name, StringComparison.OrdinalIgnoreCase);
+        return index >= 0 ? index : name.StartsWith('$') ? sentence.IndexOf(name[1..], StringComparison.OrdinalIgnoreCase) : -1;
+    }
+
+    static int? CountIn(string sentence)
+    {
+        var words = sentence.Split([' ', ',', '.', ';', ':', '?', '!', '(', ')'], StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < words.Length; i++)
+        {
+            if (!int.TryParse(words[i].Trim('\'', '"'), out var value) || value is < 1 or > 10_000) continue;
+            var next = i + 1 < words.Length ? words[i + 1].Trim('\'', '"').ToLowerInvariant() : "";
+            if (next.StartsWith("day", StringComparison.Ordinal)) continue;
+            return value;
+        }
+        return null;
     }
 
     static string FakeQuery(string question, JsonElement data)

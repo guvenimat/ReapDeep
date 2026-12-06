@@ -1,6 +1,7 @@
 using System.Globalization;
 using Dapper;
 using Npgsql;
+using ReapDeep.Analytics.Recommendations;
 using ReapDeep.QueryApi.Infrastructure;
 
 namespace ReapDeep.QueryApi.Catalog;
@@ -90,7 +91,8 @@ public sealed class CatalogRepository(NpgsqlDataSource db)
             """, new { ProjectId = projectId, ItemId = itemId })).AsList();
 
         List<RecommendedItem> Of(string model) => recs.Where(r => r.Model == model).Take(limit)
-            .Select(r => new RecommendedItem(r.ItemId, r.Title, r.Category, r.InStock, r.Score)).ToList();
+            .Select(r => new RecommendedItem(r.ItemId, r.Title, r.Category, r.InStock, r.Score,
+                RecommendationReason.For(r.Model, item.Title, item.Category, r.Category))).ToList();
         return new ItemDetail(item.ToContract(), Of("co_viewed"), Of("bought_together"));
     }
 

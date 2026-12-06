@@ -192,7 +192,7 @@ export interface CatalogItem {
 export interface CatalogItemInput {
   item_id: string; title: string; category?: string; price?: number | null; currency?: string; in_stock?: boolean; url?: string; image_url?: string
 }
-export interface RecommendedCatalogItem { item_id: string; title: string; category: string; in_stock: boolean; score: number }
+export interface RecommendedCatalogItem { item_id: string; title: string; category: string; in_stock: boolean; score: number; reason?: string }
 export interface CatalogItemDetail { item: CatalogItem; co_viewed: RecommendedCatalogItem[]; bought_together: RecommendedCatalogItem[] }
 export type RecommendationModel = 'popular' | 'trending' | 'co_viewed' | 'bought_together' | 'co_viewed_weighted' | 'co_viewed_session'
 export interface ModelRun { model: RecommendationModel; calculated_at: string; calculation_ms: number; source_items: number }
@@ -381,4 +381,12 @@ export interface DigestSchedule {
   last_run_at: string | null; last_error: string | null; timezone: string; email_available: boolean
 }
 export interface AiQueryAnswer { kind: 'trends' | 'funnels'; query: Record<string, unknown>; explanation: string; model: string; cached: boolean }
+export interface AiCohortAnswer { name: string; definition: CohortDefinition; explanation: string; model: string; cached: boolean }
+export interface ExperimentDesignAssumptions { alpha: number; power: number; minimum_effect: number; variants: number; window_days: number }
+export interface ExperimentDesignAnswer {
+  name: string; entry_event: string; goal_event: string; secondary_events: string[]; rationale: string
+  baseline_rate: number; daily_traffic: number; sample_size_per_variant: number; total_sample: number; estimated_days: number | null
+  warnings: string[]; assumptions: ExperimentDesignAssumptions; primary_metric: ExperimentMetric; secondary_metrics: ExperimentMetric[]
+  model: string; cached: boolean
+}
 export interface AiQueryContext { kind: 'trends' | 'funnels'; query: Record<string, unknown>; history: string[] }

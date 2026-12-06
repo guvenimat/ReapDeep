@@ -111,6 +111,7 @@ public static class CohortEndpoints
         CancellationToken ct)
     {
         var normalized = await service.NormalizeAsync(project, definition, ct);
+        await service.ValidateReferencesAsync(project, normalized, ct);
         var actions = normalized.Groups!.SelectMany(g => g.Conditions!)
             .Where(c => c.Action is { Length: > 0 }).Select(c => c.Action!)
             .Distinct(StringComparer.Ordinal).ToArray();

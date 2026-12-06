@@ -166,6 +166,15 @@ public partial class ContractTests
     }
 
     [Fact]
+    public void Recommendation_reason_is_part_of_the_public_contracts()
+    {
+        Assert.Contains("Reason", typeof(ReapDeep.Recommender.Recommendations.RecommendedItem).GetProperties().Select(p => p.Name));
+        Assert.Contains("Reason", typeof(ReapDeep.QueryApi.Catalog.RecommendedItem).GetProperties().Select(p => p.Name));
+        Assert.Contains("reason?: string", Source("sdk", "js", "src", "index.ts"));
+        Assert.Contains("reason?: string", Source("dashboard", "src", "api", "types.ts"));
+    }
+
+    [Fact]
     public void The_dashboard_SSO_types_match_the_Query_API()
     {
         var types = Source("dashboard", "src", "api", "types.ts");
