@@ -215,6 +215,37 @@ public class SamlTests
         Assert.Equal("sso.invalid_idp_sso_url", Code(() => SamlRules.NormalizeSsoUrl("/relative", true)));
     }
 
+    [Fact]
+    public void An_authn_request_round_trips_through_deflate_and_base64()
+    {
+        var xml = SamlRequest.BuildAuthnRequest(Sp, Acs, "https://idp.example.com/sso", RequestId, DateTimeOffset.UtcNow);
+        var document = Load(SamlRequest.Decode(SamlRequest.Encode(xml)));
+        var root = document.DocumentElement!;
+        Assert.Equal(("AuthnRequest", SamlResponseValidator.ProtocolNamespace), (root.LocalName, root.NamespaceURI));
+        Assert.Equal(("2.0", RequestId, Acs, "https://idp.example.com/sso"),
+            (root.GetAttribute("Version"), root.GetAttribute("ID"), root.GetAttribute("AssertionConsumerServiceURL"), root.GetAttribute("Destination")));
+        Assert.Equal(SamlRequest.HttpPostBinding, root.GetAttribute("ProtocolBinding"));
+        Assert.Equal(Sp, root.GetElementsByTagName("Issuer", SamlResponseValidator.AssertionNamespace)[0]!.InnerText);
+        var policy = (XmlElement)root.GetElementsByTagName("NameIDPolicy", SamlResponseValidator.ProtocolNamespace)[0]!;
+        Assert.Equal(SamlResponseValidator.EmailNameIdFormat, policy.GetAttribute("Format"));
+        Assert.Equal("true", policy.GetAttribute("AllowCreate"));
+    }
+
+    [Fact]
+    public void The_sp_metadata_contains_the_entity_id_and_acs()
+    {
+        var document = Load(SamlMetadata.Build(Sp, Acs));
+        var root = document.DocumentElement!;
+        Assert.Equal(("EntityDescriptor", "urn:oasis:names:tc:SAML:2.0:metadata"), (root.LocalName, root.NamespaceURI));
+        Assert.Equal(Sp, root.GetAttribute("entityID"));
+        var descriptor = (XmlElement)root.GetElementsByTagName("SPSSODescriptor", root.NamespaceURI)[0]!;
+        Assert.Equal(("false", "true"), (descriptor.GetAttribute("AuthnRequestsSigned"), descriptor.GetAttribute("WantAssertionsSigned")));
+        var acs = (XmlElement)root.GetElementsByTagName("AssertionConsumerService", root.NamespaceURI)[0]!;
+        Assert.Equal((Acs, SamlRequest.HttpPostBinding), (acs.GetAttribute("Location"), acs.GetAttribute("Binding")));
+        Assert.Equal(SamlResponseValidator.EmailNameIdFormat,
+            root.GetElementsByTagName("NameIDFormat", root.NamespaceURI)[0]!.InnerText);
+    }
+
     static string Code(Action action) => Assert.Throws<ValidationException>(action).Error.Code;
 
     static SamlValidationResult Validate(string xml) => SamlResponseValidator.Validate(Encoding.UTF8.GetBytes(xml), new SamlValidationExpectations(

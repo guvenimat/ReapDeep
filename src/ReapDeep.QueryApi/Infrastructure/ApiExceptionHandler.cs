@@ -16,6 +16,7 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> log) : IExc
         var (status, error) = exception switch
         {
             ValidationException e => (StatusCodes.Status400BadRequest, e.Error),
+            ReapDeep.QueryApi.Sso.SsoConflictException e => (StatusCodes.Status409Conflict, e.Error),
             CohortNotFoundException e => (StatusCodes.Status404NotFound, e.Error),
             CohortNotReadyException e => (StatusCodes.Status409Conflict, e.Error),
             AiDisabledException e => (StatusCodes.Status403Forbidden, e.Error),

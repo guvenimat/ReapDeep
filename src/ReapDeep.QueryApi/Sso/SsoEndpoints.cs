@@ -1,3 +1,4 @@
+using System.Text;
 using ReapDeep.Analytics;
 using ReapDeep.QueryApi.Auth;
 using ReapDeep.QueryApi.Infrastructure;
@@ -11,6 +12,8 @@ public static class SsoEndpoints
         api.MapGet("/sso", Get).RequireOwner();
         api.MapPut("/sso/oidc", PutOidc).RequireOwner();
         api.MapDelete("/sso/oidc", DeleteOidc).RequireOwner();
+        api.MapPut("/sso/saml", PutSaml).RequireOwner();
+        api.MapDelete("/sso/saml", DeleteSaml).RequireOwner();
         api.MapPut("/sso/domains", PutDomains).RequireOwner();
         api.MapPut("/sso/enforcement", PutEnforcement).RequireOwner();
     }
@@ -19,6 +22,9 @@ public static class SsoEndpoints
     {
         group.MapPost("/sso/start", Start).RequireRateLimiting(AuthEndpoints.AccountRateLimit);
         group.MapGet("/sso/oidc/callback", Callback).RequireRateLimiting(AuthEndpoints.AccountRateLimit);
+        group.MapGet("/sso/saml/metadata", Metadata);
+        group.MapPost("/sso/saml/acs", Acs).RequireRateLimiting(AuthEndpoints.AccountRateLimit);
+        group.MapGet("/sso/saml/complete", Complete).RequireRateLimiting(AuthEndpoints.AccountRateLimit);
     }
 
     static async Task<IResult> Get(ProjectContext project, SsoService sso, CancellationToken ct) =>
@@ -31,14 +37,30 @@ public static class SsoEndpoints
             ? ApiResults.Error(StatusCodes.Status503ServiceUnavailable, SsoErrors.NotConfigured)
             : ApiResults.Ok(await sso.SaveOidcAsync(project.ProjectId, body, ct), AppJsonContext.Default.SsoResponse);
 
+    static async Task<IResult> PutSaml(SsoSamlBody body, ProjectContext project, SsoService sso, CancellationToken ct) =>
+        !sso.Configured
+            ? ApiResults.Error(StatusCodes.Status503ServiceUnavailable, SsoErrors.NotConfigured)
+            : ApiResults.Ok(await sso.SaveSamlAsync(project.ProjectId, body, ct), AppJsonContext.Default.SsoResponse);
+
     static async Task<IResult> DeleteOidc(ProjectContext project, SsoService sso, CancellationToken ct) =>
         !sso.Configured
             ? ApiResults.Error(StatusCodes.Status503ServiceUnavailable, SsoErrors.NotConfigured)
             : await DeleteAsync(project, sso, ct);
 
+    static async Task<IResult> DeleteSaml(ProjectContext project, SsoService sso, CancellationToken ct) =>
+        !sso.Configured
+            ? ApiResults.Error(StatusCodes.Status503ServiceUnavailable, SsoErrors.NotConfigured)
+            : await DeleteSamlAsync(project, sso, ct);
+
     static async Task<IResult> DeleteAsync(ProjectContext project, SsoService sso, CancellationToken ct)
     {
         await sso.DeleteOidcAsync(project.ProjectId, ct);
+        return Results.NoContent();
+    }
+
+    static async Task<IResult> DeleteSamlAsync(ProjectContext project, SsoService sso, CancellationToken ct)
+    {
+        await sso.DeleteSamlAsync(project.ProjectId, ct);
         return Results.NoContent();
     }
 
@@ -75,4 +97,11 @@ public static class SsoEndpoints
     }
 
     static Task<IResult> Callback(HttpContext ctx, SsoSignInService signIn, CancellationToken ct) => signIn.CallbackAsync(ctx, ct);
+
+    static IResult Metadata(SsoService sso) =>
+        Results.Content(SamlMetadata.Build(sso.SamlSpEntityId, sso.SamlAcsUrl), "application/samlmetadata+xml", Encoding.UTF8);
+
+    static Task<IResult> Acs(HttpContext ctx, SsoSignInService signIn, CancellationToken ct) => signIn.AcsAsync(ctx, ct);
+
+    static Task<IResult> Complete(HttpContext ctx, SsoSignInService signIn, CancellationToken ct) => signIn.CompleteAsync(ctx, ct);
 }

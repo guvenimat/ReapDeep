@@ -154,6 +154,8 @@ POST /api/v1/project/recommendation-secret Manager
 GET /api/v1/sso Owner
 PUT /api/v1/sso/oidc Owner
 DELETE /api/v1/sso/oidc Owner
+PUT /api/v1/sso/saml Owner
+DELETE /api/v1/sso/saml Owner
 PUT /api/v1/sso/domains Owner
 PUT /api/v1/sso/enforcement Owner
 GET /api/v1/sso/scim-tokens Owner
@@ -175,6 +177,9 @@ POST /api/v1/auth/password/reset Auth
 POST /api/v1/auth/account/delete Auth
 POST /api/v1/auth/sso/start Auth
 GET /api/v1/auth/sso/oidc/callback Auth
+GET /api/v1/auth/sso/saml/metadata Auth
+POST /api/v1/auth/sso/saml/acs Auth
+GET /api/v1/auth/sso/saml/complete Auth
 GET /api/v1/platform/organizations Platform
 PUT /api/v1/platform/organizations/{id:long}/ai Platform
 GET /api/v1/platform/audit Platform

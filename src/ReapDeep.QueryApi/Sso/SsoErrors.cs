@@ -2,6 +2,8 @@ using ReapDeep.Analytics;
 
 namespace ReapDeep.QueryApi.Sso;
 
+public sealed class SsoConflictException(ApiError error) : ApiException(error);
+
 public static class SsoErrors
 {
     public static readonly ApiError NotConfigured = new("sso.not_configured", "SSO is not configured");
