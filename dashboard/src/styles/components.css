@@ -590,3 +590,13 @@ button.link.active { text-decoration: underline; }
 
 .access-control { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .access-control select[multiple] { min-width: 170px; }
+
+.dq-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.dq-grid h3 { margin: 0 0 8px; font-size: 13px; }
+.dq-grid section { min-width: 0; }
+.dq-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.dq-list li { display: flex; flex-direction: column; gap: 2px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.dq-edit-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.dq-edit-row { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.dq-edit-row label { display: flex; flex-direction: column; gap: 2px; width: 100%; }
+.dq-edit-row input { width: 100%; }
