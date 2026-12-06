@@ -170,7 +170,7 @@ Tool setup --pg $pg --bench-key $benchKey
 if (-not $SkipIngest) {
     Append "`nIngestion load runs from a container on the compose network (http://ingestion:8000). Running it from the Windows host adds the Docker Desktop port forwarder to every request, which alone produced 0.4-1.5 s p99 spikes."
     $runTag = "lt" + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-    $scenarios = if ($IngestRate -gt 0) {
+    $ingestScenarios = if ($IngestRate -gt 0) {
         @(@{ Name = "$IngestRate/s custom $(if ($Rich) { 'rich' } else { 'old' }) payload, batch $IngestBatch"; Rate = $IngestRate; Seconds = $IngestSeconds; Batch = $IngestBatch; Marker = $true })
     }
     else {
@@ -180,9 +180,9 @@ if (-not $SkipIngest) {
             @{ Name = "50K/s peak (100 events/request)"; Rate = 50000; Seconds = 20; Batch = 100; Marker = $true }
         )
     }
-    $scenarios = @($scenarios)
+    $ingestScenarios = @($ingestScenarios)
     $i = 0
-    foreach ($s in $scenarios) {
+    foreach ($s in $ingestScenarios) {
         $i++
         Step "Ingestion: $($s.Name)"
         $statsFile = Join-Path $env:TEMP "reapdeep-stats-$runTag-$i.csv"
