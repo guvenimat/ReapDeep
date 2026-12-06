@@ -26,12 +26,12 @@ public static class AiEndpoints
 
     public static void MapAi(this RouteGroupBuilder api)
     {
-        api.MapPost("/experiments/{id:long}/explain", ExplainExperiment).RequireUser();
-        api.MapPost("/ai/explain", ExplainInsight).RequireUser();
-        api.MapPost("/ai/query", Query).RequireUser();
-        api.MapPost("/ai/digest", Digest).RequireUser();
-        api.MapGet("/ai/notes", Notes);
-        api.MapGet("/ai/schedule", GetSchedule);
+        api.MapPost("/experiments/{id:long}/explain", ExplainExperiment).RequireEditor();
+        api.MapPost("/ai/explain", ExplainInsight).RequireEditor();
+        api.MapPost("/ai/query", Query).RequireEditor();
+        api.MapPost("/ai/digest", Digest).RequireEditor();
+        api.MapGet("/ai/notes", Notes).RequireUser();
+        api.MapGet("/ai/schedule", GetSchedule).RequireUser();
         api.MapPut("/ai/schedule", SetSchedule).RequireManager();
     }
 

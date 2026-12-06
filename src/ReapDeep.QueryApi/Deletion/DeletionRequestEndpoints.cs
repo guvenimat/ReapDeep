@@ -10,7 +10,7 @@ public static class DeletionRequestEndpoints
 
     public static void MapDeletionRequests(this RouteGroupBuilder api)
     {
-        api.MapGet("/deletion-requests", List);
+        api.MapGet("/deletion-requests", List).RequireUser();
         api.MapPost("/deletion-requests", Create).RequireManager();
     }
 

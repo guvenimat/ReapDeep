@@ -13,9 +13,9 @@ public static class DashboardEndpoints
     {
         api.MapGet("/dashboards", List);
         api.MapGet("/dashboards/{id:long}", Get);
-        api.MapPost("/dashboards", Create).RequireUser();
-        api.MapPut("/dashboards/{id:long}", Update).RequireUser();
-        api.MapDelete("/dashboards/{id:long}", Delete).RequireUser();
+        api.MapPost("/dashboards", Create).RequireEditor();
+        api.MapPut("/dashboards/{id:long}", Update).RequireEditor();
+        api.MapDelete("/dashboards/{id:long}", Delete).RequireEditor();
     }
 
     static async Task<IResult> List(ProjectContext project, DashboardRepository dashboards, CancellationToken ct) =>

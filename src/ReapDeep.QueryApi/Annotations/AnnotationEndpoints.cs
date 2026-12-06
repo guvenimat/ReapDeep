@@ -19,8 +19,8 @@ public static class AnnotationEndpoints
     public static void MapAnnotations(this RouteGroupBuilder api)
     {
         api.MapGet("/annotations", List);
-        api.MapPost("/annotations", Create).RequireUser();
-        api.MapDelete("/annotations/{id:long}", Delete).RequireUser();
+        api.MapPost("/annotations", Create).RequireEditor();
+        api.MapDelete("/annotations/{id:long}", Delete).RequireEditor();
     }
 
     static async Task<IResult> List(ProjectContext project, AnnotationRepository annotations, string? from, string? to, CancellationToken ct)

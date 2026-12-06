@@ -19,12 +19,12 @@ public static class CohortEndpoints
         api.MapGet("/cohorts/{id:long}/persons", Persons);
         api.MapGet("/cohorts/{id:long}/usage", Usage);
         api.MapGet("/persons/{personId}/cohorts", PersonCohorts);
-        api.MapPost("/cohorts", Create).RequireUser();
+        api.MapPost("/cohorts", Create).RequireEditor();
         api.MapPost("/cohorts/preview", Preview).RequireUser();
-        api.MapPut("/cohorts/{id:long}", Update).RequireUser();
-        api.MapPut("/cohorts/{id:long}/members", ReplaceMembers).RequireUser();
-        api.MapPost("/cohorts/{id:long}/recalculate", Recalculate).RequireUser();
-        api.MapDelete("/cohorts/{id:long}", Delete).RequireUser();
+        api.MapPut("/cohorts/{id:long}", Update).RequireEditor();
+        api.MapPut("/cohorts/{id:long}/members", ReplaceMembers).RequireEditor();
+        api.MapPost("/cohorts/{id:long}/recalculate", Recalculate).RequireEditor();
+        api.MapDelete("/cohorts/{id:long}", Delete).RequireEditor();
     }
 
     static async Task<IResult> List(ProjectContext project, CohortRepository cohorts, CancellationToken ct) =>

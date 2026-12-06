@@ -12,9 +12,9 @@ public static class InsightEndpoints
     public static void MapInsights(this RouteGroupBuilder api)
     {
         api.MapGet("/insights", List);
-        api.MapPost("/insights", Create).RequireUser();
-        api.MapPut("/insights/{id:long}", Update).RequireUser();
-        api.MapDelete("/insights/{id:long}", Delete).RequireUser();
+        api.MapPost("/insights", Create).RequireEditor();
+        api.MapPut("/insights/{id:long}", Update).RequireEditor();
+        api.MapDelete("/insights/{id:long}", Delete).RequireEditor();
     }
 
     static async Task<IResult> List(ProjectContext project, InsightRepository insights, CancellationToken ct) =>

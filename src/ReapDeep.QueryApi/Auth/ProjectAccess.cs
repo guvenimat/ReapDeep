@@ -12,6 +12,19 @@ public sealed class CatalogEndpointMetadata
     public static readonly CatalogEndpointMetadata Instance = new();
 }
 
+public enum EndpointAccess
+{
+    Project,
+    AnyUser,
+    Editor,
+    Manager,
+    Owner,
+    CatalogRead,
+    CatalogWrite,
+}
+
+public sealed record EndpointAccessMetadata(EndpointAccess Access);
+
 public sealed class ProjectAccessMiddleware(RequestDelegate next, ApiKeyAuthenticator apiKeys, SessionService sessions)
 {
     public const string ProjectHeader = "X-Project-Id";
@@ -65,24 +78,37 @@ public static class ProjectAccessConventions
     public static RouteGroupBuilder RequireProjectAccess(this RouteGroupBuilder group) => group.WithMetadata(ProjectAccessMetadata.Instance);
 
     public static RouteHandlerBuilder RequireUser(this RouteHandlerBuilder route) =>
-        route.AddEndpointFilter((ic, next) => ProjectContext.Get(ic.HttpContext)?.UserId is not null
-            ? next(ic)
-            : ValueTask.FromResult<object?>(ApiResults.Forbidden(AuthErrors.ActionRequiresSignedUser)));
+        route.WithMetadata(new EndpointAccessMetadata(EndpointAccess.AnyUser))
+            .AddEndpointFilter((ic, next) => ProjectContext.Get(ic.HttpContext)?.UserId is not null
+                ? next(ic)
+                : ValueTask.FromResult<object?>(ApiResults.Forbidden(AuthErrors.ActionRequiresSignedUser)));
 
-    public static RouteHandlerBuilder AllowCatalogKeys(this RouteHandlerBuilder route) => route.WithMetadata(CatalogEndpointMetadata.Instance);
+    public static RouteHandlerBuilder RequireEditor(this RouteHandlerBuilder route) =>
+        route.WithMetadata(new EndpointAccessMetadata(EndpointAccess.Editor))
+            .AddEndpointFilter((ic, next) => ProjectContext.Get(ic.HttpContext) is { UserId: not null, CanEdit: true }
+                ? next(ic)
+                : ValueTask.FromResult<object?>(ApiResults.Forbidden(AuthErrors.ActionRequiresEditorRole)));
+
+    public static RouteHandlerBuilder AllowCatalogKeys(this RouteHandlerBuilder route) =>
+        route.WithMetadata(CatalogEndpointMetadata.Instance)
+            .WithMetadata(new EndpointAccessMetadata(EndpointAccess.CatalogRead));
 
     public static RouteHandlerBuilder RequireCatalogWriter(this RouteHandlerBuilder route) =>
-        route.AllowCatalogKeys().AddEndpointFilter((ic, next) => ProjectContext.Get(ic.HttpContext) is { CanWriteCatalog: true }
-            ? next(ic)
-            : ValueTask.FromResult<object?>(ApiResults.Forbidden(AuthErrors.ActionRequiresOwnerAdminRoleCatalog)));
+        route.AllowCatalogKeys()
+            .WithMetadata(new EndpointAccessMetadata(EndpointAccess.CatalogWrite))
+            .AddEndpointFilter((ic, next) => ProjectContext.Get(ic.HttpContext) is { CanWriteCatalog: true }
+                ? next(ic)
+                : ValueTask.FromResult<object?>(ApiResults.Forbidden(AuthErrors.ActionRequiresOwnerAdminRoleCatalog)));
 
     public static RouteHandlerBuilder RequireOwner(this RouteHandlerBuilder route) =>
-        route.AddEndpointFilter((ic, next) => ProjectContext.Get(ic.HttpContext) is { UserId: not null, IsOwner: true }
-            ? next(ic)
-            : ValueTask.FromResult<object?>(ApiResults.Forbidden(AuthErrors.ActionRequiresOwnerRole)));
+        route.WithMetadata(new EndpointAccessMetadata(EndpointAccess.Owner))
+            .AddEndpointFilter((ic, next) => ProjectContext.Get(ic.HttpContext) is { UserId: not null, IsOwner: true }
+                ? next(ic)
+                : ValueTask.FromResult<object?>(ApiResults.Forbidden(AuthErrors.ActionRequiresOwnerRole)));
 
     public static RouteHandlerBuilder RequireManager(this RouteHandlerBuilder route) =>
-        route.AddEndpointFilter((ic, next) => ProjectContext.Get(ic.HttpContext) is { UserId: not null, CanManage: true }
-            ? next(ic)
-            : ValueTask.FromResult<object?>(ApiResults.Forbidden(AuthErrors.ActionRequiresOwnerAdminRole)));
+        route.WithMetadata(new EndpointAccessMetadata(EndpointAccess.Manager))
+            .AddEndpointFilter((ic, next) => ProjectContext.Get(ic.HttpContext) is { UserId: not null, CanManage: true }
+                ? next(ic)
+                : ValueTask.FromResult<object?>(ApiResults.Forbidden(AuthErrors.ActionRequiresOwnerAdminRole)));
 }

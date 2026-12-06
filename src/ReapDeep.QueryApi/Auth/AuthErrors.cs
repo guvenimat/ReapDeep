@@ -37,6 +37,8 @@ public static class AuthErrors
 
     public static readonly ApiError ActionRequiresOwnerAdminRole = new("auth.action_requires_owner_admin_role", "This action requires the owner or admin role");
 
+    public static readonly ApiError ActionRequiresEditorRole = new("auth.action_requires_editor_role", "This action requires the editor, admin or owner role");
+
     public static readonly ApiError InvalidLink = new("auth.invalid_link", "This link is invalid, already used or expired");
 
     public static readonly ApiError PasswordLength = new("auth.password_length", "Password must be 8-1024 characters", "password");
