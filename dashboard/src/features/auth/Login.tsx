@@ -10,6 +10,7 @@ const SSO_ERRORS: Record<string, string> = {
   expired: 'That sign-in attempt expired. Try again.',
   invalid_state: 'That sign-in attempt could not be verified. Try again.',
   idp_error: 'The identity provider could not sign you in. Try again.',
+  invalid_response: 'The identity provider returned an invalid response. Try again.',
   email_not_allowed: 'Your organization does not allow this email address.',
   not_a_member: 'This email is not a member of the organization. Ask an owner to invite you.',
   other: 'Sign-in failed. Try again.',

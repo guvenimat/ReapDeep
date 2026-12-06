@@ -271,6 +271,38 @@ services:
     command: ["serve", "/etc/dex/config.yaml"]
     restart: unless-stopped
 
+  saml-idp-cert:
+    image: kenchan0130/simplesamlphp@sha256:3c6ed4b8c6bdc86bb131c802ddc35f6311cb91df7f8412f50b8f159c4c19fab0
+    profiles: ["sso"]
+    mem_limit: 64m
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 3650 -keyout /cert/server.pem -out /cert/server.crt -subj "/CN=reapdeep-saml-idp" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
+        chmod 644 /cert/server.pem /cert/server.crt
+    volumes:
+      - saml-idp-cert:/cert
+    restart: "no"
+
+  saml-idp:
+    image: kenchan0130/simplesamlphp@sha256:3c6ed4b8c6bdc86bb131c802ddc35f6311cb91df7f8412f50b8f159c4c19fab0
+    container_name: reapdeep-saml-idp
+    profiles: ["sso"]
+    mem_limit: 128m
+    depends_on:
+      saml-idp-cert:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8085:8080"
+    environment:
+      SIMPLESAMLPHP_SP_ENTITY_ID: http://localhost:3000/api/v1/auth/sso/saml/metadata
+      SIMPLESAMLPHP_SP_ASSERTION_CONSUMER_SERVICE: http://localhost:3000/api/v1/auth/sso/saml/acs
+    volumes:
+      - saml-idp-cert:/var/www/simplesamlphp/cert:ro
+      - ./saml-idp/authsources.php:/var/www/simplesamlphp/config/authsources.php:ro
+      - ./saml-idp/saml20-sp-remote.php:/var/www/simplesamlphp/metadata/saml20-sp-remote.php:ro
+    restart: unless-stopped
+
   clickhouse:
     image: clickhouse/clickhouse-server:26.8.54.12
     container_name: reapdeep-clickhouse
@@ -663,4 +695,5 @@ volumes:
   starrocks-be-storage:
   postgres-data:
   object-store-data:
+  saml-idp-cert:
   tls-ca:

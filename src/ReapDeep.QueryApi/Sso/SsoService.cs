@@ -12,16 +12,23 @@ public sealed class SsoService(SsoRepository repository, OidcClient oidc, SsoOpt
 
     public string CallbackUrl => auth.PublicBaseUrl + "/api/v1/auth/sso/oidc/callback";
 
+    public string SamlSpEntityId => auth.PublicBaseUrl + "/api/v1/auth/sso/saml/metadata";
+
+    public string SamlAcsUrl => auth.PublicBaseUrl + "/api/v1/auth/sso/saml/acs";
+
     public async Task<SsoResponse> GetAsync(long projectId, CancellationToken ct)
     {
-        var row = await repository.GetOidcAsync(projectId, ct);
+        var oidcRow = await repository.GetOidcAsync(projectId, ct);
+        var samlRow = await repository.GetSamlAsync(projectId, ct);
         var domains = await repository.ListDomainsAsync(projectId, ct);
         var enforced = await repository.IsEnforcedAsync(projectId, ct);
-        var config = row is null
+        var oidc = oidcRow is null
             ? null
-            : new SsoOidcConfig(row.Enabled, row.Issuer, row.ClientId, !string.IsNullOrWhiteSpace(row.ClientSecretEncrypted), row.DefaultRole,
-                CallbackUrl);
-        return new SsoResponse(config, domains, enforced, auth.PublicBaseUrl + "/scim/v2");
+            : new SsoOidcConfig(oidcRow.Enabled, oidcRow.Issuer, oidcRow.ClientId, !string.IsNullOrWhiteSpace(oidcRow.ClientSecretEncrypted),
+                oidcRow.DefaultRole, CallbackUrl);
+        var saml = samlRow is null ? null : SamlConfig(samlRow);
+        return new SsoResponse(oidc, saml, new SsoSamlServiceProvider(SamlSpEntityId, SamlAcsUrl, SamlSpEntityId), domains, enforced,
+            auth.PublicBaseUrl + "/scim/v2");
     }
 
     public async Task<SsoResponse> SaveOidcAsync(long projectId, SsoOidcBody body, CancellationToken ct)
@@ -49,6 +56,8 @@ public sealed class SsoService(SsoRepository repository, OidcClient oidc, SsoOpt
 
         if (enabled)
         {
+            if (SsoRules.BlocksProtocolSwitch(enabled, await repository.IsOtherProtocolEnabledAsync(projectId, "oidc", ct)))
+                throw new SsoConflictException(SsoErrors.OtherProtocolEnabled);
             try
             {
                 await oidc.GetDiscoveryAsync(issuer, refresh: true, ct);
@@ -60,11 +69,31 @@ public sealed class SsoService(SsoRepository repository, OidcClient oidc, SsoOpt
             }
         }
 
-        await repository.UpsertOidcAsync(projectId, issuer, clientId!, secretEncrypted, defaultRole!, enabled, ct);
+        if (await repository.UpsertOidcAsync(projectId, issuer, clientId!, secretEncrypted, defaultRole!, enabled, ct))
+            throw new SsoConflictException(SsoErrors.OtherProtocolEnabled);
+        return await GetAsync(projectId, ct);
+    }
+
+    public async Task<SsoResponse> SaveSamlAsync(long projectId, SsoSamlBody body, CancellationToken ct)
+    {
+        var idpEntityId = SamlRules.NormalizeEntityId(body.IdpEntityId);
+        var idpSsoUrl = SamlRules.NormalizeSsoUrl(body.IdpSsoUrl, options.AllowHttpIssuers);
+        var certificate = SamlRules.NormalizeCertificate(body.IdpCertificate);
+        var defaultRole = body.DefaultRole;
+        Ensure.That(defaultRole is Roles.Editor or Roles.Viewer, SsoErrors.InvalidDefaultRole);
+        Ensure.That(body.Enabled is not null, SsoErrors.EnabledRequired);
+        var enabled = body.Enabled!.Value;
+        if (SsoRules.BlocksProtocolSwitch(enabled, await repository.IsOtherProtocolEnabledAsync(projectId, "saml", ct)))
+            throw new SsoConflictException(SsoErrors.OtherProtocolEnabled);
+
+        if (await repository.UpsertSamlAsync(projectId, idpEntityId, idpSsoUrl, certificate, defaultRole!, enabled, ct))
+            throw new SsoConflictException(SsoErrors.OtherProtocolEnabled);
         return await GetAsync(projectId, ct);
     }
 
     public Task DeleteOidcAsync(long projectId, CancellationToken ct) => repository.DeleteOidcAsync(projectId, ct);
+
+    public Task DeleteSamlAsync(long projectId, CancellationToken ct) => repository.DeleteSamlAsync(projectId, ct);
 
     public async Task<(SsoResponse? State, string? Taken)> ReplaceDomainsAsync(long projectId, SsoDomainsBody body, CancellationToken ct)
     {
@@ -87,11 +116,22 @@ public sealed class SsoService(SsoRepository repository, OidcClient oidc, SsoOpt
     public Task<SsoRepository.SsoConfigRecord?> GetConfigAsync(long organizationId, CancellationToken ct) =>
         repository.GetOidcByOrganizationAsync(organizationId, ct);
 
+    public Task<SsoRepository.SsoConfigRecord?> GetSamlConfigAsync(long organizationId, CancellationToken ct) =>
+        repository.GetSamlByOrganizationAsync(organizationId, ct);
+
     public Task<bool> IsDomainAllowedAsync(long organizationId, string domain, CancellationToken ct) =>
         repository.IsDomainAllowedAsync(organizationId, domain, ct);
 
-    public Task<SsoProvisionResult> ProvisionAsync(long organizationId, string issuer, string subject, string email, string name, CancellationToken ct) =>
-        repository.ProvisionAsync(organizationId, "oidc", issuer, subject, email, name, ct);
+    public Task<SsoProvisionResult> ProvisionAsync(long organizationId, string protocol, string issuer, string subject, string email, string name,
+        CancellationToken ct) =>
+        repository.ProvisionAsync(organizationId, protocol, issuer, subject, email, name, ct);
+
+    SsoSamlConfig SamlConfig(SsoRepository.SsoConfigRecord row)
+    {
+        var (subject, notAfter) = SamlRules.DescribeCertificate(row.IdpCertificate);
+        return new SsoSamlConfig(row.Enabled, row.Issuer, row.IdpSsoUrl, subject, notAfter, row.DefaultRole, SamlSpEntityId, SamlAcsUrl,
+            SamlSpEntityId);
+    }
 
     public string? DecryptSecret(string? ciphertext)
     {

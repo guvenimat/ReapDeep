@@ -37,6 +37,7 @@ public static class HostingExtensions
     {
         var cfg = builder.Configuration;
         var services = builder.Services;
+        SamlCrypto.EnsureRegistered();
         builder.AddReapDeepTelemetry("reapdeep-query-api");
 
         services.ConfigureHttpJsonOptions(o =>

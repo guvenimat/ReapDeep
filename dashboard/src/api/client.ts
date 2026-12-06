@@ -122,6 +122,9 @@ export const api = {
   saveSsoOidc: (body: { issuer: string; client_id: string; client_secret?: string; default_role: 'editor' | 'viewer'; enabled: boolean }) =>
     request<SsoResponse>('PUT', '/api/v1/sso/oidc', body),
   deleteSsoOidc: () => request<void>('DELETE', '/api/v1/sso/oidc'),
+  saveSsoSaml: (body: { idp_entity_id: string; idp_sso_url: string; idp_certificate: string; default_role: 'editor' | 'viewer'; enabled: boolean }) =>
+    request<SsoResponse>('PUT', '/api/v1/sso/saml', body),
+  deleteSsoSaml: () => request<void>('DELETE', '/api/v1/sso/saml'),
   saveSsoDomains: (domains: string[]) => request<SsoResponse>('PUT', '/api/v1/sso/domains', { domains }),
   setSsoEnforcement: (enforced: boolean) => request<SsoResponse>('PUT', '/api/v1/sso/enforcement', { enforced }),
   scimTokens: (signal?: AbortSignal) => request<ScimTokensResponse>('GET', '/api/v1/sso/scim-tokens', undefined, signal),

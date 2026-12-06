@@ -96,4 +96,6 @@ public static class SsoRules
 
     public static bool PasswordSignInBlocked(IEnumerable<(string Role, bool Enforced)> memberships) =>
         memberships.Any(m => m.Enforced && m.Role != Roles.Owner);
+
+    public static bool BlocksProtocolSwitch(bool requestedEnabled, bool otherProtocolEnabled) => requestedEnabled && otherProtocolEnabled;
 }
