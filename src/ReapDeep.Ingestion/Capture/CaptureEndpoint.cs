@@ -56,7 +56,7 @@ public static class CaptureEndpoint
                 dropped++;
                 continue;
             }
-            if (!IsValid(e) || timestamps.Resolve(e.Timestamp) is not { } ts) continue;
+            if (!IsValid(e) || timestamps.Resolve(e.Timestamp, project.RetentionDays) is not { } ts) continue;
             var country = CountryCodes.FromProperties(e.Properties);
             if (country is null)
             {
@@ -97,7 +97,7 @@ public static class CaptureEndpoint
                 dropped++;
                 continue;
             }
-            if (!IsValid(e) || ServerTimestamp(e.Timestamp, now) is not { } ts) continue;
+            if (!IsValid(e) || ServerTimestamp(e.Timestamp, now, project.RetentionDays) is not { } ts) continue;
             var (address, storedIp) = TakeIp(e.Properties, project.AnonymizeIp);
             var country = CountryCodes.FromProperties(e.Properties) ??
                           (address is null ? null : CountryCodes.Normalize(geo.Country(address)));
@@ -193,11 +193,11 @@ public static class CaptureEndpoint
             : null;
     }
 
-    public static DateTime? ServerTimestamp(DateTimeOffset? timestamp, DateTime now)
+    public static DateTime? ServerTimestamp(DateTimeOffset? timestamp, DateTime now, int retentionDays = DataRetention.MaxDays)
     {
         if (timestamp is not { } t) return now;
         var ts = t.UtcDateTime;
-        return ts > now + EventTimestamps.MaxFuture || ts < now - EventTimestamps.MaxAge ? null : ts;
+        return ts > now + EventTimestamps.MaxFuture || ts < now - EventTimestamps.MaxAgeFor(retentionDays) ? null : ts;
     }
 
     public static (IPAddress? Address, string? Stored) TakeIp(Dictionary<string, JsonElement>? properties, bool anonymize)

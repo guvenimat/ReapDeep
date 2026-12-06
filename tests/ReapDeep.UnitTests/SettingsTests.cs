@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using ReapDeep.Ingestion.Geo;
 using ReapDeep.Ingestion.Infrastructure;
 using ReapDeep.PersonWorker.Cohorts;
+using ReapDeep.PersonWorker.DataRetention;
 using ReapDeep.PersonWorker.Deletion;
 using ReapDeep.PersonWorker.Identity;
 using ReapDeep.PersonWorker.Operations;
@@ -83,6 +84,7 @@ public class SettingsTests
         Valid(Worker, DestinationsOptions.Section, new DestinationsOptionsValidator());
         Valid(Worker, CohortOptions.Section, new CohortOptionsValidator());
         Valid(Worker, DeletionOptions.Section, new DeletionOptionsValidator());
+        Valid(Worker, DataRetentionOptions.Section, new DataRetentionOptionsValidator());
         Valid(Worker, ProjectDeletionOptions.Section, new ProjectDeletionOptionsValidator());
         Valid(Worker, RecommendationOptions.Section, new RecommendationOptionsValidator());
         Valid(Worker, RoutineLoadOptions.Section, new RoutineLoadOptionsValidator());

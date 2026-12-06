@@ -332,7 +332,7 @@ export interface SampleSize {
 
 export type ProjectDetail = {
   id: number; name: string; organization_id: number; organization_name: string; timezone: string; public_key: string; created_at: string
-  anonymize_ip: boolean; ingest_events_per_second: number | null
+  anonymize_ip: boolean; ingest_events_per_second: number | null; retention_days: number
   recommendation_secret?: string | null
   ai_features?: AiFeature[] | null; ai_model?: string | null
 }

@@ -13,8 +13,9 @@ public sealed record CreatedApiKey(ApiKeyRow ApiKey, string Key);
 
 public sealed record CreateProjectRequest(string? Name, string? Timezone);
 public sealed record DeleteProjectRequest(string? Confirm);
+public sealed record DataRetentionRequest(int? RetentionDays, string? Confirm);
 public sealed record ProjectDetail(long Id, string Name, long OrganizationId, string OrganizationName, string Timezone, string PublicKey, DateTime CreatedAt,
-    bool AnonymizeIp, int? IngestEventsPerSecond, string? RecommendationSecret = null, List<string>? AiFeatures = null, string? AiModel = null);
+    bool AnonymizeIp, int? IngestEventsPerSecond, int RetentionDays, string? RecommendationSecret = null, List<string>? AiFeatures = null, string? AiModel = null);
 public sealed record ProjectSettingsRequest(bool? AnonymizeIp);
 public sealed record AutocaptureSettings(bool Enabled);
 public sealed record AutocaptureSettingsRequest(bool? Enabled);

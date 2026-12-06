@@ -127,6 +127,7 @@ Write-Host "`n4b) Python server SDK (sample app inside the compose network)"
 $pyTag = "py$tag"
 $pyFlagKey = "srv-$pyTag"
 $pyFlag = (S POST "/flags" @{ key = $pyFlagKey; enabled = $true; conditions = @(@{ property = "plan"; op = "in"; value = @("pro", "team") }) }).Json
+$null = WaitFor { @((Definitions $sk).Json.flags | Where-Object { $_.key -eq $pyFlagKey }).Count -eq 1 } 30
 $pyOut = docker run --rm --network reapdeep_default --memory 256m -e "ReapDeep__ServerKey=$sk" -e "ReapDeep__IngestionUrl=http://ingestion:8000" -e "ReapDeep__RecommenderUrl=http://recommender:8002" -e "PYTHONPATH=/sdk" -v "${repo}/sdk/python:/sdk:ro" python:3.13-slim python /sdk/samples/sample.py $pyTag
 $pyLine = @($pyOut | Where-Object { $_ -like '{*' })[-1]
 $pyResult = if ($pyLine) { $pyLine | ConvertFrom-Json } else { $null }
@@ -139,6 +140,7 @@ Write-Host "`n4c) Node server SDK (sample app inside the compose network)"
 $nodeTag = "node$tag"
 $nodeFlagKey = "srv-$nodeTag"
 $nodeFlag = (S POST "/flags" @{ key = $nodeFlagKey; enabled = $true; conditions = @(@{ property = "plan"; op = "in"; value = @("pro", "team") }) }).Json
+$null = WaitFor { @((Definitions $sk).Json.flags | Where-Object { $_.key -eq $nodeFlagKey }).Count -eq 1 } 30
 $nodeDir = Join-Path $repo "sdk/node"
 $npm = if ($env:OS -eq "Windows_NT") { "npm.cmd" } else { "npm" }
 if (-not (Test-Path (Join-Path $nodeDir "dist/index.js"))) {

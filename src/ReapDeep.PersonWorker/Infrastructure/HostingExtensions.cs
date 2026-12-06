@@ -2,6 +2,7 @@ using MySqlConnector;
 using Npgsql;
 using ReapDeep.Kafka;
 using ReapDeep.PersonWorker.Cohorts;
+using ReapDeep.PersonWorker.DataRetention;
 using ReapDeep.PersonWorker.Deletion;
 using ReapDeep.PersonWorker.Destinations;
 using ReapDeep.PersonWorker.Groups;
@@ -35,6 +36,7 @@ public static class HostingExtensions
         services.AddOptions<RoutineLoadOptions>().BindConfiguration(RoutineLoadOptions.Section).Validated<RoutineLoadOptions, RoutineLoadOptionsValidator>();
         services.AddOptions<StarRocksOptions>().BindConfiguration(StarRocksOptions.Section).Validated<StarRocksOptions, StarRocksOptionsValidator>();
         services.AddOptions<DeletionOptions>().BindConfiguration(DeletionOptions.Section).Validated<DeletionOptions, DeletionOptionsValidator>();
+        services.AddOptions<DataRetentionOptions>().BindConfiguration(DataRetentionOptions.Section).Validated<DataRetentionOptions, DataRetentionOptionsValidator>();
         services.AddOptions<ProjectDeletionOptions>().BindConfiguration(ProjectDeletionOptions.Section).Validated<ProjectDeletionOptions, ProjectDeletionOptionsValidator>();
         services.AddOptions<CohortOptions>().BindConfiguration(CohortOptions.Section).Validated<CohortOptions, CohortOptionsValidator>();
         services.AddOptions<RecommendationOptions>().BindConfiguration(RecommendationOptions.Section).Validated<RecommendationOptions, RecommendationOptionsValidator>();
@@ -83,6 +85,13 @@ public static class HostingExtensions
             services.AddSingleton<StarRocksDeleter>();
             services.AddSingleton<StarRocksStore>();
         }
+        services.AddSingleton<DataRetentionRepository>();
+        services.AddHostedService(sp => new DataRetentionJob(
+            sp.GetRequiredService<DataRetentionRepository>(),
+            sp.GetService<StarRocksDeleter>(),
+            sp.GetRequiredService<DataRetentionOptions>(),
+            sp.GetRequiredService<ILogger<DataRetentionJob>>()));
+
         services.AddSingleton<DeletionRepository>();
         services.AddHostedService(sp => new DeletionJob(
             sp.GetRequiredService<DeletionRepository>(),

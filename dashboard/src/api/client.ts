@@ -120,6 +120,7 @@ export const api = {
   revokeApiKey: (id: number) => request<void>('DELETE', `/api/v1/api-keys/${id}`),
   project: (signal?: AbortSignal) => request<ProjectDetail>('GET', '/api/v1/project', undefined, signal),
   updateProject: (settings: { anonymize_ip: boolean }) => request<ProjectDetail>('PATCH', '/api/v1/project', settings),
+  setDataRetention: (retention_days: number, confirm?: string) => request<ProjectDetail>('PUT', '/api/v1/project/retention', { retention_days, confirm }),
   autocapture: (signal?: AbortSignal) => request<AutocaptureSettings>('GET', '/api/v1/project/autocapture', undefined, signal),
   setAutocapture: (enabled: boolean) => request<AutocaptureSettings>('PUT', '/api/v1/project/autocapture', { enabled }),
   replaySettings: (signal?: AbortSignal) => request<ReplaySettings>('GET', '/api/v1/project/replay', undefined, signal),

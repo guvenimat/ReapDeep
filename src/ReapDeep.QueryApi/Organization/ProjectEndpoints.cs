@@ -22,6 +22,7 @@ public static class ProjectEndpoints
         api.MapGet("/project/replay", GetReplay);
         api.MapPut("/project/replay", SetReplay).RequireManager();
         api.MapPost("/projects", Create).RequireOwner();
+        api.MapPut("/project/retention", SetDataRetention).RequireOwner();
         api.MapDelete("/project", Delete).RequireOwner();
         api.MapPost("/project/recommendation-secret", RotateRecommendationSecret).RequireManager();
     }
@@ -72,6 +73,18 @@ public static class ProjectEndpoints
         Ensure.That(req.SampleRate is >= 0 and <= 100, OrganizationErrors.ReplaySampleRateOutOfRange);
         await projects.SetReplayAsync(project.ProjectId, req.Enabled!.Value, req.SampleRate!.Value, ct);
         return ApiResults.Ok(new ReplaySettings(req.Enabled.Value, req.SampleRate.Value, options.RetentionDays), AppJsonContext.Default.ReplaySettings);
+    }
+
+    static async Task<IResult> SetDataRetention(DataRetentionRequest req, ProjectContext project, ProjectRepository projects, AiGateway ai,
+        AiAccessRepository access, CancellationToken ct)
+    {
+        Ensure.That(req.RetentionDays is { } days && DataRetention.AllowedDays.Contains(days), OrganizationErrors.InvalidRetentionDays);
+        return await projects.SetDataRetentionAsync(project.ProjectId, req.RetentionDays!.Value, req.Confirm, ct) switch
+        {
+            ProjectRepository.RetentionUpdate.NotFound => ApiResults.NotFound(OrganizationErrors.ProjectNotFound),
+            ProjectRepository.RetentionUpdate.ConfirmationRequired => ApiResults.BadRequest(OrganizationErrors.RetentionConfirmationRequired),
+            _ => await Current(project, projects, ai, access, ct),
+        };
     }
 
     static async Task<IResult> RotateRecommendationSecret(ProjectContext project, ProjectRepository projects, CancellationToken ct)

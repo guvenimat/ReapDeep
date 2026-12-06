@@ -37,6 +37,16 @@ public class EventTimestampTests
         Assert.Null(timestamps.Resolve(new DateTimeOffset(Server.AddDays(-365))));
         Assert.NotNull(timestamps.Resolve(new DateTimeOffset(Server.AddDays(-363))));
     }
+
+    [Fact]
+    public void Project_data_retention_tightens_the_global_event_age_limit()
+    {
+        var timestamps = EventTimestamps.For(Server, null);
+        Assert.Null(timestamps.Resolve(new DateTimeOffset(Server.AddDays(-31)), 30));
+        Assert.NotNull(timestamps.Resolve(new DateTimeOffset(Server.AddDays(-29)), 30));
+        Assert.NotNull(timestamps.Resolve(new DateTimeOffset(Server.AddDays(-300)), 365));
+        Assert.Null(timestamps.Resolve(new DateTimeOffset(Server.AddDays(-365)), 365));
+    }
 }
 
 public class IdentityEventTests

@@ -175,6 +175,19 @@ Routine Load, so no separate consumer service is needed.
   1-10 GB) and fills the scan parallelism of a 3 x 16-core cluster. The bucket count of a colocate group
   cannot change later, so the choice leaves room to grow.
 
+**Data retention** is per project: `projects.retention_days` is `30`, `90`, `180` or `365` (the default),
+checked by the database and exposed in Settings to owners. For a project below 365 days, the person
+worker deletes `analytics.events` rows with `timestamp < floor` and `analytics.cohort_members_history`
+rows with `snapshot_day < floor`, where `floor` is `(UTC today) - retention_days` as a date; the run is
+recorded in `project_retention_runs` so it happens once a day. Nothing else is deleted: persons,
+identity and groups are state, replay already has a 30-day policy and alert history stays in PostgreSQL.
+Projects at 365 days are left to the partition TTL. StarRocks `DELETE` rewrites the affected day
+partitions, so the job deletes at most once per project per day and lets compaction catch up. Ingestion
+rejects analytics events older than `min(364 days, retention_days)` with the same counts as the global
+age limit. Query ranges are not clamped; a range before the floor simply returns no data. The delete is
+idempotent, so several person-worker replicas can run the job without a lease; they may repeat the same
+`DELETE` but cannot corrupt it.
+
 ## 5. Identity resolution
 
 The SDK sends `$identify` with the new user ID as `distinct_id` and the previous anonymous ID in

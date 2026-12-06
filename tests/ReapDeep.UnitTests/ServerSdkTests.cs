@@ -357,6 +357,9 @@ public class ServerSdkTests
         Assert.Equal(now.AddDays(-300), CaptureEndpoint.ServerTimestamp(new DateTimeOffset(now.AddDays(-300)), now));
         Assert.Null(CaptureEndpoint.ServerTimestamp(new DateTimeOffset(now.AddDays(-365)), now));
         Assert.Null(CaptureEndpoint.ServerTimestamp(new DateTimeOffset(now.AddHours(2)), now));
+        Assert.Null(CaptureEndpoint.ServerTimestamp(new DateTimeOffset(now.AddDays(-31)), now, 30));
+        Assert.Equal(now.AddDays(-29), CaptureEndpoint.ServerTimestamp(new DateTimeOffset(now.AddDays(-29)), now, 30));
+        Assert.Equal(now.AddDays(-300), CaptureEndpoint.ServerTimestamp(new DateTimeOffset(now.AddDays(-300)), now, 365));
     }
 
     [Fact]
