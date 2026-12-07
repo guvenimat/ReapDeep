@@ -45,28 +45,36 @@ public static class WebSql
                        $"GROUP BY pathname ORDER BY pageviews DESC, pathname LIMIT {Limit(limit)}");
     }
 
-    public static SqlQuery Sessions(SqlBuilder b, int limit)
+    public static SqlQuery SessionBreakdown(SqlBuilder b, string dimension, int limit)
     {
         b.Where("e.session_id IS NOT NULL");
-        var referrer = $"CASE WHEN e.referring_domain IS NULL OR lower(e.referring_domain) = lower(e.host) " +
-                       $"OR lower(e.referring_domain) = concat('www.', lower(e.host)) " +
-                       $"OR concat('www.', lower(e.referring_domain)) = lower(e.host) THEN {b.P(Direct)} ELSE e.referring_domain END";
-        var country = ColumnMapper.Expression(b, "event", "$country_code");
-        var ev = b.Select($"{b.Person()} AS person, e.session_id AS sid, e.timestamp AS ts, IF(e.event = {b.P(Pageview)}, 1, 0) AS pv, " +
-                          $"e.pathname AS entry_page, {referrer} AS referring_domain, {country} AS country, " +
-                          "e.utm_source, e.utm_medium, e.utm_campaign, e.device_type, e.browser, e.os");
-        const string first = "IF(pv = 1, ts, NULL)";
-        var attributes = string.Join(", ", Dimensions.Select(d => $"min_by({d}, {first}) AS {d}"));
-        var branches = Dimensions.Select((d, i) =>
-            $"SELECT * FROM (SELECT {b.P(d)} AS dim, {d} AS value, COUNT(*) AS sessions, COUNT(DISTINCT person) AS visitors, " +
-            $"SUM(IF(pageviews = 1, 1, 0)) AS bounces, SUM(duration) AS duration FROM s GROUP BY {d} " +
-            $"ORDER BY sessions DESC, value LIMIT {Limit(limit)}) d{i}");
+        var pageview = b.P(Pageview);
+        var value = DimensionValue(b, dimension);
+        var ev = b.Select($"{b.Person()} AS person, e.session_id AS sid, e.timestamp AS ts, IF(e.event = {pageview}, 1, 0) AS pv, {value} AS value");
+        var hint = dimension == "country" ? CurrencySql.LowCardinalityOffHint : "";
         return b.Build(
             $"WITH ev AS ({ev}), " +
-            $"s AS (SELECT sid, MIN(person) AS person, SUM(pv) AS pageviews, seconds_diff(MAX(ts), MIN(ts)) AS duration, {attributes} " +
-            "FROM ev GROUP BY sid HAVING SUM(pv) > 0) " +
-            string.Join(" UNION ALL ", branches));
+            "s AS (SELECT sid, MIN(person) AS person, SUM(pv) AS pageviews, seconds_diff(MAX(ts), MIN(ts)) AS duration, " +
+            "min_by(value, IF(pv = 1, ts, NULL)) AS value FROM ev GROUP BY sid HAVING SUM(pv) > 0) " +
+            $"SELECT {hint}{b.P(dimension)} AS dim, value, COUNT(*) AS sessions, COUNT(DISTINCT person) AS visitors, " +
+            "SUM(IF(pageviews = 1, 1, 0)) AS bounces, SUM(duration) AS duration FROM s GROUP BY value ORDER BY sessions DESC, value LIMIT " + Limit(limit));
     }
+
+    static string DimensionValue(SqlBuilder b, string dimension) => dimension switch
+    {
+        "entry_page" => "e.pathname",
+        "referring_domain" => $"CASE WHEN e.referring_domain IS NULL OR lower(e.referring_domain) = lower(e.host) " +
+                              $"OR lower(e.referring_domain) = concat('www.', lower(e.host)) " +
+                              $"OR concat('www.', lower(e.referring_domain)) = lower(e.host) THEN {b.P(Direct)} ELSE e.referring_domain END",
+        "utm_source" => "e.utm_source",
+        "utm_medium" => "e.utm_medium",
+        "utm_campaign" => "e.utm_campaign",
+        "device_type" => "e.device_type",
+        "browser" => "e.browser",
+        "os" => "e.os",
+        "country" => ColumnMapper.Expression(b, "event", "$country_code"),
+        _ => throw new ArgumentOutOfRangeException(nameof(dimension)),
+    };
 
     public static int Limit(int? limit) => Math.Clamp(limit ?? DefaultLimit, 1, MaxLimit);
 }

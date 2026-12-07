@@ -2,6 +2,7 @@
     [switch]$SkipIngest,
     [switch]$SkipSeed,
     [switch]$SkipBench,
+    [switch]$SkipSetup,
     [switch]$KeepData,
     [switch]$CleanupOnly,
     [long]$Events = 100000000,
@@ -35,6 +36,7 @@ function ToolInNetwork { RunTool $true $args }
 function Append([string]$text) { Add-Content -Path $report -Value $text -Encoding utf8 }
 
 function Start-StatsSampler([string]$file) {
+    docker stats --no-stream --format "{{.Name}},{{.CPUPerc}},{{.MemUsage}}" | Add-Content -Path $file
     Start-Job -ArgumentList $file -ScriptBlock {
         param($file)
         while ($true) {
@@ -148,7 +150,7 @@ function Ensure-PerfGroups($session) {
 
 Step "Building the load test tool"
 $inNetwork = Build-LoadTestTool $toolOut
-$pgHost, $srHost, $queryApi = if ($inNetwork) { "postgres", "starrocks", "http://query-api:8001" } else { "localhost", "localhost", "http://localhost:8001" }
+$pgHost, $srHost, $queryApi = if ($inNetwork) { "postgres", "starrocks", "http://query-api:8080" } else { "localhost", "localhost", "http://localhost:8001" }
 $pg = "Host=$pgHost;Port=5432;Database=reapdeep;Username=reapdeep;Password=$($envValues.POSTGRES_PASSWORD)"
 $sr = "Server=$srHost;Port=9030;User ID=root;Database=analytics;ConnectionReset=false"
 
@@ -159,8 +161,8 @@ if ($CleanupOnly) {
 }
 
 Step "Starting the stack"
-& { $ErrorActionPreference = "Continue"; docker compose --profile app up -d --build 2>&1 | Out-Null }
-if ($LASTEXITCODE -ne 0) { throw "docker compose up failed" }
+& { $ErrorActionPreference = "Continue"; docker compose --profile app up -d --no-build 2>&1 | Out-Null }
+if ($LASTEXITCODE -ne 0) { throw "docker compose up failed; build the missing service alone with: docker compose --profile app build <service>" }
 $cpus = docker info --format "{{.NCPU}}"
 $mem = [math]::Round([double](docker info --format "{{.MemTotal}}") / 1GB, 1)
 Append "# ReapDeep load test - $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
@@ -209,11 +211,17 @@ if (-not $SkipBench) {
     Step "Performance API setup (flag, experiment, group type)"
     $session = Connect-PerfApi
     Ensure-PerfExperiment $session
-    if (-not $SkipSeed) { Ensure-PerfGroups $session }
-    Step "Cohorts (calculated by the person worker)"
-    Tool cohorts --pg $pg
-    Step "Recommendation models and item_id column vs JSON"
-    Tool recommendations --sr $sr --pg $pg
+    $needsGroups = (-not $SkipSeed) -or [string]::IsNullOrWhiteSpace($Scenarios) -or $Scenarios -match '(?i)(^|,)\s*(groups|group-breakdown|g1|gb1)\s*(,|$)'
+    if ($needsGroups) {
+        try { $null = Invoke-PerfApi $session "GET" "/groups/detail?type=company&key=c0" }
+        catch { Ensure-PerfGroups $session }
+    }
+    if (-not $SkipSetup) {
+        Step "Cohorts (calculated by the person worker)"
+        Tool cohorts --pg $pg
+        Step "Recommendation models and item_id column vs JSON"
+        Tool recommendations --sr $sr --pg $pg
+    }
     $families = if ([string]::IsNullOrWhiteSpace($Scenarios)) {
         @("trends", "funnels", "events", "cohorts", "rfm", "lifecycle", "retention", "paths", "stickiness", "web", "heatmap", "groups", "experiments", "rfm-currency", "group-breakdown")
     }

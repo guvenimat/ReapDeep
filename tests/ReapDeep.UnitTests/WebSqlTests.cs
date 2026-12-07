@@ -16,14 +16,28 @@ public class WebSqlTests
 
     static TimeRange Range() => TimeRange.Between(From, To, Istanbul);
 
-    public static TheoryData<string> Queries() => ["overview", "series", "pages", "sessions"];
+    const string SessionsPrefix = "sessions:";
+
+    public static TheoryData<string> Queries()
+    {
+        var data = new TheoryData<string> { "overview", "series", "pages" };
+        foreach (var d in WebSql.Dimensions) data.Add(SessionsPrefix + d);
+        return data;
+    }
+
+    public static TheoryData<string> SessionDimensions()
+    {
+        var data = new TheoryData<string>();
+        foreach (var d in WebSql.Dimensions) data.Add(d);
+        return data;
+    }
 
     static SqlQuery Build(string name, SqlBuilder b) => name switch
     {
         "overview" => WebSql.Overview(b, From.AddDays(3)),
         "series" => WebSql.Series(b, "day", Range(), "Europe/Istanbul"),
         "pages" => WebSql.Pages(b, 10),
-        _ => WebSql.Sessions(b, 10),
+        _ => WebSql.SessionBreakdown(b, name[SessionsPrefix.Length..], 10),
     };
 
     [Theory]
@@ -62,11 +76,18 @@ public class WebSqlTests
     [Fact]
     public void Session_sources_treat_a_referrer_from_the_same_host_as_direct()
     {
-        var q = WebSql.Sessions(Builder(), 10);
+        var q = WebSql.SessionBreakdown(Builder(), "referring_domain", 10);
 
         Assert.Contains("lower(e.referring_domain) = lower(e.host)", q.Sql);
         Assert.Contains("concat('www.', lower(e.host))", q.Sql);
         Assert.Contains(q.Parameters, p => Equals(p.Value, "$direct"));
+        Assert.Contains("ELSE e.referring_domain END AS value", q.Sql);
+        foreach (var other in WebSql.Dimensions.Where(d => d != "referring_domain"))
+        {
+            var otherQuery = WebSql.SessionBreakdown(Builder(), other, 10);
+            Assert.DoesNotContain("lower(e.referring_domain) = lower(e.host)", otherQuery.Sql);
+            Assert.DoesNotContain(otherQuery.Parameters, p => Equals(p.Value, "$direct"));
+        }
     }
 
     [Fact]
@@ -93,22 +114,47 @@ public class WebSqlTests
         Assert.Contains("seconds_diff(last_ts, first_ts)", q.Sql);
     }
 
-    [Fact]
-    public void Sessions_take_their_attributes_from_the_first_pageview_and_rank_each_dimension()
+    [Theory]
+    [MemberData(nameof(SessionDimensions))]
+    public void Session_breakdowns_take_their_attribute_from_the_first_pageview_and_rank_each_dimension(string dimension)
     {
-        var q = WebSql.Sessions(Builder(), 7);
+        var q = WebSql.SessionBreakdown(Builder(), dimension, 7);
         Assert.Contains("e.session_id IS NOT NULL", q.Sql);
-        foreach (var d in WebSql.Dimensions)
+        Assert.Contains("min_by(value, IF(pv = 1, ts, NULL)) AS value", q.Sql);
+        var p = Assert.Single(q.Parameters, x => Equals(x.Value, dimension)).Name;
+        Assert.Contains($"{p} AS dim", q.Sql);
+        Assert.Contains("GROUP BY value ORDER BY sessions DESC, value LIMIT 7", q.Sql);
+        Assert.DoesNotContain("UNION ALL", q.Sql);
+        switch (dimension)
         {
-            Assert.Contains($"min_by({d}, IF(pv = 1, ts, NULL)) AS {d}", q.Sql);
-            var p = Assert.Single(q.Parameters, x => Equals(x.Value, d)).Name;
-            Assert.Contains($"SELECT {p} AS dim, {d} AS value", q.Sql);
-            Assert.Contains($"GROUP BY {d} ORDER BY sessions DESC, value LIMIT 7", q.Sql);
+            case "entry_page":
+                Assert.Contains("e.pathname AS value", q.Sql);
+                break;
+            case "referring_domain":
+                Assert.Contains("CASE WHEN e.referring_domain IS NULL", q.Sql);
+                break;
+            case "country":
+                Assert.Contains("get_json_string(e.properties, @p", q.Sql);
+                Assert.Contains(CurrencySql.LowCardinalityOffHint, q.Sql);
+                break;
+            default:
+                Assert.Contains($"e.{dimension} AS value", q.Sql);
+                break;
         }
-        Assert.Equal(WebSql.Dimensions.Length - 1, Regex.Matches(q.Sql, "UNION ALL").Count);
-        var direct = Assert.Single(q.Parameters, x => Equals(x.Value, "$direct")).Name;
-        Assert.Contains("CASE WHEN e.referring_domain IS NULL OR lower(e.referring_domain) = lower(e.host)", q.Sql);
-        Assert.Contains($"THEN {direct} ELSE e.referring_domain END AS referring_domain", q.Sql);
+    }
+
+    [Fact]
+    public void Session_breakdowns_are_individual_statements()
+    {
+        foreach (var dimension in WebSql.Dimensions)
+        {
+            var q = WebSql.SessionBreakdown(Builder(), dimension, 10);
+            Assert.DoesNotContain("UNION ALL", q.Sql);
+            Assert.Single(Regex.Matches(q.Sql, "GROUP BY value"));
+            Assert.Contains($"GROUP BY value ORDER BY sessions DESC, value LIMIT 10", q.Sql);
+            Assert.Contains(q.Parameters, p => Equals(p.Value, dimension));
+        }
+        Assert.Equal(WebSql.Dimensions.Length, WebSql.Dimensions.Distinct().Count());
     }
 
     [Fact]
@@ -128,7 +174,7 @@ public class WebSqlTests
     {
         var b = Builder();
         b.AddFilters([new Filter("event", "$device_type", "eq", JsonDocument.Parse("\"Mobile\"").RootElement.Clone())]);
-        var q = WebSql.Sessions(b, 10);
+        var q = WebSql.SessionBreakdown(b, "device_type", 10);
         var p = Assert.Single(q.Parameters, x => Equals(x.Value, "Mobile")).Name;
         Assert.Contains($"e.device_type = {p}", q.Sql);
         Assert.DoesNotContain("'Mobile'", q.Sql);
@@ -143,6 +189,7 @@ public class WebSqlTests
     {
         Assert.Equal(expected, WebSql.Limit(requested));
         Assert.Contains($"LIMIT {expected}", WebSql.Pages(Builder(), WebSql.Limit(requested)).Sql);
+        Assert.Contains($"LIMIT {expected}", WebSql.SessionBreakdown(Builder(), "browser", WebSql.Limit(requested)).Sql);
     }
 
     [Theory]

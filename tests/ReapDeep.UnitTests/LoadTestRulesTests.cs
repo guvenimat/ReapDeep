@@ -4,6 +4,22 @@ namespace ReapDeep.UnitTests;
 
 public class LoadTestRulesTests
 {
+    static string FindRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "ReapDeep.sln"))) dir = dir.Parent;
+        return dir?.FullName ?? throw new InvalidOperationException("Repository root not found");
+    }
+
+    [Fact]
+    public void Test_scripts_never_rebuild_the_stack_on_start()
+    {
+        var local = Path.Combine(FindRoot(), "deploy", "local");
+        var scripts = Directory.GetFiles(local, "*-test.ps1").Append(Path.Combine(local, "load-test.ps1")).Distinct();
+        foreach (var script in scripts)
+            Assert.DoesNotContain("up -d --build", File.ReadAllText(script), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(null, 0)]
     [InlineData("", 0)]
