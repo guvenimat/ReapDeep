@@ -161,8 +161,8 @@ if ($CleanupOnly) {
 }
 
 Step "Starting the stack"
-& { $ErrorActionPreference = "Continue"; docker compose --profile app up -d --build 2>&1 | Out-Null }
-if ($LASTEXITCODE -ne 0) { throw "docker compose up failed" }
+& { $ErrorActionPreference = "Continue"; docker compose --profile app up -d --no-build 2>&1 | Out-Null }
+if ($LASTEXITCODE -ne 0) { throw "docker compose up failed; build the missing service alone with: docker compose --profile app build <service>" }
 $cpus = docker info --format "{{.NCPU}}"
 $mem = [math]::Round([double](docker info --format "{{.MemTotal}}") / 1GB, 1)
 Append "# ReapDeep load test - $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
