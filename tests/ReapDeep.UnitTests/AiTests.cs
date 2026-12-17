@@ -471,11 +471,13 @@ public class AiTests
     sealed class FakeUsage : IAiUsageStore
     {
         public List<AiUsageDelta> Records = [];
+        public List<(string Task, string Provider, string Model, AiUsageDelta Delta)> Calls = [];
         public bool Throw;
         public Task RecordAsync(long projectId, string task, string provider, string model, AiUsageDelta delta, CancellationToken ct)
         {
             if (Throw) throw new InvalidOperationException("database down");
             Records.Add(delta);
+            Calls.Add((task, provider, model, delta));
             return Task.CompletedTask;
         }
         public Task<AiUsageResponse> QueryAsync(long organizationId, IReadOnlyCollection<long> projectIds, int days, CancellationToken ct) =>
@@ -542,6 +544,55 @@ public class AiTests
         Assert.Equal(AiErrors.ModelReturnedAnswerCouldReadTry.Code, parseError.Error.Code);
         var parseFailure = Assert.Single(badUsage.Records);
         Assert.Equal((0L, 1L, 0L, 10L, 0L, 5L, 9L), (parseFailure.Calls, parseFailure.FailedCalls, parseFailure.CacheHits, parseFailure.InputTokens, parseFailure.CachedInputTokens, parseFailure.OutputTokens, parseFailure.CostMicroUsd));
+    }
+
+    sealed class RecordingModel(string name, List<string> calls) : IChatModel
+    {
+        public Task<ChatCompletion> CompleteJsonAsync(string system, string user, CancellationToken ct)
+        {
+            calls.Add(name);
+            return Task.FromResult(new ChatCompletion("{\"summary\":\"ok\"}", new ChatUsage(10, 0, 5), 1));
+        }
+    }
+
+    [Fact]
+    public async Task Gateway_uses_the_organization_provider_and_falls_back_when_it_is_unavailable()
+    {
+        var options = new AiOptions
+        {
+            DefaultProvider = "a",
+            Providers = new Dictionary<string, AiProviderOptions>
+            {
+                ["a"] = new() { Kind = AiKinds.Fake, Enabled = true, Label = "A", Model = "a-model", MaxOutputTokens = 100 },
+                ["b"] = new() { Kind = AiKinds.Fake, Enabled = true, Label = "B", Model = "b-model", MaxOutputTokens = 100 },
+            },
+            DailyCallsPerProject = 10,
+            CacheHours = 24,
+            TimeoutSeconds = 30,
+            DigestPollSeconds = 60,
+        };
+        static AiAccessState State(string? provider) => new(1, "Org", true, [.. AiFeatures.All], true, [.. AiFeatures.All], provider);
+
+        var calls = new List<string>();
+        var providers = new AiProviders(options, p => new RecordingModel(p.Model, calls));
+        var usage = new FakeUsage();
+        var gateway = new AiGateway(providers, options, new FakeCache(), new FakeAccess(State("b")), usage, NullLogger<AiGateway>.Instance);
+        await gateway.AskAsync(Project, AiFeatures.Query, AiTasks.Query, "i", new JsonObject(), null, CancellationToken.None);
+
+        Assert.Equal(["b-model"], calls);
+        Assert.Equal("b", usage.Calls.Single().Provider);
+        Assert.Equal("b-model", usage.Calls.Single().Model);
+
+        calls.Clear();
+        var fallbackCalls = new List<string>();
+        var fallbackProviders = new AiProviders(options, p => new RecordingModel(p.Model, fallbackCalls));
+        var fallbackUsage = new FakeUsage();
+        var fallbackGateway = new AiGateway(fallbackProviders, options, new FakeCache(), new FakeAccess(State("c")), fallbackUsage, NullLogger<AiGateway>.Instance);
+        await fallbackGateway.AskAsync(Project, AiFeatures.Query, AiTasks.Query, "i", new JsonObject(), null, CancellationToken.None);
+
+        Assert.Equal(["a-model"], fallbackCalls);
+        Assert.Equal("a", fallbackUsage.Calls.Single().Provider);
+        Assert.Equal("a-model", fallbackUsage.Calls.Single().Model);
     }
 
     [Fact]
