@@ -130,7 +130,7 @@ public class AiConversationTests
 
     static async Task<JsonElement> Fake(string user)
     {
-        var text = await new FakeChatModel().CompleteJsonAsync("", user, CancellationToken.None);
+        var text = (await new FakeChatModel().CompleteJsonAsync("", user, CancellationToken.None)).Content;
         return JsonDocument.Parse(text).RootElement.Clone();
     }
 

@@ -177,7 +177,7 @@ public class DashboardDraftTests
             },
         }.ToJsonString();
 
-        using var doc = JsonDocument.Parse(await new FakeChatModel().CompleteJsonAsync("", user, CancellationToken.None));
+        using var doc = JsonDocument.Parse((await new FakeChatModel().CompleteJsonAsync("", user, CancellationToken.None)).Content);
         var root = doc.RootElement;
         var insights = root.GetProperty("insights");
 

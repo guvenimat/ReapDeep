@@ -50,7 +50,12 @@ public static class AiErrors
     public static ApiError UnknownNamesInAnswer(object? value) =>
         new("ai.unknown_names_in_answer", $"The model used names this project does not have: {value}");
 
-    public static readonly ApiError AiProviderConfiguredServerAiApikey = new("ai.ai_provider_configured_server_ai_apikey", "No AI provider is configured on the server (Ai__ApiKey)");
+    public static readonly ApiError AiProviderConfiguredServerAiApikey = new("ai.ai_provider_configured_server_ai_apikey", "No AI provider profile is available on the server (Ai:DefaultProvider / Ai:Providers)");
+
+    public static ApiError UnknownProvider(object? provider) =>
+        new("ai.unknown_provider", $"Unknown or unavailable AI provider profile: {provider}");
+
+    public static readonly ApiError ModelRefused = new("ai.model_refused", "The model declined to answer this request");
 
     public static readonly ApiError AiFeatureIncludedOrganizationAskPlatform = new("ai.ai_feature_included_organization_ask_platform", "This AI feature is not included for your organization; ask the platform team to turn it on");
 
@@ -65,7 +70,7 @@ public static class AiErrors
     public static ApiError ProjectReachedAiRequestsTodayAnswers(object? dailyCallsPerProject) =>
         new("ai.project_reached_ai_requests_today_answers", $"This project reached its {dailyCallsPerProject} AI requests for today; answers already given stay available from the cache");
 
-    public static readonly ApiError ModelAnswerCutOffOutputLimit = new("ai.model_answer_cut_off_output_limit", "The model's answer was cut off at the output limit (Ai__MaxOutputTokens); try again or raise the limit");
+    public static readonly ApiError ModelAnswerCutOffOutputLimit = new("ai.model_answer_cut_off_output_limit", "The model's answer was cut off at the provider profile's MaxOutputTokens; try again or raise the limit");
 
     public static readonly ApiError ModelReturnedEmptyAnswer = new("ai.model_returned_empty_answer", "The model returned an empty answer");
 

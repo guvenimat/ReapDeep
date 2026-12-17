@@ -178,7 +178,7 @@ public class SchemaSuggestionRulesTests
                 ["similar_events"] = new JsonArray(new JsonObject { ["a"] = "Sign Up", ["b"] = "signup" }),
             },
         }.ToJsonString();
-        using var doc = JsonDocument.Parse(await new ReapDeep.QueryApi.Ai.FakeChatModel().CompleteJsonAsync("", user, CancellationToken.None));
+        using var doc = JsonDocument.Parse((await new ReapDeep.QueryApi.Ai.FakeChatModel().CompleteJsonAsync("", user, CancellationToken.None)).Content);
         var result = SchemaSuggestionRules.Parse(doc.RootElement, ["Sign Up"], [.. Properties, new PropertyRef("person", "qa_phone")],
             [new("Sign Up", "signup", SimilarEventPair.SimilarSpelling)], "fake", false);
 

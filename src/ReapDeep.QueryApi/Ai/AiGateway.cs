@@ -1,9 +1,9 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using ReapDeep.Analytics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Dapper;
 using ReapDeep.QueryApi.Auth;
 using ReapDeep.QueryApi.Infrastructure;
 
@@ -27,7 +27,8 @@ public sealed class AiQuotaException(ApiError error) : ApiException(error);
 
 public sealed record AiReply(JsonElement Json, string Model, bool Cached, DateTime GeneratedAt);
 
-public sealed class AiGateway(IChatModel model, AiOptions options, RedisConnection redis, AiAccessRepository access, ILogger<AiGateway> log)
+public sealed class AiGateway(AiProviders providers, AiOptions options, IAiResponseCache cache, IAiAccessStore access, IAiUsageStore usageStore,
+    ILogger<AiGateway> log)
 {
     const int MaxStringLength = 300;
     const int MaxArrayItems = 100;
@@ -44,87 +45,130 @@ public sealed class AiGateway(IChatModel model, AiOptions options, RedisConnecti
         Reply with one JSON object and nothing else.
         """;
 
-    public bool Configured => options.Configured;
-
-    public string ModelLabel => options.Label;
+    public static string CacheKey(long projectId, string task, string profile, string model, string instructions, string user) =>
+        $"ai:{projectId}:{task}:{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(profile + "\n" + model + "\n" + instructions + "\n" + user)))}";
 
     public async Task<AiReply> AskAsync(ProjectContext project, string feature, string task, string instructions, JsonNode data, string? question,
         CancellationToken ct)
     {
-        if (!options.Configured) throw new AiUnavailableException(AiErrors.AiProviderConfiguredServerAiApikey);
         var state = await access.ForProjectAsync(project.ProjectId, ct) ?? throw new AiDisabledException(AiErrors.ProjectNotFound);
         if (!state.PlatformEnabled || !state.PlatformFeatures.Contains(feature))
             throw new AiDisabledException(AiErrors.AiFeatureIncludedOrganizationAskPlatform);
         if (!state.CustomerEnabled || !state.CustomerFeatures.Contains(feature))
             throw new AiDisabledException(AiErrors.AiFeatureTurnedOffOrganizationOwner);
+        var selected = providers.ResolveEffective(state.Provider, out var fellBack)
+            ?? throw new AiUnavailableException(AiErrors.AiProviderConfiguredServerAiApikey);
+        if (fellBack && !string.IsNullOrWhiteSpace(state.Provider))
+            log.LogWarning("AI provider profile {Profile} is unavailable; using default {Default}", state.Provider, selected.Name);
+        var profile = selected.Options;
+        var timer = Stopwatch.StartNew();
 
         var message = new JsonObject { ["task"] = task, ["data"] = Clean(data, 0) };
         if (question is not null) message["question"] = Truncate(question, 500);
         var user = message.ToJsonString();
-        var key = $"ai:{project.ProjectId}:{task}:{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(options.Model + "\n" + instructions + "\n" + user)))}";
+        var key = CacheKey(project.ProjectId, task, selected.Name, profile.Model, instructions, user);
 
-        if (redis.Database is { } cache && options.CacheTtl > TimeSpan.Zero)
+        if (options.CacheTtl > TimeSpan.Zero)
         {
             try
             {
-                var hit = await cache.StringGetAsync(key);
-                if (!hit.IsNull)
+                var hit = await cache.GetAsync(key, ct);
+                if (!string.IsNullOrEmpty(hit))
                 {
-                    var parts = hit.ToString().Split('\n', 2);
-                    using var cachedDoc = JsonDocument.Parse(parts[1]);
-                    return new AiReply(cachedDoc.RootElement.Clone(), options.Label, true, DateTime.Parse(parts[0], null, System.Globalization.DateTimeStyles.RoundtripKind));
+                    var parts = hit.Split('\n', 2);
+                    if (parts.Length == 2)
+                    {
+                        using var cachedDoc = JsonDocument.Parse(parts[1]);
+                        var cached = new AiReply(cachedDoc.RootElement.Clone(), profile.ModelLabel, true,
+                            DateTime.Parse(parts[0], null, System.Globalization.DateTimeStyles.RoundtripKind));
+                        await RecordMeteringAsync(project.ProjectId, task, selected, new AiUsageDelta(0, 0, 1, 0, 0, 0, 0), "cache_hit",
+                            timer.Elapsed.TotalSeconds, null, ct);
+                        return cached;
+                    }
                 }
             }
             catch (Exception ex)
             {
-                redis.Warn(ex);
+                log.LogWarning("AI cache read failed: {Message}", ex.Message);
             }
         }
 
         await CountCallAsync(project.ProjectId, ct);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(options.Timeout);
-        string content;
+        ChatCompletion completion;
         try
         {
-            content = await model.CompleteJsonAsync($"{Rules}\n\n{instructions}", user, timeout.Token);
+            completion = await selected.Model.CompleteJsonAsync($"{Rules}\n\n{instructions}", user, timeout.Token);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
+            await RecordMeteringAsync(project.ProjectId, task, selected, new AiUsageDelta(0, 1, 0, 0, 0, 0, 0), "error",
+                timer.Elapsed.TotalSeconds, null, ct);
             throw new AiUnavailableException(AiErrors.ModelDidAnswerTime);
         }
         catch (HttpRequestException ex)
         {
+            await RecordMeteringAsync(project.ProjectId, task, selected, new AiUsageDelta(0, 1, 0, 0, 0, 0, 0), "error",
+                timer.Elapsed.TotalSeconds, null, ct);
             log.LogWarning(ex, "AI provider request failed");
             throw new AiUnavailableException(AiErrors.ModelProviderCouldReached);
         }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            await RecordMeteringAsync(project.ProjectId, task, selected, new AiUsageDelta(0, 1, 0, 0, 0, 0, 0), "error",
+                timer.Elapsed.TotalSeconds, null, ct);
+            throw;
+        }
 
+        var usage = completion.Usage;
         JsonElement json;
         try
         {
-            using var doc = JsonDocument.Parse(StripFence(content));
+            using var doc = JsonDocument.Parse(StripFence(completion.Content));
             if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException("not an object");
             json = doc.RootElement.Clone();
         }
         catch (JsonException)
         {
+            await RecordMeteringAsync(project.ProjectId, task, selected,
+                new AiUsageDelta(0, 1, 0, usage.InputTokens, usage.CachedInputTokens, usage.OutputTokens, AiCost.MicroUsd(usage, profile)), "error",
+                timer.Elapsed.TotalSeconds, usage, ct);
             log.LogWarning("AI provider returned an answer that is not a JSON object for task {Task}", task);
             throw new AiUnavailableException(AiErrors.ModelReturnedAnswerCouldReadTry);
         }
 
         var now = DateTime.UtcNow;
-        if (redis.Database is { } db2 && options.CacheTtl > TimeSpan.Zero)
+        if (options.CacheTtl > TimeSpan.Zero)
         {
             try
             {
-                await db2.StringSetAsync(key, now.ToString("O") + "\n" + json.GetRawText(), options.CacheTtl);
+                await cache.SetAsync(key, now.ToString("O") + "\n" + json.GetRawText(), options.CacheTtl, ct);
             }
             catch (Exception ex)
             {
-                redis.Warn(ex);
+                log.LogWarning("AI cache write failed: {Message}", ex.Message);
             }
         }
-        return new AiReply(json, options.Label, false, now);
+        await RecordMeteringAsync(project.ProjectId, task, selected,
+            new AiUsageDelta(1, 0, 0, usage.InputTokens, usage.CachedInputTokens, usage.OutputTokens, AiCost.MicroUsd(usage, profile)), "ok",
+            timer.Elapsed.TotalSeconds, usage, ct);
+        return new AiReply(json, profile.ModelLabel, false, now);
+    }
+
+    async Task RecordMeteringAsync(long projectId, string task, AiProviders.Entry selected, AiUsageDelta delta, string outcome, double seconds,
+        ChatUsage? usage, CancellationToken ct)
+    {
+        AiMetrics.Call(selected.Name, selected.Options.Model, task, outcome, seconds);
+        if (usage is { } tokens) AiMetrics.RecordTokens(selected.Name, selected.Options.Model, task, tokens);
+        try
+        {
+            await usageStore.RecordAsync(projectId, task, selected.Name, selected.Options.Model, delta, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Failed to record AI usage for task {Task}", task);
+        }
     }
 
     async Task CountCallAsync(long projectId, CancellationToken ct)

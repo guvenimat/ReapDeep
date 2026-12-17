@@ -85,12 +85,12 @@ public class SecretFilesTests
     {
         var configuration = new ConfigurationBuilder()
             .AddSecretFiles(
-                Env(("ConnectionStrings__Postgres_FILE", "/run/secrets/pg"), ("Ai__ApiKey_FILE", "/run/secrets/ai")),
+                Env(("ConnectionStrings__Postgres_FILE", "/run/secrets/pg"), ("Ai__Providers__deepseek__ApiKey_FILE", "/run/secrets/ai")),
                 Files(("/run/secrets/pg", "Host=db;Database=reapdeep\n"), ("/run/secrets/ai", "sk-test")))
             .Build();
 
         Assert.Equal("Host=db;Database=reapdeep", configuration.GetConnectionString("Postgres"));
-        Assert.Equal("sk-test", configuration["Ai:ApiKey"]);
+        Assert.Equal("sk-test", configuration["Ai:Providers:deepseek:ApiKey"]);
     }
 
     [Fact]

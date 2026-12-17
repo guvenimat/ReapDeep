@@ -13,37 +13,39 @@ public sealed class AiTransientException(string message, TimeSpan? retryAfter) :
     public TimeSpan? RetryAfter { get; } = retryAfter;
 }
 
+public sealed record ChatUsage(long InputTokens, long CachedInputTokens, long OutputTokens);
+public sealed record ChatCompletion(string Content, ChatUsage Usage, int Attempts);
+
 public interface IChatModel
 {
-    Task<string> CompleteJsonAsync(string system, string user, CancellationToken ct);
+    Task<ChatCompletion> CompleteJsonAsync(string system, string user, CancellationToken ct);
 }
 
-public sealed class OpenAiCompatibleChatModel(HttpClient http, AiOptions options) : IChatModel
+internal static class ChatRetry
 {
     public const int Attempts = 3;
-
-    public Func<TimeSpan, CancellationToken, Task> Delay { get; init; } = Task.Delay;
 
     public static bool IsTransient(int status) => status is 408 or 429 || status >= 500;
 
     public static TimeSpan Backoff(int attempt, TimeSpan? retryAfter) =>
         retryAfter is { } r && r > TimeSpan.Zero ? (r > TimeSpan.FromSeconds(20) ? TimeSpan.FromSeconds(20) : r) : TimeSpan.FromSeconds(Math.Pow(2, attempt));
 
-    public async Task<string> CompleteJsonAsync(string system, string user, CancellationToken ct)
+    public static async Task<ChatCompletion> RunAsync(Func<int, CancellationToken, Task<ChatCompletion>> send,
+        Func<TimeSpan, CancellationToken, Task> delay, CancellationToken ct)
     {
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                return await SendOnceAsync(system, user, ct);
+                return await send(attempt, ct);
             }
             catch (AiTransientException e) when (attempt < Attempts)
             {
-                await Delay(Backoff(attempt, e.RetryAfter), ct);
+                await delay(Backoff(attempt, e.RetryAfter), ct);
             }
             catch (HttpRequestException) when (attempt < Attempts)
             {
-                await Delay(Backoff(attempt, null), ct);
+                await delay(Backoff(attempt, null), ct);
             }
             catch (AiTransientException e)
             {
@@ -52,7 +54,24 @@ public sealed class OpenAiCompatibleChatModel(HttpClient http, AiOptions options
         }
     }
 
-    async Task<string> SendOnceAsync(string system, string user, CancellationToken ct)
+    public static long Long(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number) ? number : 0;
+}
+
+public sealed class OpenAiCompatibleChatModel(HttpClient http, AiProviderOptions options) : IChatModel
+{
+    public const int Attempts = ChatRetry.Attempts;
+
+    public Func<TimeSpan, CancellationToken, Task> Delay { get; init; } = Task.Delay;
+
+    public static bool IsTransient(int status) => ChatRetry.IsTransient(status);
+
+    public static TimeSpan Backoff(int attempt, TimeSpan? retryAfter) => ChatRetry.Backoff(attempt, retryAfter);
+
+    public Task<ChatCompletion> CompleteJsonAsync(string system, string user, CancellationToken ct) =>
+        ChatRetry.RunAsync((attempt, token) => SendOnceAsync(system, user, attempt, token), Delay, ct);
+
+    async Task<ChatCompletion> SendOnceAsync(string system, string user, int attempt, CancellationToken ct)
     {
         var body = new JsonObject
         {
@@ -70,7 +89,8 @@ public sealed class OpenAiCompatibleChatModel(HttpClient http, AiOptions options
         {
             Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
         };
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);
+        if (!string.IsNullOrWhiteSpace(options.ApiKey))
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);
         using var res = await http.SendAsync(req, ct);
         var text = await res.Content.ReadAsStringAsync(ct);
         if (!res.IsSuccessStatusCode)
@@ -79,18 +99,48 @@ public sealed class OpenAiCompatibleChatModel(HttpClient http, AiOptions options
             if (IsTransient((int)res.StatusCode)) throw new AiTransientException(error.Message, res.Headers.RetryAfter?.Delta);
             throw new AiUnavailableException(error);
         }
-        using var doc = JsonDocument.Parse(text);
-        var choice = doc.RootElement.GetProperty("choices")[0];
-        if (choice.TryGetProperty("finish_reason", out var reason) && reason.ValueKind == JsonValueKind.String && reason.GetString() == "length")
-            throw new AiUnavailableException(AiErrors.ModelAnswerCutOffOutputLimit);
-        return choice.GetProperty("message").GetProperty("content").GetString()
-            ?? throw new AiUnavailableException(AiErrors.ModelReturnedEmptyAnswer);
+        try
+        {
+            using var doc = JsonDocument.Parse(text);
+            var root = doc.RootElement;
+            var choice = root.GetProperty("choices")[0];
+            if (choice.TryGetProperty("finish_reason", out var reason) && reason.ValueKind == JsonValueKind.String && reason.GetString() == "length")
+                throw new AiUnavailableException(AiErrors.ModelAnswerCutOffOutputLimit);
+            var content = choice.GetProperty("message").GetProperty("content").GetString()
+                ?? throw new AiUnavailableException(AiErrors.ModelReturnedEmptyAnswer);
+            if (content.Length == 0) throw new AiUnavailableException(AiErrors.ModelReturnedEmptyAnswer);
+            return new ChatCompletion(content, OpenAiUsage(root), attempt);
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or IndexOutOfRangeException or InvalidOperationException)
+        {
+            throw new AiUnavailableException(AiErrors.ModelReturnedAnswerCouldReadTry);
+        }
+    }
+
+    static ChatUsage OpenAiUsage(JsonElement root)
+    {
+        if (!root.TryGetProperty("usage", out var usage) || usage.ValueKind != JsonValueKind.Object)
+            return new ChatUsage(0, 0, 0);
+        var input = ChatRetry.Long(usage, "prompt_tokens");
+        var output = ChatRetry.Long(usage, "completion_tokens");
+        var cached = usage.TryGetProperty("prompt_cache_hit_tokens", out var deep) && deep.ValueKind == JsonValueKind.Number
+            ? ChatRetry.Long(usage, "prompt_cache_hit_tokens")
+            : usage.TryGetProperty("prompt_tokens_details", out var details) && details.ValueKind == JsonValueKind.Object
+                ? ChatRetry.Long(details, "cached_tokens")
+                : 0;
+        return new ChatUsage(input, cached, output);
     }
 }
 
 public sealed class FakeChatModel : IChatModel
 {
-    public Task<string> CompleteJsonAsync(string system, string user, CancellationToken ct)
+    public Task<ChatCompletion> CompleteJsonAsync(string system, string user, CancellationToken ct)
+    {
+        var content = Render(user);
+        return Task.FromResult(new ChatCompletion(content, new ChatUsage(user.Length / 4, 0, content.Length / 4), 1));
+    }
+
+    static string Render(string user)
     {
         using var doc = JsonDocument.Parse(user);
         var task = doc.RootElement.GetProperty("task").GetString() ?? "";
@@ -98,8 +148,8 @@ public sealed class FakeChatModel : IChatModel
         var question = doc.RootElement.TryGetProperty("question", out var q) ? q.GetString() ?? "" : "";
         if (task == AiTasks.Query && data.ValueKind == JsonValueKind.Object
             && data.TryGetProperty("context", out var context) && context.ValueKind == JsonValueKind.Object)
-            return Task.FromResult(FakeFollowUp(question, data, context));
-        return Task.FromResult(task switch
+            return FakeFollowUp(question, data, context);
+        return task switch
         {
             AiTasks.Query => FakeQuery(question, data),
             AiTasks.Dashboard => FakeDashboard(question, data),
@@ -115,7 +165,7 @@ public sealed class FakeChatModel : IChatModel
                 {"summary":"[fake] {{task}} with {{data.EnumerateObject().Count()}} data fields","findings":["[fake] finding"],
                  "recommendation":"[fake] recommendation","caveats":["[fake] caveat"],"next_steps":["[fake] next step"]}
                 """,
-        });
+        };
     }
 
     static string FakeSchemaSuggestions(JsonElement data)

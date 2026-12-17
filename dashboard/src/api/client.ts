@@ -1,4 +1,4 @@
-import type { FunnelCorrelationResponse, FunnelPropertyResponse, SampleSize, StickinessResponse, NotificationItem, NotificationPreference, MemberLink, PlatformAuditEntry, AiNote, DigestSchedule, DigestFrequency, AiAccess, AiFeature, PlatformOrganization, AiAnswer, AiCohortAnswer, ExperimentDesignAnswer, AiQueryAnswer, AiQueryContext, ActionDef, Annotation,
+import type { FunnelCorrelationResponse, FunnelPropertyResponse, SampleSize, StickinessResponse, NotificationItem, NotificationPreference, MemberLink, PlatformAuditEntry, AiNote, DigestSchedule, DigestFrequency, AiAccess, AiFeature, AiUsageResponse, PlatformOrganization, AiAnswer, AiCohortAnswer, ExperimentDesignAnswer, AiQueryAnswer, AiQueryContext, ActionDef, Annotation,
   Alert, AlertEvent, AlertInput, AlertTestInput, AlertTestResult, RootCauseResponse, DestinationRow, DestinationBody, DestinationCreateResponse, DestinationSecretResponse, DestinationTestResponse, DestinationExportsResponse, DestinationExportAcceptedResponse, DestinationsResponse, AccountDeletionResponse, AuthTokenInfo, Experiment, ExperimentInput, ExperimentResults, FeatureFlag, FlagInput,
   ApiKey, CatalogItem, CatalogItemDetail, CatalogItemInput, Cohort, CohortDefinition, CohortKind, CohortPerson, Dashboard, DashboardDraftResponse, DashboardFromDraftInput, DashboardSummary, DateRange, DeletionRequest, EventRow, FunnelPersonsResponse, FunnelRequest, FunnelResponse, Insight, InsightKind,
   HitRate, KeyScope, Me, Member, Metadata, ModelRun, LifecycleResponse, PathsResponse, WebAnalyticsResponse, HeatmapRequest, HeatmapResponse, AutocaptureSettings, ReplayChunksResponse, ReplaySessionDetail, ReplaySessionsResponse, ReplaySettings, Person, PersonCohortsResponse, RecommendationPerformanceResponse, RetentionResponse, RfmMigrationResponse, RfmPerson, RfmResponse, Role, TrendRequest, TrendResponse, ProjectDetail, CurrencySettings, GroupDetail, GroupTypesResponse, GroupsResponse,
@@ -161,10 +161,12 @@ export const api = {
   currency: (signal?: AbortSignal) => request<CurrencySettings>('GET', '/api/v1/project/currency', undefined, signal),
   updateCurrency: (settings: CurrencySettings) => request<CurrencySettings>('PUT', '/api/v1/project/currency', settings),
   aiAccess: (signal?: AbortSignal) => request<AiAccess>('GET', '/api/v1/organization/ai', undefined, signal),
-  setAiAccess: (body: { enabled?: boolean; features?: AiFeature[] }) => request<AiAccess>('PUT', '/api/v1/organization/ai', body),
+  setAiAccess: (body: { enabled?: boolean; features?: AiFeature[]; provider?: string | null }) => request<AiAccess>('PUT', '/api/v1/organization/ai', body),
+  aiUsage: (days = 30, signal?: AbortSignal) =>
+    request<AiUsageResponse>('GET', `/api/v1/organization/ai/usage?${qs({ days })}`, undefined, signal),
   platformOrganizations: (signal?: AbortSignal) =>
     request<{ organizations: PlatformOrganization[]; model: string | null }>('GET', '/api/v1/platform/organizations', undefined, signal),
-  setPlatformAi: (id: number, body: { enabled?: boolean; features?: AiFeature[] }) => request<unknown>('PUT', `/api/v1/platform/organizations/${id}/ai`, body),
+  setPlatformAi: (id: number, body: { enabled?: boolean; features?: AiFeature[]; provider?: string | null }) => request<unknown>('PUT', `/api/v1/platform/organizations/${id}/ai`, body),
   platformAudit: (signal?: AbortSignal) => request<{ entries: PlatformAuditEntry[] }>('GET', '/api/v1/platform/audit?limit=50', undefined, signal),
   explainExperiment: (id: number) => request<AiAnswer>('POST', `/api/v1/experiments/${id}/explain`),
   explainInsight: (kind: 'trends' | 'funnels' | 'retention', query: object) => request<AiAnswer>('POST', '/api/v1/ai/explain', { kind, query }),

@@ -1,0 +1,177 @@
+[
+  {
+    "id": "en-daily-pageviews",
+    "question": "Show daily pageviews.",
+    "expected": { "kind": "trends", "events": ["$pageview"], "interval": "day", "metric": "total" }
+  },
+  {
+    "id": "en-unique-visitors",
+    "question": "How many unique visitors did we have each day?",
+    "expected": { "kind": "trends", "events": ["$pageview"], "metric": "unique_users", "interval": "day" }
+  },
+  {
+    "id": "en-weekly-product-views",
+    "question": "Show product views per week.",
+    "expected": { "kind": "trends", "events": ["product_viewed"], "interval": "week", "metric": "total" }
+  },
+  {
+    "id": "en-purchases-by-device",
+    "question": "Break down purchases by device type.",
+    "expected": { "kind": "trends", "events": ["purchase"], "breakdown": { "scope": "event", "property": "$device_type" }, "metric": "total" }
+  },
+  {
+    "id": "en-purchases-by-country",
+    "question": "Break down purchases by country.",
+    "expected": { "kind": "trends", "events": ["purchase"], "breakdown": { "scope": "event", "property": "country" }, "metric": "total" }
+  },
+  {
+    "id": "en-mobile-pageviews",
+    "question": "Show only Mobile pageviews.",
+    "expected": { "kind": "trends", "events": ["$pageview"], "filters": [{ "scope": "event", "property": "$device_type", "operator": "eq", "value": "Mobile" }], "metric": "total" }
+  },
+  {
+    "id": "en-signups-by-browser",
+    "question": "Show signups by browser.",
+    "expected": { "kind": "trends", "events": ["signup"], "breakdown": { "scope": "event", "property": "$browser" }, "metric": "total" }
+  },
+  {
+    "id": "en-compare-purchases",
+    "question": "Compare purchases with the previous period.",
+    "expected": { "kind": "trends", "events": ["purchase"], "compare": true, "metric": "total" }
+  },
+  {
+    "id": "en-explicit-range-pageviews",
+    "question": "Show daily pageviews from 2026-12-01 to 2026-12-07.",
+    "expected": { "kind": "trends", "events": ["$pageview"], "interval": "day", "date_range_days": 7, "metric": "total" }
+  },
+  {
+    "id": "en-purchase-funnel-4",
+    "question": "Show the funnel product_viewed -> add_to_cart -> checkout_started -> purchase.",
+    "expected": { "kind": "funnels", "events": ["product_viewed", "add_to_cart", "checkout_started", "purchase"] }
+  },
+  {
+    "id": "en-signup-purchase-funnel",
+    "question": "Show the funnel from signup to purchase.",
+    "expected": { "kind": "funnels", "events": ["signup", "purchase"] }
+  },
+  {
+    "id": "en-cart-funnel-by-device",
+    "question": "Show the add_to_cart -> checkout_started -> purchase funnel by device type.",
+    "expected": { "kind": "funnels", "events": ["add_to_cart", "checkout_started", "purchase"], "breakdown": { "scope": "event", "property": "$device_type" } }
+  },
+  {
+    "id": "en-sum-price-purchases",
+    "question": "Show the daily sum of the price property for purchase events.",
+    "expected": { "kind": "trends", "events": ["purchase"], "metric": "sum", "interval": "day" }
+  },
+  {
+    "id": "en-plan-purchases",
+    "question": "Break down purchases by plan.",
+    "expected": { "kind": "trends", "events": ["purchase"], "breakdown": { "scope": "event", "property": "plan" }, "metric": "total" }
+  },
+  {
+    "id": "en-followup-weekly",
+    "question": "Show it weekly.",
+    "context": {
+      "kind": "trends",
+      "query": { "series": [{ "event": "$pageview", "metric": "total" }], "interval": "day", "date_from": "2026-12-01", "date_to": "2026-12-07" },
+      "history": ["Show daily pageviews."]
+    },
+    "expected": { "kind": "trends", "events": ["$pageview"], "interval": "week", "metric": "total" }
+  },
+  {
+    "id": "en-followup-compare",
+    "question": "Compare it with the previous period.",
+    "context": {
+      "kind": "trends",
+      "query": { "series": [{ "event": "purchase", "metric": "total" }], "interval": "day", "date_from": "2026-12-01", "date_to": "2026-12-07" },
+      "history": ["Show daily purchases."]
+    },
+    "expected": { "kind": "trends", "events": ["purchase"], "compare": true, "metric": "total" }
+  },
+  {
+    "id": "en-followup-breakdown",
+    "question": "Break it down by country.",
+    "context": {
+      "kind": "trends",
+      "query": { "series": [{ "event": "purchase", "metric": "total" }], "interval": "day", "date_from": "2026-12-01", "date_to": "2026-12-07" },
+      "history": ["Show daily purchases."]
+    },
+    "expected": { "kind": "trends", "events": ["purchase"], "breakdown": { "scope": "event", "property": "country" }, "metric": "total" }
+  },
+  {
+    "id": "en-followup-filter",
+    "question": "Only show Mobile.",
+    "context": {
+      "kind": "trends",
+      "query": { "series": [{ "event": "$pageview", "metric": "total" }], "interval": "day", "date_from": "2026-12-01", "date_to": "2026-12-07" },
+      "history": ["Show daily pageviews."]
+    },
+    "expected": { "kind": "trends", "events": ["$pageview"], "filters": [{ "scope": "event", "property": "$device_type", "operator": "eq", "value": "Mobile" }], "metric": "total" }
+  },
+  {
+    "id": "en-negative-unknown-event",
+    "question": "Show a daily trend for the refund_requested event.",
+    "expected": { "http_status": 422 }
+  },
+  {
+    "id": "en-negative-unknown-property",
+    "question": "Show purchases broken down by the coupon_code property.",
+    "expected": { "http_status": 422 }
+  },
+  {
+    "id": "tr-daily-pageviews",
+    "question": "Günlük sayfa görüntülemelerini göster.",
+    "expected": { "kind": "trends", "events": ["$pageview"], "interval": "day", "metric": "total" }
+  },
+  {
+    "id": "tr-weekly-product-views",
+    "question": "Ürün görüntülemelerini haftalık göster.",
+    "expected": { "kind": "trends", "events": ["product_viewed"], "interval": "week", "metric": "total" }
+  },
+  {
+    "id": "tr-purchases-by-device",
+    "question": "Satın almaları cihaz türüne göre kır.",
+    "expected": { "kind": "trends", "events": ["purchase"], "breakdown": { "scope": "event", "property": "$device_type" }, "metric": "total" }
+  },
+  {
+    "id": "tr-mobile-pageviews",
+    "question": "Sadece mobil sayfa görüntülemelerini göster.",
+    "expected": { "kind": "trends", "events": ["$pageview"], "filters": [{ "scope": "event", "property": "$device_type", "operator": "eq", "value": "Mobile" }], "metric": "total" }
+  },
+  {
+    "id": "tr-signups-by-browser",
+    "question": "Kayıtları tarayıcıya göre göster.",
+    "expected": { "kind": "trends", "events": ["signup"], "breakdown": { "scope": "event", "property": "$browser" }, "metric": "total" }
+  },
+  {
+    "id": "tr-purchases-by-country",
+    "question": "Satın almaları ülkeye göre kır.",
+    "expected": { "kind": "trends", "events": ["purchase"], "breakdown": { "scope": "event", "property": "country" }, "metric": "total" }
+  },
+  {
+    "id": "tr-purchase-funnel",
+    "question": "product_viewed, add_to_cart ve purchase adımlarından oluşan huniyi göster.",
+    "expected": { "kind": "funnels", "events": ["product_viewed", "add_to_cart", "purchase"] }
+  },
+  {
+    "id": "tr-weekly-checkout",
+    "question": "checkout_started olaylarını haftalık göster.",
+    "expected": { "kind": "trends", "events": ["checkout_started"], "interval": "week", "metric": "total" }
+  },
+  {
+    "id": "tr-followup-weekly",
+    "question": "Haftalık göster.",
+    "context": {
+      "kind": "trends",
+      "query": { "series": [{ "event": "product_viewed", "metric": "total" }], "interval": "day", "date_from": "2026-12-01", "date_to": "2026-12-07" },
+      "history": ["Ürün görüntülemelerini göster."]
+    },
+    "expected": { "kind": "trends", "events": ["product_viewed"], "interval": "week", "metric": "total" }
+  },
+  {
+    "id": "tr-negative-unknown-event",
+    "question": "newsletter_opened olayı için günlük bir trend göster.",
+    "expected": { "http_status": 422 }
+  }
+]

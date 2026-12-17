@@ -4,12 +4,12 @@ using ReapDeep.Analytics;
 
 namespace ReapDeep.QueryApi.Ai;
 
-public sealed class AiAccessRepository(NpgsqlDataSource db)
+public sealed class AiAccessRepository(NpgsqlDataSource db) : IAiAccessStore
 {
     public sealed record AccessRecord(long OrganizationId, string OrganizationName, bool PlatformEnabled, string PlatformFeatures, bool CustomerEnabled,
-        string CustomerFeatures, int Projects, int Members)
+        string CustomerFeatures, int Projects, int Members, string? Provider)
     {
-        public AiAccessState ToState() => new(OrganizationId, OrganizationName, PlatformEnabled, Split(PlatformFeatures), CustomerEnabled, Split(CustomerFeatures));
+        public AiAccessState ToState() => new(OrganizationId, OrganizationName, PlatformEnabled, Split(PlatformFeatures), CustomerEnabled, Split(CustomerFeatures), Provider);
     }
 
     const string Select = """
@@ -19,7 +19,8 @@ public sealed class AiAccessRepository(NpgsqlDataSource db)
                COALESCE(a.customer_enabled, true) AS customer_enabled,
                array_to_string(COALESCE(a.customer_features, '{experiment_explain,insight_explain,query,digest}'::text[]), ',') AS customer_features,
                (SELECT count(*)::int FROM projects p WHERE p.organization_id = o.id) AS projects,
-               (SELECT count(*)::int FROM organization_members m WHERE m.organization_id = o.id) AS members
+               (SELECT count(*)::int FROM organization_members m WHERE m.organization_id = o.id) AS members,
+               a.provider AS provider
         FROM organizations o LEFT JOIN organization_ai a ON a.organization_id = o.id
         """;
 
@@ -36,25 +37,31 @@ public sealed class AiAccessRepository(NpgsqlDataSource db)
         return (await conn.QueryAsync<AccessRecord>(Select + " ORDER BY lower(o.name), o.id")).AsList();
     }
 
-    public async Task<bool> SetPlatformAsync(long organizationId, bool enabled, string[] features, CancellationToken ct)
+    public async Task<bool> SetPlatformAsync(long organizationId, bool enabled, string[] features, bool setProvider, string? provider, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         return await conn.ExecuteAsync("""
-            INSERT INTO organization_ai (organization_id, platform_enabled, platform_features)
-            SELECT id, @Enabled, @Features FROM organizations WHERE id = @Id
+            INSERT INTO organization_ai (organization_id, platform_enabled, platform_features, provider)
+            SELECT id, @Enabled, @Features, CASE WHEN @SetProvider THEN @Provider ELSE NULL END
+            FROM organizations WHERE id = @Id
             ON CONFLICT (organization_id) DO UPDATE SET platform_enabled = EXCLUDED.platform_enabled,
-                platform_features = EXCLUDED.platform_features, updated_at = now()
-            """, new { Id = organizationId, Enabled = enabled, Features = features }) > 0;
+                platform_features = EXCLUDED.platform_features,
+                provider = CASE WHEN @SetProvider THEN EXCLUDED.provider ELSE organization_ai.provider END,
+                updated_at = now()
+            """, new { Id = organizationId, Enabled = enabled, Features = features, SetProvider = setProvider, Provider = provider }) > 0;
     }
 
-    public async Task SetCustomerAsync(long organizationId, bool enabled, string[] features, CancellationToken ct)
+    public async Task SetCustomerAsync(long organizationId, bool enabled, string[] features, bool setProvider, string? provider, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         await conn.ExecuteAsync("""
-            INSERT INTO organization_ai (organization_id, customer_enabled, customer_features) VALUES (@Id, @Enabled, @Features)
+            INSERT INTO organization_ai (organization_id, customer_enabled, customer_features, provider)
+            VALUES (@Id, @Enabled, @Features, CASE WHEN @SetProvider THEN @Provider ELSE NULL END)
             ON CONFLICT (organization_id) DO UPDATE SET customer_enabled = EXCLUDED.customer_enabled,
-                customer_features = EXCLUDED.customer_features, updated_at = now()
-            """, new { Id = organizationId, Enabled = enabled, Features = features });
+                customer_features = EXCLUDED.customer_features,
+                provider = CASE WHEN @SetProvider THEN EXCLUDED.provider ELSE organization_ai.provider END,
+                updated_at = now()
+            """, new { Id = organizationId, Enabled = enabled, Features = features, SetProvider = setProvider, Provider = provider });
     }
 
     public sealed record AuditRecord(long Id, string ActorEmail, long? OrganizationId, string OrganizationName, string Action, string BeforeState,

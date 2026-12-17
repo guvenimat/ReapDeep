@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Dapper;
 using ReapDeep.Analytics;
 
@@ -21,8 +22,14 @@ public static class AiFeatures
     }
 }
 
+public interface IAiAccessStore
+{
+    Task<AiAccessState?> ForProjectAsync(long projectId, CancellationToken ct);
+    Task<int> CountCallAsync(long projectId, CancellationToken ct);
+}
+
 public sealed record AiAccessState(long OrganizationId, string OrganizationName, bool PlatformEnabled, List<string> PlatformFeatures, bool CustomerEnabled,
-    List<string> CustomerFeatures)
+    List<string> CustomerFeatures, string? Provider = null)
 {
     public List<string> Effective => PlatformEnabled && CustomerEnabled
         ? [.. AiFeatures.All.Where(f => PlatformFeatures.Contains(f) && CustomerFeatures.Contains(f))]
@@ -31,8 +38,25 @@ public sealed record AiAccessState(long OrganizationId, string OrganizationName,
     public List<string> Allowed => PlatformEnabled ? [.. AiFeatures.All.Where(PlatformFeatures.Contains)] : [];
 }
 
-public sealed record AiAccessResponse(bool PlatformEnabled, List<string> Allowed, bool Enabled, List<string> Features, List<string> Effective, string? Model);
-public sealed record AiAccessBody(bool? Enabled, List<string>? Features);
+public sealed class AiAccessBody
+{
+    public bool? Enabled { get; set; }
+    public List<string>? Features { get; set; }
+    public JsonElement Provider { get; set; }
+
+    public bool TryGetProvider(out string? provider)
+    {
+        provider = null;
+        if (Provider.ValueKind == JsonValueKind.Undefined) return false;
+        if (Provider.ValueKind == JsonValueKind.Null) return true;
+        Ensure.That(Provider.ValueKind == JsonValueKind.String, AiErrors.UnknownProvider(Provider.GetRawText()));
+        provider = Provider.GetString();
+        return true;
+    }
+}
+
+public sealed record AiAccessResponse(bool PlatformEnabled, List<string> Allowed, bool Enabled, List<string> Features, List<string> Effective,
+    string? Model, string? Provider, string? ProviderChoice, List<AiProviderInfo> Providers);
 public sealed record PlatformOrganization(long Id, string Name, int Projects, int Members, bool AiEnabled, List<string> AiFeatures, bool CustomerEnabled,
-    List<string> CustomerFeatures, List<string> Effective);
+    List<string> CustomerFeatures, List<string> Effective, string? Provider);
 public sealed record PlatformOrganizationsResponse(List<PlatformOrganization> Organizations, string? Model);
