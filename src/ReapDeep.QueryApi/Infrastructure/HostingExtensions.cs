@@ -185,7 +185,6 @@ public static class HostingExtensions
         services.AddSingleton<RootCauseRepository>();
         services.AddSingleton<RootCauseService>();
         services.AddSingleton<WebhookSender>();
-        services.AddSingleton(sp => sp.GetRequiredService<IOptions<AiOptions>>().Value);
         services.AddSingleton(sp => AiProviders.CreateDefault(sp.GetRequiredService<AiOptions>()));
         services.AddSingleton<IAiResponseCache, RedisAiResponseCache>();
         services.AddSingleton<AiGateway>();

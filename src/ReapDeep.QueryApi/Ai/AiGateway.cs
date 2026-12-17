@@ -45,8 +45,6 @@ public sealed class AiGateway(AiProviders providers, AiOptions options, IAiRespo
         Reply with one JSON object and nothing else.
         """;
 
-    public bool Configured => providers.ResolveEffective(null, out _) is not null;
-
     public static string CacheKey(long projectId, string task, string profile, string model, string instructions, string user) =>
         $"ai:{projectId}:{task}:{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(profile + "\n" + model + "\n" + instructions + "\n" + user)))}";
 
