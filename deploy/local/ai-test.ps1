@@ -35,13 +35,26 @@ $login = '{"email":"' + $envValues.ADMIN_EMAIL + '","password":"' + $envValues.A
 if ((S POST "/auth/login" $login).Status -ne 200) { throw "login failed (rate limited? wait a minute)" }
 $readKey = $envValues.READ_API_KEY
 $project = (S GET "/project").Json
-if ($project.ai_model -ne "fake model (tests)") { throw "ai-test needs AI_PROVIDER=fake (the query-api reports '$($project.ai_model)'); it never calls a real model" }
 $orgId = [long]$project.organization_id
 $memberEmail = "ai_member_$tag@example.com"; $memberPassword = "temp-$tag-pass"
 $trend = @{ series = @(@{ event = '$pageview'; metric = "total" }); interval = "day" }
+$providerChanged = $false
+$beforeProviderChoice = $null
 
 try {
+    $orgAi = (S GET "/organization/ai").Json
+    $fakeProvider = @($orgAi.providers | Where-Object { $_.name -eq "fake" })
+    if ($fakeProvider.Count -eq 0) { throw "ai-test needs the 'fake' provider profile enabled on the server (set Ai__Providers__fake__Enabled=true); available: $(@($orgAi.providers | ForEach-Object { $_.name }) -join ', ')" }
+    $beforeProviderChoice = $orgAi.provider_choice
+    $providerChanged = $true
+    $null = S PUT "/organization/ai" @{ provider = "fake" }
+    $project = (S GET "/project").Json
+    if ($project.ai_model -ne "fake model (tests)") { throw "setting the organization provider to fake did not change the project model (got '$($project.ai_model)')" }
+
     Write-Host "`n1) Platform and customer switches (tag: $tag)"
+    Check "the organization AI settings list the available providers" (@($orgAi.providers | ForEach-Object { $_.name }) -contains "fake")
+    Check "an unknown provider profile is rejected -> 400" ((S PUT "/organization/ai" @{ provider = "not-a-provider" }).Status -eq 400 -and (S PUT "/organization/ai" @{ provider = "not-a-provider" }).Json.code -eq "ai.unknown_provider")
+    Check "a read key cannot read AI usage -> 403" ((Send $plain GET "/organization/ai/usage?days=30" $null @{ Authorization = "Bearer $readKey" }).Status -eq 403)
     $orgs = S GET "/platform/organizations"
     $before = @($orgs.Json.organizations | Where-Object { $_.id -eq $orgId })[0]
     Check "the platform administrator lists the customers with their AI settings" ($orgs.Status -eq 200 -and $null -ne $before)
@@ -89,6 +102,9 @@ try {
     Check "a trend explanation comes back from the model -> $($e1.Json.summary)" ($e1.Status -eq 200 -and $e1.Json.summary -like "[[]fake] insight*" -and @($e1.Json.findings).Count -ge 1)
     $e2 = S POST "/ai/explain" @{ kind = "trends"; query = $trend }
     Check "the same data is answered from the cache, keyed on what the model would see" ($e2.Status -eq 200 -and $e2.Json.cached -eq $true -and $e2.Json.generated_at -eq $e1.Json.generated_at)
+    $usageCache = S GET "/organization/ai/usage?days=30"
+    $insightUsage = @($usageCache.Json.by_task | Where-Object { $_.task -eq "insight" })[0]
+    Check "the usage endpoint counts cache hits" ($usageCache.Status -eq 200 -and $null -ne $insightUsage -and $insightUsage.cache_hits -gt 0 -and $usageCache.Json.totals.cache_hits -gt 0)
     Check "funnel explanation" ((S POST "/ai/explain" @{ kind = "funnels"; query = @{ steps = @(@{ event = '$pageview' }, @{ event = '$identify' }) } }).Json.summary -like "[[]fake]*")
     Check "retention explanation" ((S POST "/ai/explain" @{ kind = "retention"; query = @{ start_event = '$pageview'; return_event = '$pageview' } }).Status -eq 200)
     Check "unknown kind -> 400" ((S POST "/ai/explain" @{ kind = "paths"; query = $trend }).Status -eq 400)
@@ -113,6 +129,9 @@ try {
     $t = S POST "/ai/query" @{ question = 'daily $pageview count' }
     Check "a count question becomes a trend" ($t.Status -eq 200 -and $t.Json.kind -eq "trends" -and $t.Json.query.series[0].event -eq '$pageview')
     Check "an empty question -> 400" ((S POST "/ai/query" @{ question = " " }).Status -eq 400)
+    $usageQuery = S GET "/organization/ai/usage?days=30"
+    $queryUsage = @($usageQuery.Json.by_task | Where-Object { $_.task -eq "query" })[0]
+    Check "the usage endpoint shows calls and tokens for query" ($usageQuery.Status -eq 200 -and $null -ne $queryUsage -and $queryUsage.calls -gt 0 -and $queryUsage.input_tokens -gt 0 -and $queryUsage.output_tokens -gt 0)
 
     Write-Host "`n4b) Cohort definition and experiment design"
     $meta = (S GET "/metadata").Json
@@ -223,6 +242,10 @@ finally {
     if ($before) {
         $null = S PUT "/platform/organizations/$orgId/ai" @{ enabled = $before.ai_enabled; features = @($before.ai_features) }
         $null = S PUT "/organization/ai" @{ enabled = $before.customer_enabled; features = @($before.customer_features) }
+    }
+    if ($providerChanged) {
+        $providerJson = if ($null -eq $beforeProviderChoice) { "null" } else { ConvertTo-Json -InputObject $beforeProviderChoice -Compress }
+        $null = S PUT "/organization/ai" ('{"provider":' + $providerJson + '}')
     }
     $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
     & docker compose exec -T postgres psql -U reapdeep -d reapdeep -tAc "DELETE FROM users WHERE email IN ('$memberEmail', 'platform-viewer@reapdeep.local')" 2>&1 | Out-Null

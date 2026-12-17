@@ -12,6 +12,8 @@ $port = 8899
 $hookLog = Join-Path $env:TEMP "reapdeep-hooks-$tag.jsonl"
 $hookUrl = "http://host.docker.internal:$port/hook"
 $script:failed = 0
+$alertProviderChanged = $false
+$beforeAlertProviderChoice = $null
 
 function Check($desc, $cond) {
     if ($cond) { Write-Host "  OK   $desc" -ForegroundColor Green } else { Write-Host "  FAIL $desc" -ForegroundColor Red; $script:failed++ }
@@ -275,7 +277,12 @@ try {
     $rcDimensions = @($rootCause.result.dimensions | ForEach-Object { $_.property })
     Check "the extra plan dimension was scanned" ($rcDimensions -contains "plan" -and $rcDimensions -contains '$device_type')
     $project = (S GET "/project").Json
-    if ($project.ai_model -eq "fake model (tests)" -and @($project.ai_features) -contains "insight_explain") {
+    $orgAi = (S GET "/organization/ai").Json
+    $fakeProvider = @($orgAi.providers | Where-Object { $_.name -eq "fake" })
+    if ($fakeProvider.Count -gt 0 -and @($project.ai_features) -contains "insight_explain") {
+        $beforeAlertProviderChoice = $orgAi.provider_choice
+        $alertProviderChanged = $true
+        $null = S PUT "/organization/ai" @{ provider = "fake" }
         $rcExplain = S POST "/alerts/$($rcAlert.id)/events/$rcEventId/root-cause/explain"
         Check "the fake model narrates the stored root cause" ($rcExplain.Status -eq 200 -and -not [string]::IsNullOrWhiteSpace($rcExplain.Json.summary))
     }
@@ -326,6 +333,11 @@ try {
     Check "alerts of this run removed" (-not ((S GET "/alerts").Json.alerts | Where-Object { $_.name -like "*$tag" }))
 }
 finally {
+    if ($alertProviderChanged) {
+        $providerJson = if ($null -eq $beforeAlertProviderChoice) { "null" } else { ConvertTo-Json -InputObject $beforeAlertProviderChoice -Compress }
+        try { $null = S PUT "/organization/ai" ('{"provider":' + $providerJson + '}') }
+        catch { Write-Host "Could not restore the organization provider: $($_.Exception.Message)" }
+    }
     Stop-Job $receiver -ErrorAction SilentlyContinue
     Remove-Job $receiver -Force -ErrorAction SilentlyContinue
     Remove-Item $hookLog -ErrorAction SilentlyContinue
