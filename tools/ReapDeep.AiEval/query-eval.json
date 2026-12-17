@@ -111,12 +111,12 @@
   },
   {
     "id": "en-negative-unknown-event",
-    "question": "Show daily pageviews of the refund_requested event.",
+    "question": "Show a daily trend for the refund_requested event.",
     "expected": { "http_status": 422 }
   },
   {
     "id": "en-negative-unknown-property",
-    "question": "Break down purchases by coupon_code.",
+    "question": "Show purchases broken down by the coupon_code property.",
     "expected": { "http_status": 422 }
   },
   {
@@ -171,7 +171,7 @@
   },
   {
     "id": "tr-negative-unknown-event",
-    "question": "newsletter_opened olayının günlük sayısını göster.",
+    "question": "newsletter_opened olayı için günlük bir trend göster.",
     "expected": { "http_status": 422 }
   }
 ]
