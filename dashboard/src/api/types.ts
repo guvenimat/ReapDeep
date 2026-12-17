@@ -375,14 +375,32 @@ export type ProjectDetail = {
   ai_features?: AiFeature[] | null; ai_model?: string | null; ingest_url?: string | null
 }
 export type AiFeature = 'experiment_explain' | 'insight_explain' | 'query' | 'digest'
-export interface AiAccess { platform_enabled: boolean; allowed: AiFeature[]; enabled: boolean; features: AiFeature[]; effective: AiFeature[]; model: string | null }
+export interface AiProviderInfo { name: string; label: string; model: string }
+export interface AiAccess {
+  platform_enabled: boolean; allowed: AiFeature[]; enabled: boolean; features: AiFeature[]; effective: AiFeature[]; model: string | null
+  provider: string | null; provider_choice: string | null; providers: AiProviderInfo[]
+}
+export interface AiUsageTotals {
+  calls: number; failed_calls: number; cache_hits: number; input_tokens: number; cached_input_tokens: number; output_tokens: number; cost_usd: number
+}
+export interface AiUsageTaskRow {
+  task: string; calls: number; failed_calls: number; cache_hits: number; input_tokens: number; cached_input_tokens: number; output_tokens: number; cost_usd: number
+}
+export interface AiUsageProviderRow {
+  provider: string; model: string; calls: number; failed_calls: number; cache_hits: number; input_tokens: number; cached_input_tokens: number; output_tokens: number; cost_usd: number
+}
+export interface AiUsageDayRow { day: string; calls: number; cost_usd: number }
+export interface AiUsageResponse {
+  days: number; totals: AiUsageTotals; by_task: AiUsageTaskRow[]; by_provider: AiUsageProviderRow[]; by_day: AiUsageDayRow[]
+}
 export interface PlatformAuditEntry {
   id: number; actor_email: string; organization_id: number | null; organization_name: string; action: string
-  before: { enabled: boolean; features: AiFeature[] }; after: { enabled: boolean; features: AiFeature[] }; created_at: string
+  before: { enabled: boolean; features: AiFeature[]; provider?: string | null }
+  after: { enabled: boolean; features: AiFeature[]; provider?: string | null }; created_at: string
 }
 export interface PlatformOrganization {
   id: number; name: string; projects: number; members: number; ai_enabled: boolean; ai_features: AiFeature[]; customer_enabled: boolean
-  customer_features: AiFeature[]; effective: AiFeature[]
+  customer_features: AiFeature[]; effective: AiFeature[]; provider: string | null
 }
 export interface AiVerdict { decision: 'ship' | 'stop' | 'keep_running' | 'no_difference' | 'investigate'; variant: string; reason: string }
 export interface AiExperimentIdea { name: string; hypothesis: string; goal_event: string; flag_key: string }

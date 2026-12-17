@@ -1,10 +1,10 @@
 import { createContext, useContext, useState } from 'react'
 import { api, errorMessage } from '../../api/client'
-import type { AiAccess, AiFeature, PlatformAuditEntry, PlatformOrganization } from '../../api/types'
+import type { AiAccess, AiFeature, AiUsageResponse, PlatformAuditEntry, PlatformOrganization } from '../../api/types'
 import { Icon } from '../../components/icons'
 import { Badge, Card, Status } from '../../components/ui'
 import { useQuery } from '../../lib/hooks'
-import { dateTime } from '../../lib/format'
+import { dateTime, num } from '../../lib/format'
 
 export const AI_FEATURES: { id: AiFeature; label: string; description: string }[] = [
   { id: 'experiment_explain', label: 'Experiment interpretation', description: 'Plain-language reading of A/B test results with a rule-based decision' },
@@ -42,13 +42,62 @@ function FeatureChecks({ allowed, chosen, disabled, onChange, idPrefix }: {
   )
 }
 
+const cost = (usd: number) => `$${usd.toFixed(4)}`
+
+function UsageTable({ usage }: { usage: AiUsageResponse }) {
+  const { totals } = usage
+  const empty = totals.calls + totals.cache_hits + totals.failed_calls === 0
+  return (
+    <div className="ai-usage" data-ai-usage>
+      <h3>Usage (last 30 days)</h3>
+      {empty ? (
+        <p className="editor-hint">No AI usage yet</p>
+      ) : (
+        <div className="table-wrap">
+          <table className="ai-usage-table" data-ai-usage-table>
+            <thead>
+              <tr>
+                <th>Task</th><th>Calls</th><th>Failed</th><th>Cache hits</th><th>Input tokens</th><th>Output tokens</th><th>Estimated cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              {usage.by_task.map((row) => (
+                <tr key={row.task} data-usage-task={row.task}>
+                  <td>{row.task}</td>
+                  <td>{num(row.calls)}</td>
+                  <td>{num(row.failed_calls)}</td>
+                  <td>{num(row.cache_hits)}</td>
+                  <td>{num(row.input_tokens)}</td>
+                  <td>{num(row.output_tokens)}</td>
+                  <td>{cost(row.cost_usd)}</td>
+                </tr>
+              ))}
+              <tr className="totals" data-usage-totals>
+                <td>Total</td>
+                <td>{num(totals.calls)}</td>
+                <td>{num(totals.failed_calls)}</td>
+                <td>{num(totals.cache_hits)}</td>
+                <td>{num(totals.input_tokens)}</td>
+                <td>{num(totals.output_tokens)}</td>
+                <td>{cost(totals.cost_usd)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="footnote">Estimated from list prices; not a bill.</p>
+    </div>
+  )
+}
+
 export function AiSettingsCard({ canManage }: { canManage: boolean }) {
   const onChanged = useContext(AiFeaturesContext).reload
   const [version, setVersion] = useState(0)
   const access = useQuery((signal) => api.aiAccess(signal), [version])
+  const usage = useQuery((signal) => api.aiUsage(30, signal), [version])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  const save = async (body: { enabled?: boolean; features?: AiFeature[] }) => {
+  const save = async (body: { enabled?: boolean; features?: AiFeature[]; provider?: string | null }) => {
     setBusy(true)
     setError(undefined)
     try {
@@ -62,28 +111,45 @@ export function AiSettingsCard({ canManage }: { canManage: boolean }) {
     }
   }
   const a: AiAccess | undefined = access.data
+  const providerValue = a?.provider_choice && a.providers.some((p) => p.name === a.provider_choice) ? a.provider_choice : ''
   return (
     <Card testId="ai-settings" title={<><Icon name="sparkles" />AI features</>}
       meta={a?.model ? `Model: ${a.model} · applies to every project of this organization` : 'Applies to every project of this organization'}>
       <Status state={access}>
-        {a && (!a.model
-          ? <p className="editor-hint">No AI provider is configured on the server (Ai__ApiKey).</p>
-          : !a.platform_enabled
-            ? <p className="editor-hint">AI features are not included for this organization. The platform team can turn them on.</p>
-            : (
-              <div className="stack">
-                <label className="switch" htmlFor="ai-master">
-                  <input id="ai-master" type="checkbox" checked={a.enabled} disabled={!canManage || busy} onChange={(e) => void save({ enabled: e.target.checked })} />
-                  <span className="switch-track" aria-hidden />
-                  <span>Use AI in this organization. Only aggregated numbers and event and property names are sent to the model, never persons.</span>
-                </label>
-                {a.enabled && (
-                  <FeatureChecks idPrefix="ai-org" allowed={a.allowed} chosen={a.features} disabled={!canManage || busy} onChange={(features) => void save({ features })} />
+        {a && (
+          <div className="stack">
+            {canManage && a.providers.length > 0 && (
+              <label className="field" htmlFor="ai-provider">
+                <span>AI provider</span>
+                <select id="ai-provider" value={providerValue} disabled={busy} onChange={(e) => void save({ provider: e.target.value === '' ? null : e.target.value })}>
+                  <option value="">Platform default</option>
+                  {a.providers.map((p) => <option key={p.name} value={p.name}>{p.label}</option>)}
+                </select>
+              </label>
+            )}
+            {!a.model
+              ? <p className="editor-hint">No AI provider profile is available on the server.</p>
+              : !a.platform_enabled
+                ? <p className="editor-hint">AI features are not included for this organization. The platform team can turn them on.</p>
+                : (
+                  <>
+                    <label className="switch" htmlFor="ai-master">
+                      <input id="ai-master" type="checkbox" checked={a.enabled} disabled={!canManage || busy} onChange={(e) => void save({ enabled: e.target.checked })} />
+                      <span className="switch-track" aria-hidden />
+                      <span>Use AI in this organization. Only aggregated numbers and event and property names are sent to the model, never persons.</span>
+                    </label>
+                    {a.enabled && (
+                      <FeatureChecks idPrefix="ai-org" allowed={a.allowed} chosen={a.features} disabled={!canManage || busy} onChange={(features) => void save({ features })} />
+                    )}
+                    {!canManage && <p className="footnote">Owners and admins can change these settings.</p>}
+                  </>
                 )}
-                {!canManage && <p className="footnote">Owners and admins can change these settings.</p>}
-              </div>
-            ))}
+          </div>
+        )}
         {error && <p className="form-message error" role="alert">{error}</p>}
+      </Status>
+      <Status state={usage}>
+        {usage.data && <UsageTable usage={usage.data} />}
       </Status>
     </Card>
   )
@@ -109,7 +175,7 @@ function OrganizationRow({ org, onSaved, canEdit }: { org: PlatformOrganization;
       <div className="platform-org-head">
         <div>
           <span className="strong">{org.name}</span>
-          <span className="muted small"> · {org.projects} project{org.projects === 1 ? '' : 's'} · {org.members} member{org.members === 1 ? '' : 's'}</span>
+          <span className="muted small"> · {org.projects} project{org.projects === 1 ? '' : 's'} · {org.members} member{org.members === 1 ? '' : 's'} · provider: <span className="strong" data-organization-provider={org.provider ?? ''}>{org.provider ?? 'Platform default'}</span></span>
         </div>
         <span className="spacer" />
         {org.ai_enabled && (org.customer_enabled
