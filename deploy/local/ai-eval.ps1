@@ -106,8 +106,16 @@ try {
         properties = @{ "`$device_type" = "Desktop"; "`$browser" = "Firefox"; country = "US"; category = "test"; price = 50; plan = "free" }
     }
     $captureBody = @{ api_key = $publicKey; batch = $batch } | ConvertTo-Json -Depth 8 -Compress
-    $cap = $plain.PostAsync($ingest, (New-Object System.Net.Http.StringContent($captureBody, [Text.Encoding]::UTF8, "text/plain"))).Result
-    if ([int]$cap.StatusCode -notin 200, 202) { throw "ingestion refused the eval events: HTTP $([int]$cap.StatusCode)" }
+    $accepted = $false
+    $captureStatus = 0
+    $captureDeadline = (Get-Date).AddSeconds(75)
+    do {
+        $cap = $plain.PostAsync($ingest, (New-Object System.Net.Http.StringContent($captureBody, [Text.Encoding]::UTF8, "text/plain"))).Result
+        $captureStatus = [int]$cap.StatusCode
+        if ($captureStatus -in 200, 202) { $accepted = $true; break }
+        Start-Sleep 3
+    } until ((Get-Date) -gt $captureDeadline)
+    if (-not $accepted) { throw "ingestion refused the eval events: HTTP $captureStatus" }
 
     $ready = WaitFor {
         $meta = (Send $session GET "/metadata" $null $newHeaders).Json
