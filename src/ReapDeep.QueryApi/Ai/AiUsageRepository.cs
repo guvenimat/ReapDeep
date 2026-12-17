@@ -65,27 +65,29 @@ public sealed class AiUsageRepository(NpgsqlDataSource db) : IAiUsageStore
     public async Task<AiUsageResponse> QueryAsync(long organizationId, IReadOnlyCollection<long> projectIds, int days, CancellationToken ct)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
         var parameters = new { OrganizationId = organizationId, ProjectIds = projectIds.ToArray(), Days = days };
         var totals = await conn.QuerySingleAsync<TotalsRecord>("""
             SELECT COALESCE(SUM(u.calls), 0)::bigint AS calls, COALESCE(SUM(u.failed_calls), 0)::bigint AS failed_calls,
                    COALESCE(SUM(u.cache_hits), 0)::bigint AS cache_hits, COALESCE(SUM(u.input_tokens), 0)::bigint AS input_tokens,
                    COALESCE(SUM(u.cached_input_tokens), 0)::bigint AS cached_input_tokens, COALESCE(SUM(u.output_tokens), 0)::bigint AS output_tokens,
                    COALESCE(SUM(u.cost_micro_usd), 0)::bigint AS cost_micro_usd
-            """ + Filter, parameters);
+            """ + Filter, parameters, tx);
         var tasks = (await conn.QueryAsync<TaskRecord>("""
             SELECT u.task AS task, SUM(u.calls)::bigint AS calls, SUM(u.failed_calls)::bigint AS failed_calls, SUM(u.cache_hits)::bigint AS cache_hits,
                    SUM(u.input_tokens)::bigint AS input_tokens, SUM(u.cached_input_tokens)::bigint AS cached_input_tokens,
                    SUM(u.output_tokens)::bigint AS output_tokens, SUM(u.cost_micro_usd)::bigint AS cost_micro_usd
-            """ + Filter + " GROUP BY u.task ORDER BY u.task", parameters)).AsList();
+            """ + Filter + " GROUP BY u.task ORDER BY u.task", parameters, tx)).AsList();
         var providers = (await conn.QueryAsync<ProviderRecord>("""
             SELECT u.provider AS provider, u.model AS model, SUM(u.calls)::bigint AS calls, SUM(u.failed_calls)::bigint AS failed_calls,
                    SUM(u.cache_hits)::bigint AS cache_hits, SUM(u.input_tokens)::bigint AS input_tokens,
                    SUM(u.cached_input_tokens)::bigint AS cached_input_tokens, SUM(u.output_tokens)::bigint AS output_tokens,
                    SUM(u.cost_micro_usd)::bigint AS cost_micro_usd
-            """ + Filter + " GROUP BY u.provider, u.model ORDER BY u.provider, u.model", parameters)).AsList();
+            """ + Filter + " GROUP BY u.provider, u.model ORDER BY u.provider, u.model", parameters, tx)).AsList();
         var byDay = (await conn.QueryAsync<DayRecord>("""
             SELECT u.day AS day, SUM(u.calls)::bigint AS calls, SUM(u.cost_micro_usd)::bigint AS cost_micro_usd
-            """ + Filter + " GROUP BY u.day ORDER BY u.day", parameters)).AsList();
+            """ + Filter + " GROUP BY u.day ORDER BY u.day", parameters, tx)).AsList();
+        await tx.CommitAsync(ct);
         return new AiUsageResponse(days,
             new AiUsageTotals(totals.Calls, totals.FailedCalls, totals.CacheHits, totals.InputTokens, totals.CachedInputTokens, totals.OutputTokens, Usd(totals.CostMicroUsd)),
             [.. tasks.Select(t => new AiUsageTaskRow(t.Task, t.Calls, t.FailedCalls, t.CacheHits, t.InputTokens, t.CachedInputTokens, t.OutputTokens, Usd(t.CostMicroUsd)))],
