@@ -99,15 +99,22 @@ public sealed class OpenAiCompatibleChatModel(HttpClient http, AiProviderOptions
             if (IsTransient((int)res.StatusCode)) throw new AiTransientException(error.Message, res.Headers.RetryAfter?.Delta);
             throw new AiUnavailableException(error);
         }
-        using var doc = JsonDocument.Parse(text);
-        var root = doc.RootElement;
-        var choice = root.GetProperty("choices")[0];
-        if (choice.TryGetProperty("finish_reason", out var reason) && reason.ValueKind == JsonValueKind.String && reason.GetString() == "length")
-            throw new AiUnavailableException(AiErrors.ModelAnswerCutOffOutputLimit);
-        var content = choice.GetProperty("message").GetProperty("content").GetString()
-            ?? throw new AiUnavailableException(AiErrors.ModelReturnedEmptyAnswer);
-        if (content.Length == 0) throw new AiUnavailableException(AiErrors.ModelReturnedEmptyAnswer);
-        return new ChatCompletion(content, OpenAiUsage(root), attempt);
+        try
+        {
+            using var doc = JsonDocument.Parse(text);
+            var root = doc.RootElement;
+            var choice = root.GetProperty("choices")[0];
+            if (choice.TryGetProperty("finish_reason", out var reason) && reason.ValueKind == JsonValueKind.String && reason.GetString() == "length")
+                throw new AiUnavailableException(AiErrors.ModelAnswerCutOffOutputLimit);
+            var content = choice.GetProperty("message").GetProperty("content").GetString()
+                ?? throw new AiUnavailableException(AiErrors.ModelReturnedEmptyAnswer);
+            if (content.Length == 0) throw new AiUnavailableException(AiErrors.ModelReturnedEmptyAnswer);
+            return new ChatCompletion(content, OpenAiUsage(root), attempt);
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or IndexOutOfRangeException or InvalidOperationException)
+        {
+            throw new AiUnavailableException(AiErrors.ModelReturnedAnswerCouldReadTry);
+        }
     }
 
     static ChatUsage OpenAiUsage(JsonElement root)

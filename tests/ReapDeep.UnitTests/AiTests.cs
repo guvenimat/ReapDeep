@@ -397,6 +397,32 @@ public class AiTests
     }
 
     [Fact]
+    public async Task Anthropic_non_json_answer_is_unreadable_and_not_retried()
+    {
+        var handler = new Capture(_ => Json(HttpStatusCode.OK, "<html>oops</html>"));
+        var options = new AiProviderOptions
+        {
+            Kind = AiKinds.Anthropic, Enabled = true, BaseUrl = "http://model.test", Model = "claude", ApiKey = "key", MaxOutputTokens = 100,
+        };
+        var model = new AnthropicChatModel(new HttpClient(handler), options) { Delay = (_, _) => Task.CompletedTask };
+        var error = await Assert.ThrowsAsync<AiUnavailableException>(() => model.CompleteJsonAsync("s", "u", CancellationToken.None));
+
+        Assert.Equal(AiErrors.ModelReturnedAnswerCouldReadTry.Code, error.Error.Code);
+        Assert.Equal(1, handler.Calls);
+    }
+
+    [Fact]
+    public async Task OpenAi_non_json_answer_is_unreadable_and_not_retried()
+    {
+        var handler = new Capture(_ => Json(HttpStatusCode.OK, "<html>oops</html>"));
+        var model = new OpenAiCompatibleChatModel(new HttpClient(handler), Options) { Delay = (_, _) => Task.CompletedTask };
+        var error = await Assert.ThrowsAsync<AiUnavailableException>(() => model.CompleteJsonAsync("s", "u", CancellationToken.None));
+
+        Assert.Equal(AiErrors.ModelReturnedAnswerCouldReadTry.Code, error.Error.Code);
+        Assert.Equal(1, handler.Calls);
+    }
+
+    [Fact]
     public async Task OpenAi_usage_is_read_from_deepseek_and_openai_shapes()
     {
         var options = new AiProviderOptions { Kind = AiKinds.OpenAi, Enabled = true, BaseUrl = "http://model.test", Model = "m", ApiKey = "key", MaxOutputTokens = 100 };

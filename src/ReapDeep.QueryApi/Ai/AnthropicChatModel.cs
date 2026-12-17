@@ -39,23 +39,30 @@ public sealed class AnthropicChatModel(HttpClient http, AiProviderOptions option
             if (ChatRetry.IsTransient((int)res.StatusCode)) throw new AiTransientException(error.Message, res.Headers.RetryAfter?.Delta);
             throw new AiUnavailableException(error);
         }
-        using var doc = JsonDocument.Parse(text);
-        var root = doc.RootElement;
-        if (root.TryGetProperty("stop_reason", out var stop) && stop.ValueKind == JsonValueKind.String)
+        try
         {
-            var reason = stop.GetString();
-            if (reason == "max_tokens") throw new AiUnavailableException(AiErrors.ModelAnswerCutOffOutputLimit);
-            if (reason == "refusal") throw new AiUnavailableException(AiErrors.ModelRefused);
+            using var doc = JsonDocument.Parse(text);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("stop_reason", out var stop) && stop.ValueKind == JsonValueKind.String)
+            {
+                var reason = stop.GetString();
+                if (reason == "max_tokens") throw new AiUnavailableException(AiErrors.ModelAnswerCutOffOutputLimit);
+                if (reason == "refusal") throw new AiUnavailableException(AiErrors.ModelRefused);
+            }
+            var content = new StringBuilder();
+            if (root.TryGetProperty("content", out var blocks) && blocks.ValueKind == JsonValueKind.Array)
+                foreach (var block in blocks.EnumerateArray())
+                    if (block.ValueKind == JsonValueKind.Object
+                        && block.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "text"
+                        && block.TryGetProperty("text", out var value) && value.ValueKind == JsonValueKind.String)
+                        content.Append(value.GetString());
+            if (content.Length == 0) throw new AiUnavailableException(AiErrors.ModelReturnedEmptyAnswer);
+            return new ChatCompletion(content.ToString(), AnthropicUsage(root), attempt);
         }
-        var content = new StringBuilder();
-        if (root.TryGetProperty("content", out var blocks) && blocks.ValueKind == JsonValueKind.Array)
-            foreach (var block in blocks.EnumerateArray())
-                if (block.ValueKind == JsonValueKind.Object
-                    && block.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "text"
-                    && block.TryGetProperty("text", out var value) && value.ValueKind == JsonValueKind.String)
-                    content.Append(value.GetString());
-        if (content.Length == 0) throw new AiUnavailableException(AiErrors.ModelReturnedEmptyAnswer);
-        return new ChatCompletion(content.ToString(), AnthropicUsage(root), attempt);
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or IndexOutOfRangeException or InvalidOperationException)
+        {
+            throw new AiUnavailableException(AiErrors.ModelReturnedAnswerCouldReadTry);
+        }
     }
 
     static ChatUsage AnthropicUsage(JsonElement root)
