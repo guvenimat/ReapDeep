@@ -22,6 +22,7 @@ __pycache__/
 dist-py/
 artifacts/
 deploy/local/load-test-results/
+deploy/local/ai-eval-report-*.md
 deploy/local/geoip/*
 !deploy/local/geoip/.gitkeep
 CLAUDE.md
