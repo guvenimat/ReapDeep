@@ -31,11 +31,13 @@ x-query-api-environment: &query-api-environment
   Auth__PublicUrl: http://localhost:3000
   Platform__AdminEmails: ${PLATFORM_ADMIN_EMAILS:-${ADMIN_EMAIL:-admin@reapdeep.local}}
   Platform__ViewerEmails: ${PLATFORM_VIEWER_EMAILS:-platform-viewer@reapdeep.local}
-  Ai__Provider: ${AI_PROVIDER:-fake}
-  Ai__ApiKey: ${DEEPSEEK_API_KEY:-}
-  Ai__BaseUrl: ${AI_BASE_URL:-https://api.deepseek.com}
-  Ai__Model: ${AI_MODEL:-deepseek-flash}
-  Ai__Effort: ${AI_EFFORT:-low}
+  Ai__DefaultProvider: ${AI_PROVIDER:-fake}
+  Ai__Providers__fake__Enabled: "true"
+  Ai__Providers__deepseek__ApiKey: ${DEEPSEEK_API_KEY:-}
+  Ai__Providers__claude__ApiKey: ${ANTHROPIC_API_KEY:-}
+  Ai__Providers__openai__ApiKey: ${OPENAI_API_KEY:-}
+  Ai__Providers__ollama__Enabled: ${OLLAMA_ENABLED:-false}
+  Ai__Providers__ollama__Model: ${OLLAMA_MODEL:-qwen2.5:3b}
   Ai__DailyCallsPerProject: ${AI_DAILY_CALLS:-200}
   Ai__DigestPollSeconds: "10"
   ForwardedHeaders__TrustedNetworks: 172.16.0.0/12
@@ -588,6 +590,7 @@ services:
     container_name: reapdeep-query-api
     mem_limit: 384m
     profiles: ["app"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
     ports:
       - "127.0.0.1:8001:8080"
     environment: *query-api-environment
@@ -611,6 +614,7 @@ services:
     container_name: reapdeep-alert-runner
     mem_limit: 256m
     profiles: ["app"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
     environment:
       <<: *query-api-environment
       ConnectionStrings__StarRocks: Server=starrocks;Port=9030;User ID=reapdeep_alerts;Password=${STARROCKS_ALERTS_PASSWORD:?Missing STARROCKS_ALERTS_PASSWORD in .env};Database=analytics;ConnectionReset=false;Pooling=true;MaximumPoolSize=4
@@ -634,6 +638,7 @@ services:
     container_name: reapdeep-query-api-2
     mem_limit: 384m
     profiles: ["scale"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
     ports:
       - "127.0.0.1:8003:8080"
     environment: *query-api-environment

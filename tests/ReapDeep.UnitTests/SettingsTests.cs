@@ -111,6 +111,7 @@ public class SettingsTests
         Valid(QueryApi, SsoOptions.Section, new SsoOptionsValidator());
         Valid(QueryApi, ScimOptions.Section, new ScimOptionsValidator());
         Valid(QueryApi, AiOptions.Section, new AiOptionsValidator());
+        Valid(QueryApi, AiOptions.Section, new AiProvidersValidator());
         Valid(Recommender, RegionOptions.Section, new RegionOptionsValidator());
         Assert.True(new RegionOptionsCoverageValidator().Validate(null, AppSettings.Bind<RegionOptions>(AppSettings.Of(Recommender), RegionOptions.Section)).Succeeded);
         Valid(Recommender, RecommenderOptions.Section, new RecommenderOptionsValidator());
@@ -143,6 +144,22 @@ public class SettingsTests
         Assert.Contains(AppSettings.Failures(new ScimOptionsValidator(), scimAnonymous), f => f.Contains("UnauthenticatedRequestsPerMinute"));
         var identityBatch = AppSettings.Bind<IdentityOptions>(AppSettings.Of(Worker, ("Identity:BatchMaxMessages", "0")), IdentityOptions.Section);
         Assert.Contains(AppSettings.Failures(new IdentityOptionsValidator(), identityBatch), f => f.Contains("BatchMaxMessages"));
+        var aiKind = AppSettings.Bind<AiOptions>(AppSettings.Of(QueryApi, ("Ai:Providers:deepseek:Kind", "other")), AiOptions.Section);
+        Assert.Contains(AppSettings.Failures(new AiProvidersValidator(), aiKind), f => f.Contains("Kind"));
+        var aiDefault = AppSettings.Bind<AiOptions>(AppSettings.Of(QueryApi, ("Ai:DefaultProvider", "missing")), AiOptions.Section);
+        Assert.Contains(AppSettings.Failures(new AiProvidersValidator(), aiDefault), f => f.Contains("DefaultProvider"));
+        var aiUrl = AppSettings.Bind<AiOptions>(AppSettings.Of(QueryApi, ("Ai:Providers:deepseek:BaseUrl", "")), AiOptions.Section);
+        Assert.Contains(AppSettings.Failures(new AiProvidersValidator(), aiUrl), f => f.Contains("BaseUrl"));
+        var aiModel = AppSettings.Bind<AiOptions>(AppSettings.Of(QueryApi, ("Ai:Providers:deepseek:Model", "")), AiOptions.Section);
+        Assert.Contains(AppSettings.Failures(new AiProvidersValidator(), aiModel), f => f.Contains("Model"));
+        var aiTokens = AppSettings.Bind<AiOptions>(AppSettings.Of(QueryApi, ("Ai:Providers:deepseek:MaxOutputTokens", "0")), AiOptions.Section);
+        Assert.Contains(AppSettings.Failures(new AiProvidersValidator(), aiTokens), f => f.Contains("MaxOutputTokens"));
+        var aiPrice = AppSettings.Bind<AiOptions>(AppSettings.Of(QueryApi, ("Ai:Providers:deepseek:OutputPricePerMillion", "-0.1")), AiOptions.Section);
+        Assert.Contains(AppSettings.Failures(new AiProvidersValidator(), aiPrice), f => f.Contains("prices"));
+        var aiName = AppSettings.Bind<AiOptions>(AppSettings.Of(QueryApi, ("Ai:Providers:Bad Name:Kind", "fake")), AiOptions.Section);
+        Assert.Contains(AppSettings.Failures(new AiProvidersValidator(), aiName), f => f.Contains("name"));
+        var aiDaily = AppSettings.Bind<AiOptions>(AppSettings.Of(QueryApi, ("Ai:DailyCallsPerProject", "0")), AiOptions.Section);
+        Assert.Contains(AppSettings.Failures(new AiOptionsValidator(), aiDaily), f => f.Contains("DailyCallsPerProject"));
     }
 
     [Fact]

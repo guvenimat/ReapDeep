@@ -57,6 +57,7 @@ public static class HostingExtensions
         services.AddOptions<AlertOptions>().BindConfiguration(AlertOptions.Section).Validated<AlertOptions, AlertOptionsValidator>();
         services.AddOptions<DestinationsOptions>().BindConfiguration(DestinationsOptions.Section).Validated<DestinationsOptions, DestinationsOptionsValidator>();
         services.AddOptions<AiOptions>().BindConfiguration(AiOptions.Section).Validated<AiOptions, AiOptionsValidator>();
+        services.AddSingleton<IValidateOptions<AiOptions>, AiProvidersValidator>();
         services.AddOptions<ReplayOptions>().BindConfiguration(ReplayOptions.Section).Validated<ReplayOptions, ReplayOptionsValidator>();
         services.AddOptions<SsoOptions>().BindConfiguration(SsoOptions.Section).Validated<SsoOptions, SsoOptionsValidator>();
         services.AddOptions<ScimOptions>().BindConfiguration(ScimOptions.Section).Validated<ScimOptions, ScimOptionsValidator>();
@@ -65,7 +66,6 @@ public static class HostingExtensions
         var settings = cfg.GetSection(QueryApiOptions.Section).Get<QueryApiOptions>() ?? new();
         var auth = cfg.GetSection(AuthOptions.Section).Get<AuthOptions>() ?? new();
         var alerts = cfg.GetSection(AlertOptions.Section).Get<AlertOptions>() ?? new();
-        var ai = cfg.GetSection(AiOptions.Section).Get<AiOptions>() ?? new();
         var scim = cfg.GetSection(ScimOptions.Section).Get<ScimOptions>() ?? new();
 
         if (settings.Origins.Length > 0)
@@ -185,8 +185,8 @@ public static class HostingExtensions
         services.AddSingleton<RootCauseRepository>();
         services.AddSingleton<RootCauseService>();
         services.AddSingleton<WebhookSender>();
-        services.AddSingleton<IChatModel>(sp => ai.Kind == AiOptions.Fake ? new FakeChatModel()
-            : new OpenAiCompatibleChatModel(new HttpClient { Timeout = ai.Timeout + TimeSpan.FromSeconds(10) }, sp.GetRequiredService<AiOptions>()));
+        services.AddSingleton(sp => sp.GetRequiredService<IOptions<AiOptions>>().Value);
+        services.AddSingleton(sp => AiProviders.CreateDefault(sp.GetRequiredService<AiOptions>()));
         services.AddSingleton<AiGateway>();
         services.AddSingleton<AiAccessRepository>();
         services.AddSingleton<DigestRepository>();

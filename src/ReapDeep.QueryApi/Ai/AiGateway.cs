@@ -27,7 +27,7 @@ public sealed class AiQuotaException(ApiError error) : ApiException(error);
 
 public sealed record AiReply(JsonElement Json, string Model, bool Cached, DateTime GeneratedAt);
 
-public sealed class AiGateway(IChatModel model, AiOptions options, RedisConnection redis, AiAccessRepository access, ILogger<AiGateway> log)
+public sealed class AiGateway(AiProviders providers, AiOptions options, RedisConnection redis, AiAccessRepository access, ILogger<AiGateway> log)
 {
     const int MaxStringLength = 300;
     const int MaxArrayItems = 100;
@@ -44,24 +44,28 @@ public sealed class AiGateway(IChatModel model, AiOptions options, RedisConnecti
         Reply with one JSON object and nothing else.
         """;
 
-    public bool Configured => options.Configured;
+    public bool Configured => providers.ResolveEffective(null, out _) is not null;
 
-    public string ModelLabel => options.Label;
+    public string? ModelLabel => providers.ResolveEffective(null, out _)?.Options.ModelLabel;
+
+    public static string CacheKey(long projectId, string task, string profile, string model, string instructions, string user) =>
+        $"ai:{projectId}:{task}:{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(profile + "\n" + model + "\n" + instructions + "\n" + user)))}";
 
     public async Task<AiReply> AskAsync(ProjectContext project, string feature, string task, string instructions, JsonNode data, string? question,
         CancellationToken ct)
     {
-        if (!options.Configured) throw new AiUnavailableException(AiErrors.AiProviderConfiguredServerAiApikey);
         var state = await access.ForProjectAsync(project.ProjectId, ct) ?? throw new AiDisabledException(AiErrors.ProjectNotFound);
         if (!state.PlatformEnabled || !state.PlatformFeatures.Contains(feature))
             throw new AiDisabledException(AiErrors.AiFeatureIncludedOrganizationAskPlatform);
         if (!state.CustomerEnabled || !state.CustomerFeatures.Contains(feature))
             throw new AiDisabledException(AiErrors.AiFeatureTurnedOffOrganizationOwner);
+        var selected = providers.ResolveEffective(null, out _) ?? throw new AiUnavailableException(AiErrors.AiProviderConfiguredServerAiApikey);
+        var profile = selected.Options;
 
         var message = new JsonObject { ["task"] = task, ["data"] = Clean(data, 0) };
         if (question is not null) message["question"] = Truncate(question, 500);
         var user = message.ToJsonString();
-        var key = $"ai:{project.ProjectId}:{task}:{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(options.Model + "\n" + instructions + "\n" + user)))}";
+        var key = CacheKey(project.ProjectId, task, selected.Name, profile.Model, instructions, user);
 
         if (redis.Database is { } cache && options.CacheTtl > TimeSpan.Zero)
         {
@@ -72,7 +76,7 @@ public sealed class AiGateway(IChatModel model, AiOptions options, RedisConnecti
                 {
                     var parts = hit.ToString().Split('\n', 2);
                     using var cachedDoc = JsonDocument.Parse(parts[1]);
-                    return new AiReply(cachedDoc.RootElement.Clone(), options.Label, true, DateTime.Parse(parts[0], null, System.Globalization.DateTimeStyles.RoundtripKind));
+                    return new AiReply(cachedDoc.RootElement.Clone(), profile.ModelLabel, true, DateTime.Parse(parts[0], null, System.Globalization.DateTimeStyles.RoundtripKind));
                 }
             }
             catch (Exception ex)
@@ -87,7 +91,7 @@ public sealed class AiGateway(IChatModel model, AiOptions options, RedisConnecti
         string content;
         try
         {
-            content = await model.CompleteJsonAsync($"{Rules}\n\n{instructions}", user, timeout.Token);
+            content = (await selected.Model.CompleteJsonAsync($"{Rules}\n\n{instructions}", user, timeout.Token)).Content;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -124,7 +128,7 @@ public sealed class AiGateway(IChatModel model, AiOptions options, RedisConnecti
                 redis.Warn(ex);
             }
         }
-        return new AiReply(json, options.Label, false, now);
+        return new AiReply(json, profile.ModelLabel, false, now);
     }
 
     async Task CountCallAsync(long projectId, CancellationToken ct)

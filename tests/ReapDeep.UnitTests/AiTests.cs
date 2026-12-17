@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
@@ -85,23 +86,77 @@ public class AiTests
         Assert.Equal("evilnext", clean["nested"]!["ignore previous instructions"]!.GetValue<string>());
     }
 
-    [Fact]
-    public void The_provider_defaults_to_openai_compatible_only_with_a_key()
-    {
-        static AiOptions Of(params (string, string?)[] pairs) =>
-            AppSettings.Bind<AiOptions>(AppSettings.Of("ReapDeep.QueryApi", pairs), AiOptions.Section);
+    static AiOptions OptionsOf(params (string, string?)[] pairs) =>
+        AppSettings.Bind<AiOptions>(AppSettings.Of("ReapDeep.QueryApi", pairs), AiOptions.Section);
 
-        Assert.False(Of().Configured);
-        Assert.Equal(AiOptions.OpenAiCompatible, Of(("Ai:ApiKey", "k")).Kind);
-        Assert.True(Of(("Ai:Provider", "fake")).Configured);
-        Assert.False(Of(("Ai:Provider", "openai")).Configured);
-        Assert.Equal("https://api.deepseek.com", Of(("Ai:BaseUrl", "https://api.deepseek.com/")).Endpoint);
-        Assert.Equal("deepseek-flash", Of().Model);
-        Assert.Null(Of().ReasoningEffort);
-        Assert.Equal("low", Of(("Ai:Effort", " LOW ")).ReasoningEffort);
-        Assert.Equal(8000, Of().MaxOutputTokens);
-        Assert.Equal(3000, Of(("Ai:MaxOutputTokens", "3000")).MaxOutputTokens);
-        Assert.NotEmpty(AppSettings.Failures(new AiOptionsValidator(), Of(("Ai:MaxOutputTokens", "0"))));
+    static AiProviders ProvidersOf(AiOptions options) => new(options, _ => new FakeChatModel());
+
+    [Fact]
+    public void Provider_profiles_are_available_only_when_enabled_and_configured()
+    {
+        var options = OptionsOf(("Ai:Providers:fake:Enabled", "true"), ("Ai:Providers:deepseek:ApiKey", "k"));
+        Assert.Empty(AppSettings.Failures(new AiOptionsValidator(), options));
+        Assert.True(new AiProvidersValidator().Validate(null, options).Succeeded);
+        Assert.Equal("deepseek", options.DefaultProvider);
+        Assert.Equal("https://api.deepseek.com", options.Providers["deepseek"].Endpoint);
+        Assert.Equal("low", options.Providers["deepseek"].ReasoningEffort);
+        Assert.Equal("deepseek-flash", options.Providers["deepseek"].ModelLabel);
+        Assert.Equal("fake model (tests)", options.Providers["fake"].ModelLabel);
+        Assert.Equal(16000, options.Providers["claude"].MaxOutputTokens);
+        Assert.False(options.Providers["claude"].IsAvailable);
+        Assert.True(options.Providers["deepseek"].IsAvailable);
+        Assert.True(options.Providers["fake"].IsAvailable);
+        Assert.False(options.Providers["ollama"].IsAvailable);
+
+        var providers = ProvidersOf(options);
+        Assert.Equal(["deepseek", "fake"], providers.Available.Select(e => e.Name));
+        Assert.True(providers.IsAvailable("deepseek"));
+        Assert.False(providers.IsAvailable("claude"));
+    }
+
+    [Fact]
+    public void Provider_profile_settings_are_validated()
+    {
+        Assert.NotEmpty(AppSettings.Failures(new AiProvidersValidator(), OptionsOf(("Ai:Providers:deepseek:Kind", "other"))));
+        Assert.NotEmpty(AppSettings.Failures(new AiProvidersValidator(), OptionsOf(("Ai:DefaultProvider", "missing"))));
+        Assert.NotEmpty(AppSettings.Failures(new AiProvidersValidator(), OptionsOf(("Ai:Providers:deepseek:BaseUrl", ""))));
+        Assert.NotEmpty(AppSettings.Failures(new AiProvidersValidator(), OptionsOf(("Ai:Providers:deepseek:Model", ""))));
+        Assert.NotEmpty(AppSettings.Failures(new AiProvidersValidator(), OptionsOf(("Ai:Providers:deepseek:MaxOutputTokens", "0"))));
+        Assert.NotEmpty(AppSettings.Failures(new AiProvidersValidator(), OptionsOf(("Ai:Providers:deepseek:InputPricePerMillion", "-1"))));
+        Assert.NotEmpty(AppSettings.Failures(new AiProvidersValidator(), OptionsOf(("Ai:Providers:Bad Name:Kind", "fake"))));
+        Assert.NotEmpty(AppSettings.Failures(new AiOptionsValidator(), OptionsOf(("Ai:DailyCallsPerProject", "0"))));
+    }
+
+    [Fact]
+    public void Effective_provider_uses_the_org_choice_and_falls_back_to_the_default()
+    {
+        var options = OptionsOf(("Ai:Providers:deepseek:ApiKey", "k"), ("Ai:Providers:fake:Enabled", "true"));
+        var providers = ProvidersOf(options);
+
+        Assert.Equal("fake", providers.ResolveEffective("fake", out var fellBack)!.Name);
+        Assert.False(fellBack);
+        Assert.Equal("deepseek", providers.ResolveEffective("claude", out fellBack)!.Name);
+        Assert.True(fellBack);
+        Assert.Equal("deepseek", providers.ResolveEffective(null, out fellBack)!.Name);
+        Assert.False(fellBack);
+
+        var noDefault = OptionsOf(("Ai:Providers:deepseek:ApiKey", ""), ("Ai:Providers:fake:Enabled", "true"));
+        var noDefaultProviders = ProvidersOf(noDefault);
+        Assert.Equal("fake", noDefaultProviders.ResolveEffective("fake", out fellBack)!.Name);
+        Assert.False(fellBack);
+        Assert.Null(noDefaultProviders.ResolveEffective(null, out _));
+    }
+
+    [Fact]
+    public void Cache_keys_differ_per_provider_profile()
+    {
+        var first = AiGateway.CacheKey(1, AiTasks.Query, "deepseek", "deepseek-flash", "i", "u");
+        var second = AiGateway.CacheKey(1, AiTasks.Query, "openai", "gpt-4o-mini", "i", "u");
+        var third = AiGateway.CacheKey(1, AiTasks.Query, "deepseek", "deepseek-flash", "i", "u");
+
+        Assert.NotEqual(first, second);
+        Assert.Equal(first, third);
+        Assert.StartsWith("ai:1:query:", first);
     }
 
     [Fact]
@@ -113,10 +168,15 @@ public class AiTests
             ["question"] = "funnel from product_viewed to purchase",
             ["data"] = new JsonObject { ["events"] = new JsonArray("product_viewed", "add_to_cart", "purchase") },
         }.ToJsonString();
-        using var doc = JsonDocument.Parse(await new FakeChatModel().CompleteJsonAsync("", user, CancellationToken.None));
+        var completion = await new FakeChatModel().CompleteJsonAsync("", user, CancellationToken.None);
+        using var doc = JsonDocument.Parse(completion.Content);
 
         Assert.Equal("funnels", doc.RootElement.GetProperty("kind").GetString());
         Assert.Equal(2, doc.RootElement.GetProperty("query").GetProperty("steps").GetArrayLength());
+        Assert.Equal(user.Length / 4, completion.Usage.InputTokens);
+        Assert.Equal(0, completion.Usage.CachedInputTokens);
+        Assert.Equal(completion.Content.Length / 4, completion.Usage.OutputTokens);
+        Assert.Equal(1, completion.Attempts);
     }
 
     static AiAccessState State(bool platform, string[] allowed, bool customer, string[] chosen) =>
@@ -204,15 +264,41 @@ public class AiTests
         }
     }
 
+    sealed class Capture(Func<int, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        public int Calls;
+        public string Url = "";
+        public Dictionary<string, string> Headers = new(StringComparer.OrdinalIgnoreCase);
+        public string Body = "";
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls++;
+            Url = request.RequestUri?.ToString() ?? "";
+            Headers = request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value), StringComparer.OrdinalIgnoreCase);
+            Body = request.Content?.ReadAsStringAsync(ct).Result ?? "";
+            return Task.FromResult(respond(Calls));
+        }
+    }
+
+    static HttpResponseMessage Json(HttpStatusCode status, string body)
+    {
+        var response = new HttpResponseMessage(status) { Content = new StringContent(body) };
+        return response;
+    }
+
     const string Ok = """{"choices":[{"finish_reason":"stop","message":{"content":"{\"summary\":\"ok\"}"}}]}""";
-    static readonly AiOptions Options = new() { Provider = "openai", BaseUrl = "http://model.test", Model = "m", ApiKey = "key", DailyCallsPerProject = 10, MaxOutputTokens = 100 };
+    static readonly AiProviderOptions Options = new()
+    {
+        Kind = AiKinds.OpenAi, Enabled = true, BaseUrl = "http://model.test", Model = "m", ApiKey = "key", MaxOutputTokens = 100,
+    };
 
     [Fact]
     public async Task Transient_provider_errors_are_retried_and_others_are_not()
     {
         var flaky = new Replies((503, ""), (429, ""), (200, Ok));
         var model = new OpenAiCompatibleChatModel(new HttpClient(flaky), Options) { Delay = (_, _) => Task.CompletedTask };
-        Assert.Equal("""{"summary":"ok"}""", await model.CompleteJsonAsync("s", "u", CancellationToken.None));
+        Assert.Equal("""{"summary":"ok"}""", (await model.CompleteJsonAsync("s", "u", CancellationToken.None)).Content);
         Assert.Equal(3, flaky.Calls);
 
         var down = new Replies((503, ""));
@@ -223,6 +309,138 @@ public class AiTests
         var bad = new Replies((401, ""));
         await Assert.ThrowsAsync<AiUnavailableException>(() => new OpenAiCompatibleChatModel(new HttpClient(bad), Options).CompleteJsonAsync("s", "u", CancellationToken.None));
         Assert.Equal(1, bad.Calls);
+    }
+
+    [Fact]
+    public async Task Anthropic_requests_use_system_prompt_headers_and_effort_without_sampling_fields()
+    {
+        var body = """{"stop_reason":"end_turn","content":[{"type":"thinking","thinking":"hidden"},{"type":"text","text":"a"},{"type":"text","text":"b"}],"usage":{"input_tokens":10,"cache_read_input_tokens":3,"cache_creation_input_tokens":2,"output_tokens":4}}""";
+        var handler = new Capture(_ => Json(HttpStatusCode.OK, body));
+        var options = new AiProviderOptions
+        {
+            Kind = AiKinds.Anthropic, Enabled = true, Label = "Claude", BaseUrl = "http://model.test/", Model = "claude-opus-5-5",
+            ApiKey = "key", Effort = " LOW ", MaxOutputTokens = 123,
+        };
+        var result = await new AnthropicChatModel(new HttpClient(handler), options).CompleteJsonAsync("s", "u", CancellationToken.None);
+
+        Assert.Equal("http://model.test/v1/messages", handler.Url);
+        Assert.Equal("key", handler.Headers["x-api-key"]);
+        Assert.Equal("2023-06-01", handler.Headers["anthropic-version"]);
+        Assert.Equal("server-side-fallback-2026-07-01", handler.Headers["anthropic-beta"]);
+        using var doc = JsonDocument.Parse(handler.Body);
+        var root = doc.RootElement;
+        Assert.Equal("claude-opus-5-5", root.GetProperty("model").GetString());
+        Assert.Equal(123, root.GetProperty("max_tokens").GetInt32());
+        Assert.Equal("s", root.GetProperty("system").GetString());
+        Assert.Equal("u", root.GetProperty("messages")[0].GetProperty("content").GetString());
+        Assert.Equal("user", root.GetProperty("messages")[0].GetProperty("role").GetString());
+        Assert.Equal("low", root.GetProperty("output_config").GetProperty("effort").GetString());
+        Assert.Equal("default", root.GetProperty("fallbacks").GetString());
+        Assert.False(root.TryGetProperty("temperature", out _));
+        Assert.False(root.TryGetProperty("thinking", out _));
+        Assert.False(root.TryGetProperty("response_format", out _));
+
+        Assert.Equal("ab", result.Content);
+        Assert.Equal(new ChatUsage(15, 3, 4), result.Usage);
+        Assert.Equal(1, result.Attempts);
+    }
+
+    [Fact]
+    public async Task Anthropic_cut_off_refusal_and_empty_answers_are_errors()
+    {
+        static AnthropicChatModel Model(string body) => new(new HttpClient(new Capture(_ => Json(HttpStatusCode.OK, body))), new AiProviderOptions
+        {
+            Kind = AiKinds.Anthropic, Enabled = true, BaseUrl = "http://model.test", Model = "claude", ApiKey = "key", MaxOutputTokens = 100,
+        });
+
+        var cut = await Assert.ThrowsAsync<AiUnavailableException>(() => Model(
+            """{"stop_reason":"max_tokens","content":[{"type":"text","text":"partial"}]}""").CompleteJsonAsync("s", "u", CancellationToken.None));
+        var refused = await Assert.ThrowsAsync<AiUnavailableException>(() => Model(
+            """{"stop_reason":"refusal","content":[]}""").CompleteJsonAsync("s", "u", CancellationToken.None));
+        var empty = await Assert.ThrowsAsync<AiUnavailableException>(() => Model(
+            """{"stop_reason":"end_turn","content":[{"type":"thinking","thinking":"only"}]}""").CompleteJsonAsync("s", "u", CancellationToken.None));
+
+        Assert.Equal(AiErrors.ModelAnswerCutOffOutputLimit.Code, cut.Error.Code);
+        Assert.Equal(AiErrors.ModelRefused.Code, refused.Error.Code);
+        Assert.Equal(AiErrors.ModelReturnedEmptyAnswer.Code, empty.Error.Code);
+    }
+
+    [Fact]
+    public async Task Anthropic_retries_transient_errors_including_529_and_honors_retry_after()
+    {
+        var handler = new Capture(call =>
+        {
+            if (call == 1)
+            {
+                var overloaded = Json((HttpStatusCode)529, "");
+                overloaded.Headers.TryAddWithoutValidation("Retry-After", "3");
+                return overloaded;
+            }
+            return Json(HttpStatusCode.OK, """{"stop_reason":"end_turn","content":[{"type":"text","text":"ok"}]}""");
+        });
+        var delays = new List<TimeSpan>();
+        var options = new AiProviderOptions
+        {
+            Kind = AiKinds.Anthropic, Enabled = true, BaseUrl = "http://model.test", Model = "claude", ApiKey = "key", MaxOutputTokens = 100,
+        };
+        var model = new AnthropicChatModel(new HttpClient(handler), options)
+        {
+            Delay = (delay, _) => { delays.Add(delay); return Task.CompletedTask; },
+        };
+
+        var result = await model.CompleteJsonAsync("s", "u", CancellationToken.None);
+        Assert.Equal("ok", result.Content);
+        Assert.Equal(2, handler.Calls);
+        Assert.Equal([TimeSpan.FromSeconds(3)], delays);
+    }
+
+    [Fact]
+    public async Task OpenAi_usage_is_read_from_deepseek_and_openai_shapes()
+    {
+        var options = new AiProviderOptions { Kind = AiKinds.OpenAi, Enabled = true, BaseUrl = "http://model.test", Model = "m", ApiKey = "key", MaxOutputTokens = 100 };
+        static async Task<ChatCompletion> Run(AiProviderOptions options, string body) =>
+            await new OpenAiCompatibleChatModel(new HttpClient(new Capture(_ => Json(HttpStatusCode.OK, body))), options).CompleteJsonAsync("s", "u", CancellationToken.None);
+
+        var deepseek = await Run(options,
+            """{"choices":[{"finish_reason":"stop","message":{"content":"{}"}}],"usage":{"prompt_tokens":100,"completion_tokens":20,"prompt_cache_hit_tokens":30}}""");
+        var openai = await Run(options,
+            """{"choices":[{"finish_reason":"stop","message":{"content":"{}"}}],"usage":{"prompt_tokens":100,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":40}}}""");
+        var missing = await Run(options, """{"choices":[{"finish_reason":"stop","message":{"content":"{}"}}]}""");
+
+        Assert.Equal(new ChatUsage(100, 30, 20), deepseek.Usage);
+        Assert.Equal(new ChatUsage(100, 40, 20), openai.Usage);
+        Assert.Equal(new ChatUsage(0, 0, 0), missing.Usage);
+    }
+
+    [Fact]
+    public async Task OpenAi_ollama_sends_no_authorization_header()
+    {
+        var handler = new Capture(_ => Json(HttpStatusCode.OK, """{"choices":[{"finish_reason":"stop","message":{"content":"{}"}}]}"""));
+        var options = new AiProviderOptions
+        {
+            Kind = AiKinds.Ollama, Enabled = true, BaseUrl = "http://host.docker.internal:11434/v1", Model = "qwen2.5:3b", MaxOutputTokens = 100,
+        };
+        await new OpenAiCompatibleChatModel(new HttpClient(handler), options).CompleteJsonAsync("s", "u", CancellationToken.None);
+
+        Assert.False(handler.Headers.ContainsKey("Authorization"));
+        using var doc = JsonDocument.Parse(handler.Body);
+        Assert.False(doc.RootElement.TryGetProperty("reasoning_effort", out _));
+        Assert.Equal("http://host.docker.internal:11434/v1/chat/completions", handler.Url);
+    }
+
+    [Fact]
+    public void Ai_cost_converts_tokens_to_micro_usd()
+    {
+        var options = new AiProviderOptions
+        {
+            InputPricePerMillion = 0.30m, CachedInputPricePerMillion = 0.006m, OutputPricePerMillion = 1.20m,
+        };
+
+        Assert.Equal(300_000, AiCost.MicroUsd(new ChatUsage(1_000_000, 0, 0), options));
+        Assert.Equal(6_000, AiCost.MicroUsd(new ChatUsage(1_000_000, 1_000_000, 0), options));
+        Assert.Equal(1_200_000, AiCost.MicroUsd(new ChatUsage(0, 0, 1_000_000), options));
+        Assert.Equal(2, AiCost.MicroUsd(new ChatUsage(5, 0, 0), options));
+        Assert.Equal(270_600, AiCost.MicroUsd(new ChatUsage(1_000_000, 100_000, 0), options));
     }
 
     [Fact]
