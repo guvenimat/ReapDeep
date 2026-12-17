@@ -59,10 +59,17 @@ function WaitFor([scriptblock]$cond, [int]$seconds) {
 
 $login = '{"email":"' + $envValues.ADMIN_EMAIL + '","password":"' + $envValues.ADMIN_PASSWORD + '"}'
 if ((S POST "/auth/login" $login).Status -ne 200) { throw "login failed (rate limited? wait a minute)" }
-$baseProject = (S GET "/project").Json
+$baseProjectResponse = S GET "/project"
+if ($baseProjectResponse.Status -ne 200 -or $null -eq $baseProjectResponse.Json) { throw "could not read the current project: HTTP $($baseProjectResponse.Status)" }
+$baseProject = $baseProjectResponse.Json
 $orgId = [long]$baseProject.organization_id
-$beforeOrg = @((S GET "/platform/organizations").Json.organizations | Where-Object { $_.id -eq $orgId })[0]
-$beforeAi = (S GET "/organization/ai").Json
+$orgsResponse = S GET "/platform/organizations"
+if ($orgsResponse.Status -ne 200 -or $null -eq $orgsResponse.Json -or $null -eq $orgsResponse.Json.organizations) { throw "could not list platform organizations: HTTP $($orgsResponse.Status)" }
+$beforeOrg = @($orgsResponse.Json.organizations | Where-Object { $_.id -eq $orgId })[0]
+if ($null -eq $beforeOrg) { throw "organization $orgId is missing from the platform organizations list" }
+$aiResponse = S GET "/organization/ai"
+if ($aiResponse.Status -ne 200 -or $null -eq $aiResponse.Json) { throw "could not read organization AI settings: HTTP $($aiResponse.Status)" }
+$beforeAi = $aiResponse.Json
 $newProjectId = $null
 $script:programFailed = $false
 $restoredProvider = "unknown"
