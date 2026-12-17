@@ -23,7 +23,7 @@ public sealed class AiUsageRepository(NpgsqlDataSource db) : IAiUsageStore
     public sealed record ProviderRecord(string Provider, string Model, long Calls, long FailedCalls, long CacheHits, long InputTokens, long CachedInputTokens, long OutputTokens, long CostMicroUsd);
     public sealed record DayRecord(DateOnly Day, long Calls, long CostMicroUsd);
 
-    const string Filter = """
+    const string Filter = "\n" + """
         FROM ai_usage_tasks u
         JOIN projects p ON p.id = u.project_id
         WHERE p.organization_id = @OrganizationId
