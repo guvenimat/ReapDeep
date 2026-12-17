@@ -34,7 +34,7 @@ public static class AiAccessEndpoints
 {
     public static void MapAiAccess(this RouteGroupBuilder api)
     {
-        api.MapGet("/organization/ai", Get).RequireUser();
+        api.MapGet("/organization/ai", Get);
         api.MapPut("/organization/ai", SetCustomer).RequireManager();
         api.MapGet("/organization/ai/usage", Usage).RequireUser();
     }
