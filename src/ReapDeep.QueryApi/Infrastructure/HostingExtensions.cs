@@ -187,8 +187,12 @@ public static class HostingExtensions
         services.AddSingleton<WebhookSender>();
         services.AddSingleton(sp => sp.GetRequiredService<IOptions<AiOptions>>().Value);
         services.AddSingleton(sp => AiProviders.CreateDefault(sp.GetRequiredService<AiOptions>()));
+        services.AddSingleton<IAiResponseCache, RedisAiResponseCache>();
         services.AddSingleton<AiGateway>();
         services.AddSingleton<AiAccessRepository>();
+        services.AddSingleton<IAiAccessStore>(sp => sp.GetRequiredService<AiAccessRepository>());
+        services.AddSingleton<AiUsageRepository>();
+        services.AddSingleton<IAiUsageStore>(sp => sp.GetRequiredService<AiUsageRepository>());
         services.AddSingleton<DigestRepository>();
         services.AddSingleton<ReapDeep.QueryApi.Notifications.NotificationRepository>();
         services.AddSingleton<DigestService>();

@@ -1,9 +1,11 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Configuration;
 using ReapDeep.Analytics.Experiments;
 using ReapDeep.QueryApi.Ai;
+using ReapDeep.QueryApi.Auth;
 using ReapDeep.QueryApi.Experiments;
 
 namespace ReapDeep.UnitTests;
@@ -441,6 +443,116 @@ public class AiTests
         Assert.Equal(1_200_000, AiCost.MicroUsd(new ChatUsage(0, 0, 1_000_000), options));
         Assert.Equal(2, AiCost.MicroUsd(new ChatUsage(5, 0, 0), options));
         Assert.Equal(270_600, AiCost.MicroUsd(new ChatUsage(1_000_000, 100_000, 0), options));
+    }
+
+    sealed class TestModel(Func<string, string, Task<ChatCompletion>> send) : IChatModel
+    {
+        public Task<ChatCompletion> CompleteJsonAsync(string system, string user, CancellationToken ct) => send(system, user);
+    }
+
+    sealed class FakeAccess(AiAccessState state) : IAiAccessStore
+    {
+        public int Calls;
+        public Task<AiAccessState?> ForProjectAsync(long projectId, CancellationToken ct) => Task.FromResult<AiAccessState?>(state);
+        public Task<int> CountCallAsync(long projectId, CancellationToken ct) => Task.FromResult(++Calls);
+    }
+
+    sealed class FakeCache : IAiResponseCache
+    {
+        public Dictionary<string, string> Values = [];
+        public Task<string?> GetAsync(string key, CancellationToken ct) => Task.FromResult(Values.TryGetValue(key, out var value) ? value : null);
+        public Task SetAsync(string key, string value, TimeSpan ttl, CancellationToken ct)
+        {
+            Values[key] = value;
+            return Task.CompletedTask;
+        }
+    }
+
+    sealed class FakeUsage : IAiUsageStore
+    {
+        public List<AiUsageDelta> Records = [];
+        public bool Throw;
+        public Task RecordAsync(long projectId, string task, string provider, string model, AiUsageDelta delta, CancellationToken ct)
+        {
+            if (Throw) throw new InvalidOperationException("database down");
+            Records.Add(delta);
+            return Task.CompletedTask;
+        }
+        public Task<AiUsageResponse> QueryAsync(long organizationId, IReadOnlyCollection<long> projectIds, int days, CancellationToken ct) =>
+            throw new NotSupportedException();
+    }
+
+    static (AiGateway Gateway, FakeUsage Usage, FakeCache Cache, FakeAccess Access) GatewayFor(IChatModel model, AiOptions? options = null)
+    {
+        options ??= new AiOptions
+        {
+            DefaultProvider = "deepseek",
+            Providers = new Dictionary<string, AiProviderOptions>
+            {
+                ["deepseek"] = new()
+                {
+                    Kind = AiKinds.OpenAi, Enabled = true, Label = "DeepSeek Flash", BaseUrl = "http://model.test", Model = "deepseek-flash",
+                    ApiKey = "key", MaxOutputTokens = 800, InputPricePerMillion = 0.30m, CachedInputPricePerMillion = 0.006m,
+                    OutputPricePerMillion = 1.20m,
+                },
+            },
+            DailyCallsPerProject = 10,
+            CacheHours = 24,
+            TimeoutSeconds = 30,
+            DigestPollSeconds = 60,
+        };
+        var providers = new AiProviders(options, _ => model);
+        var access = new FakeAccess(new AiAccessState(1, "Org", true, [.. AiFeatures.All], true, [.. AiFeatures.All]));
+        var cache = new FakeCache();
+        var usage = new FakeUsage();
+        var gateway = new AiGateway(providers, options, cache, access, usage, NullLogger<AiGateway>.Instance);
+        return (gateway, usage, cache, access);
+    }
+
+    static readonly ProjectContext Project = new(1, "UTC", TimeZoneInfo.Utc, "owner", 1);
+
+    [Fact]
+    public async Task Gateway_meters_cache_hit_success_and_failures()
+    {
+        var model = new TestModel((_, _) => Task.FromResult(new ChatCompletion("{\"summary\":\"ok\"}", new ChatUsage(1000, 200, 100), 1)));
+        var (gateway, usage, _, _) = GatewayFor(model);
+        var data = new JsonObject { ["events"] = new JsonArray("$pageview") };
+
+        var first = await gateway.AskAsync(Project, AiFeatures.Query, AiTasks.Query, "instructions", data, null, CancellationToken.None);
+        Assert.False(first.Cached);
+        Assert.Equal("deepseek-flash", first.Model);
+        var success = Assert.Single(usage.Records);
+        Assert.Equal((1L, 0L, 0L, 1000L, 200L, 100L, 361L), (success.Calls, success.FailedCalls, success.CacheHits, success.InputTokens, success.CachedInputTokens, success.OutputTokens, success.CostMicroUsd));
+
+        var cached = await gateway.AskAsync(Project, AiFeatures.Query, AiTasks.Query, "instructions", data, null, CancellationToken.None);
+        Assert.True(cached.Cached);
+        var hit = usage.Records[1];
+        Assert.Equal((0L, 0L, 1L), (hit.Calls, hit.FailedCalls, hit.CacheHits));
+
+        var failing = new TestModel((_, _) => Task.FromException<ChatCompletion>(new AiUnavailableException(AiErrors.ProviderStatus(503))));
+        var (failGateway, failUsage, _, _) = GatewayFor(failing);
+        await Assert.ThrowsAsync<AiUnavailableException>(() => failGateway.AskAsync(Project, AiFeatures.Query, AiTasks.Insight, "i", new JsonObject(), null, CancellationToken.None));
+        var failed = Assert.Single(failUsage.Records);
+        Assert.Equal((0L, 1L, 0L, 0L, 0L, 0L, 0L), (failed.Calls, failed.FailedCalls, failed.CacheHits, failed.InputTokens, failed.CachedInputTokens, failed.OutputTokens, failed.CostMicroUsd));
+
+        var badJson = new TestModel((_, _) => Task.FromResult(new ChatCompletion("not json", new ChatUsage(10, 0, 5), 1)));
+        var (badGateway, badUsage, _, _) = GatewayFor(badJson);
+        var parseError = await Assert.ThrowsAsync<AiUnavailableException>(() =>
+            badGateway.AskAsync(Project, AiFeatures.Query, AiTasks.Insight, "i", new JsonObject(), null, CancellationToken.None));
+        Assert.Equal(AiErrors.ModelReturnedAnswerCouldReadTry.Code, parseError.Error.Code);
+        var parseFailure = Assert.Single(badUsage.Records);
+        Assert.Equal((0L, 1L, 0L, 10L, 0L, 5L, 9L), (parseFailure.Calls, parseFailure.FailedCalls, parseFailure.CacheHits, parseFailure.InputTokens, parseFailure.CachedInputTokens, parseFailure.OutputTokens, parseFailure.CostMicroUsd));
+    }
+
+    [Fact]
+    public async Task Gateway_ignores_metering_write_failures()
+    {
+        var model = new TestModel((_, _) => Task.FromResult(new ChatCompletion("{\"summary\":\"ok\"}", new ChatUsage(10, 0, 5), 1)));
+        var (gateway, usage, _, _) = GatewayFor(model);
+        usage.Throw = true;
+
+        var reply = await gateway.AskAsync(Project, AiFeatures.Query, AiTasks.Query, "i", new JsonObject(), null, CancellationToken.None);
+        Assert.Equal("ok", reply.Json.GetProperty("summary").GetString());
     }
 
     [Fact]

@@ -28,23 +28,25 @@ public static class ProjectEndpoints
         api.MapPost("/project/recommendation-secret", RotateRecommendationSecret).RequireManager();
     }
 
-    static async Task<IResult> Current(ProjectContext project, ProjectRepository projects, AiGateway ai, AiAccessRepository access, RegionOptions regions,
+    static async Task<IResult> Current(ProjectContext project, ProjectRepository projects, AiProviders providers, AiAccessRepository access, RegionOptions regions,
         CancellationToken ct)
     {
         if (await projects.GetAsync(project.ProjectId, ct) is not { } detail) return ApiResults.NotFound(OrganizationErrors.ProjectNotFound);
-        var features = ai.Configured ? (await access.ForProjectAsync(project.ProjectId, ct))?.Effective ?? [] : [];
+        var state = await access.ForProjectAsync(project.ProjectId, ct);
+        var effective = providers.ResolveEffective(state?.Provider, out _);
+        var features = effective is not null ? state?.Effective ?? [] : [];
         return ApiResults.Ok((project.CanManage && project.UserId is not null ? detail : detail with { RecommendationSecret = null })
-            with { IngestUrl = regions.Host(detail.DataRegion)?.IngestUrl, AiModel = ai.Configured ? ai.ModelLabel : null, AiFeatures = features },
+            with { IngestUrl = regions.Host(detail.DataRegion)?.IngestUrl, AiModel = effective?.Options.ModelLabel, AiFeatures = features },
             AppJsonContext.Default.ProjectDetail);
     }
 
-    static async Task<IResult> UpdateSettings(ProjectSettingsRequest req, ProjectContext project, ProjectRepository projects, AiGateway ai,
+    static async Task<IResult> UpdateSettings(ProjectSettingsRequest req, ProjectContext project, ProjectRepository projects, AiProviders providers,
         AiAccessRepository access, RegionOptions regions, CancellationToken ct)
     {
         Ensure.That(req.AnonymizeIp is not null || req.SensitiveDataScan is not null, OrganizationErrors.ProjectSettingsRequired);
         if (req.AnonymizeIp is { } anonymize) await projects.SetAnonymizeIpAsync(project.ProjectId, anonymize, ct);
         if (req.SensitiveDataScan is { } scan) await projects.SetSensitiveDataScanAsync(project.ProjectId, scan, ct);
-        return await Current(project, projects, ai, access, regions, ct);
+        return await Current(project, projects, providers, access, regions, ct);
     }
 
     static async Task<IResult> GetAutocapture(ProjectContext project, ProjectRepository projects, CancellationToken ct)
@@ -79,7 +81,7 @@ public static class ProjectEndpoints
         return ApiResults.Ok(new ReplaySettings(req.Enabled.Value, req.SampleRate.Value, options.RetentionDays), AppJsonContext.Default.ReplaySettings);
     }
 
-    static async Task<IResult> SetDataRetention(DataRetentionRequest req, ProjectContext project, ProjectRepository projects, AiGateway ai,
+    static async Task<IResult> SetDataRetention(DataRetentionRequest req, ProjectContext project, ProjectRepository projects, AiProviders providers,
         AiAccessRepository access, RegionOptions regions, CancellationToken ct)
     {
         Ensure.That(req.RetentionDays is { } days && DataRetention.AllowedDays.Contains(days), OrganizationErrors.InvalidRetentionDays);
@@ -87,7 +89,7 @@ public static class ProjectEndpoints
         {
             ProjectRepository.RetentionUpdate.NotFound => ApiResults.NotFound(OrganizationErrors.ProjectNotFound),
             ProjectRepository.RetentionUpdate.ConfirmationRequired => ApiResults.BadRequest(OrganizationErrors.RetentionConfirmationRequired),
-            _ => await Current(project, projects, ai, access, regions, ct),
+            _ => await Current(project, projects, providers, access, regions, ct),
         };
     }
 
