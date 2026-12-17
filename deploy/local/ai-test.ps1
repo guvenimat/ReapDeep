@@ -42,11 +42,24 @@ $providerChanged = $false
 $beforeProviderChoice = $null
 
 try {
-    $orgAi = (S GET "/organization/ai").Json
+    $orgAiResponse = S GET "/organization/ai"
+    if ($orgAiResponse.Status -ne 200 -or $null -eq $orgAiResponse.Json) { throw "could not read organization AI settings: HTTP $($orgAiResponse.Status)" }
+    $orgAi = $orgAiResponse.Json
     $fakeProvider = @($orgAi.providers | Where-Object { $_.name -eq "fake" })
     if ($fakeProvider.Count -eq 0) { throw "ai-test needs the 'fake' provider profile enabled on the server (set Ai__Providers__fake__Enabled=true); available: $(@($orgAi.providers | ForEach-Object { $_.name }) -join ', ')" }
     $beforeProviderChoice = $orgAi.provider_choice
     $providerChanged = $true
+    $platformFake = S PUT "/platform/organizations/$orgId/ai" @{ provider = "fake" }
+    Check "the platform administrator sets the organization provider to fake -> 200" ($platformFake.Status -eq 200)
+    $platformOrgs = S GET "/platform/organizations"
+    $platformOrg = @($platformOrgs.Json.organizations | Where-Object { $_.id -eq $orgId })[0]
+    Check "the platform organization list shows provider fake" ($platformOrgs.Status -eq 200 -and $null -ne $platformOrg -and $platformOrg.provider -eq "fake")
+    $badPlatformProvider = S PUT "/platform/organizations/$orgId/ai" @{ provider = "not-a-provider" }
+    Check "the platform rejects an unknown provider -> 400 ai.unknown_provider" ($badPlatformProvider.Status -eq 400 -and $badPlatformProvider.Json.code -eq "ai.unknown_provider")
+    $platformAudit = S GET "/platform/audit"
+    $newestAudit = @($platformAudit.Json.entries | Where-Object { $_.organization_id -eq $orgId -and $_.action -eq "ai_access" } | Select-Object -First 1)[0]
+    $expectedBeforeProvider = if ($null -eq $beforeProviderChoice) { $null } else { [string]$beforeProviderChoice }
+    Check "the newest platform audit entry records the provider before and after" ($platformAudit.Status -eq 200 -and $null -ne $newestAudit -and $newestAudit.after.provider -eq "fake" -and $newestAudit.before.provider -eq $expectedBeforeProvider)
     $null = S PUT "/organization/ai" @{ provider = "fake" }
     $project = (S GET "/project").Json
     if ($project.ai_model -ne "fake model (tests)") { throw "setting the organization provider to fake did not change the project model (got '$($project.ai_model)')" }
